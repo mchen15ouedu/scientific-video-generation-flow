@@ -13,3 +13,7 @@
 - [ ] When the follow-up is published, the earlier video's description gets a "Follow-up: …" link. That edit is covered by the new video's Release Approval
 - [ ] Both videos are in the Thread's playlist
 - [ ] Nothing in this flow starts a Production on its own
+
+## Comments
+
+- The Idea Inbox parser treats everything after a `## Follow-ups` heading as non-Ideas. So ticket 07's "append at end of Inbox" and ticket 20's "Follow-ups section at the bottom" must agree. Either capture inserts above that heading, or the Follow-ups section moves.

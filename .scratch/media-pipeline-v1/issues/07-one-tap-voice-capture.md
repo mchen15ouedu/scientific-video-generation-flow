@@ -11,3 +11,7 @@
 - [ ] A dictated "follow-up to P###: …" keeps its tag intact, so ticket 20 can file it
 - [ ] Dictating into the doc from the Docs app with the keyboard mic still works as a fallback, and pickup handles both formats
 - [ ] The creator confirms from their phone that a dictated Idea lands correctly
+
+## Comments
+
+- The Idea Inbox parser treats everything after a `## Follow-ups` heading as non-Ideas. So ticket 07's "append at end of Inbox" and ticket 20's "Follow-ups section at the bottom" must agree. Either capture inserts above that heading, or the Follow-ups section moves.
