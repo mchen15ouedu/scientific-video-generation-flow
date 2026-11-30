@@ -1,0 +1,106 @@
+"""The Production registry: the pipeline's record of Productions and handled Ideas.
+
+Stored as JSON at <content root>/registry.json (see README.md, "Production
+registry"). It is the only place a Production's state lives. In particular,
+Script Approval is read only from here, never from a doc (ADR 0003).
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+from media_pipeline.files import write_text_atomic
+
+SCHEMA_VERSION = 1
+
+
+@dataclass(frozen=True)
+class Production:
+    code: str
+    question: str
+    ideas: list[str]
+    created: str
+    script_approval: dict | None  # {"at": timestamp, "via": "/approve-script"} once recorded
+
+    @property
+    def script_approved(self) -> bool:
+        return self.script_approval is not None
+
+
+class Registry:
+    def __init__(self, path: Path, data: dict):
+        self._path = path
+        self._data = data
+
+    @classmethod
+    def load(cls, path: Path) -> Registry:
+        if path.exists():
+            data = json.loads(path.read_text(encoding="utf-8"))
+        else:
+            data = {"schema": SCHEMA_VERSION, "productions": {}, "ideas": {}}
+        return cls(path, data)
+
+    def save(self) -> None:
+        write_text_atomic(self._path, json.dumps(self._data, indent=2, ensure_ascii=False) + "\n")
+
+    # Productions
+
+    def productions(self) -> list[Production]:
+        return [self._production(code) for code in sorted(self._data["productions"], key=_code_number)]
+
+    def get(self, code: str) -> Production | None:
+        return self._production(code) if code in self._data["productions"] else None
+
+    def add_production(self, question: str, idea_ids: list[str], idea_texts: dict[str, str], at: str) -> str:
+        code = self._next_code()
+        self._data["productions"][code] = {
+            "question": question,
+            "ideas": list(idea_ids),
+            "created": at,
+            "script_approval": None,
+        }
+        for idea in idea_ids:
+            record = self._data["ideas"].setdefault(idea, {"text": idea_texts[idea], "handled": at})
+            record.setdefault("productions", []).append(code)
+        return code
+
+    def record_script_approval(self, code: str, at: str) -> None:
+        """Record Script Approval. The `approve-script` CLI command is the only caller,
+        and only the creator's /approve-script skill runs that (ADR 0003)."""
+        self._data["productions"][code]["script_approval"] = {"at": at, "via": "/approve-script"}
+
+    # Ideas
+
+    def is_handled(self, idea_id: str) -> bool:
+        return idea_id in self._data["ideas"]
+
+    def idea_text(self, idea_id: str) -> str:
+        return self._data["ideas"][idea_id]["text"]
+
+    def park(self, idea_id: str, text: str, reason: str, at: str) -> None:
+        self._data["ideas"][idea_id] = {"text": text, "handled": at, "parked": reason}
+
+    def idea_outcome(self, idea_id: str) -> dict:
+        """{"parked": reason} or {"productions": [codes]} for a handled Idea."""
+        record = self._data["ideas"][idea_id]
+        if "parked" in record:
+            return {"parked": record["parked"]}
+        return {"productions": list(record["productions"])}
+
+    # Internals
+
+    def _production(self, code: str) -> Production:
+        record = self._data["productions"][code]
+        return Production(
+            code, record["question"], list(record["ideas"]), record["created"], record["script_approval"]
+        )
+
+    def _next_code(self) -> str:
+        numbers = [_code_number(code) for code in self._data["productions"]]
+        return f"P{max(numbers, default=0) + 1:03d}"
+
+
+def _code_number(code: str) -> int:
+    return int(code[1:])

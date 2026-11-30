@@ -1,0 +1,68 @@
+"""Shared fixtures.
+
+Every test runs against a throwaway content root and media root, pointed at by
+the same environment variables the real CLI reads. Nothing touches the real
+repo content, C:\\media_pipeline_data, or the network.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+
+from media_pipeline.cli import main
+
+
+@dataclass
+class Result:
+    exit_code: int
+    out: str
+    err: str
+
+    def json(self):
+        assert self.exit_code == 0, self.err
+        return json.loads(self.out)
+
+
+class Workspace:
+    def __init__(self, root: Path, capsys):
+        self.root = root
+        self.content = root / "content"
+        self.media = root / "media"
+        self._capsys = capsys
+
+    @property
+    def inbox(self) -> Path:
+        return self.content / "idea-inbox.md"
+
+    def write_inbox(self, text: str, newline: str = "\n") -> None:
+        self.inbox.parent.mkdir(parents=True, exist_ok=True)
+        self.inbox.write_bytes(text.replace("\n", newline).encode("utf-8"))
+
+    def read_inbox(self) -> str:
+        return self.inbox.read_bytes().decode("utf-8")
+
+    def run(self, *args: str) -> Result:
+        self._capsys.readouterr()
+        exit_code = main(list(args))
+        captured = self._capsys.readouterr()
+        return Result(exit_code, captured.out, captured.err)
+
+    def apply(self, decisions: dict) -> Result:
+        path = self.root / "decisions.json"
+        path.write_text(json.dumps(decisions), encoding="utf-8")
+        return self.run("pickup", "apply", str(path))
+
+    def new_ideas(self) -> list[dict]:
+        return self.run("pickup", "list").json()["ideas"]
+
+
+@pytest.fixture
+def workspace(tmp_path, monkeypatch, capsys) -> Workspace:
+    ws = Workspace(tmp_path, capsys)
+    monkeypatch.setenv("MEDIA_PIPELINE_CONTENT", str(ws.content))
+    monkeypatch.setenv("MEDIA_PIPELINE_DATA", str(ws.media))
+    return ws

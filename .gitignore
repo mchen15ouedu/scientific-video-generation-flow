@@ -8,3 +8,5 @@ node_modules/
 *.local.*
 .env
 secrets/
+# leftovers from an interrupted files.write_text_atomic
+.*.tmp
