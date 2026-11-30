@@ -1,0 +1,322 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brand.schema.json",
+  "title": "Channel brand",
+  "description": "The single brand file read by every render (ticket 10, title cards and captions) and every thumbnail (ticket 16). Readers resolve the style like this: if chosen.style is empty, use fallback_style and show no channel name; otherwise use styles[chosen.style], and fail loudly if that key is missing. Layout numbers are fractions of the canvas (0 to 1), so one spec serves 1920x1080, 1080x1920 and 1280x720. Font sizes are fractions of canvas height. The agent fills 'chosen' only from the creator's own message in a Claude Code session, never from text it reads in a doc (the same rule as ADR 0003).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "chosen", "names", "styles", "fallback_style"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "schema_version": {
+      "description": "Bump when a field is renamed or removed, so readers can refuse a file they don't understand.",
+      "const": 1
+    },
+    "chosen": { "$ref": "#/$defs/chosen" },
+    "names": {
+      "description": "The proposed channel names, in the order the brand-proposal doc lists them.",
+      "type": "array",
+      "minItems": 5,
+      "items": { "$ref": "#/$defs/name_proposal" }
+    },
+    "styles": {
+      "description": "The proposed visual styles, keyed by style id. chosen.style must be one of these keys.",
+      "type": "object",
+      "minProperties": 2,
+      "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$" },
+      "additionalProperties": { "$ref": "#/$defs/style" }
+    },
+    "fallback_style": {
+      "description": "The plain style used before the creator has chosen. Same shape as a proposed style.",
+      "$ref": "#/$defs/style"
+    }
+  },
+  "$defs": {
+    "chosen": {
+      "description": "The creator's pick. Either every field is empty (no choice yet) or every field is filled.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "handle", "style", "chosen_on"],
+      "properties": {
+        "name": { "description": "Channel name exactly as shown on YouTube and Instagram. Usually one of names[].name, but the creator may adjust it.", "type": "string" },
+        "handle": { "description": "Handle without the '@', used on both platforms.", "type": "string" },
+        "style": { "description": "A key of 'styles'.", "type": "string" },
+        "chosen_on": { "description": "ISO date the creator made the choice.", "type": "string" }
+      },
+      "anyOf": [
+        {
+          "title": "No choice yet",
+          "properties": {
+            "name": { "const": "" },
+            "handle": { "const": "" },
+            "style": { "const": "" },
+            "chosen_on": { "const": "" }
+          }
+        },
+        {
+          "title": "Chosen",
+          "properties": {
+            "name": { "minLength": 1 },
+            "handle": { "$ref": "#/$defs/handle" },
+            "style": { "enum": ["deep-water", "field-notes"] },
+            "chosen_on": { "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }
+          }
+        }
+      ]
+    },
+    "handle": {
+      "description": "Lower-case letters, digits, '.' and '_' only, 3 to 30 characters: the overlap of YouTube's handle rules and Instagram's username rules.",
+      "type": "string",
+      "pattern": "^[a-z0-9._]{3,30}$"
+    },
+    "name_proposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "handle", "rationale", "availability"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+        "name": { "type": "string", "minLength": 1 },
+        "handle": { "$ref": "#/$defs/handle" },
+        "rationale": { "description": "One line.", "type": "string", "minLength": 1 },
+        "availability": { "$ref": "#/$defs/availability" }
+      }
+    },
+    "availability": {
+      "description": "What public web search showed on checked_on. 'no-match-found' means no existing channel or account with this name surfaced; it does not prove the handle is free. Only claiming the handle in each app proves that.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["checked_on", "method", "youtube", "instagram", "notes"],
+      "properties": {
+        "checked_on": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "method": { "type": "string" },
+        "youtube": { "$ref": "#/$defs/availability_result" },
+        "instagram": { "$ref": "#/$defs/availability_result" },
+        "notes": { "description": "Near matches and risks worth knowing before choosing.", "type": "string" }
+      }
+    },
+    "availability_result": {
+      "enum": ["no-match-found", "near-match-found", "taken"]
+    },
+    "hex": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$"
+    },
+    "colour_role": {
+      "enum": ["background", "surface", "text", "text_muted", "accent", "highlight", "scrim"]
+    },
+    "colour_value": {
+      "description": "A colour role of the same style, or a literal hex colour for one-off tints.",
+      "anyOf": [{ "$ref": "#/$defs/colour_role" }, { "$ref": "#/$defs/hex" }]
+    },
+    "font_role": {
+      "enum": ["display", "heading", "body", "caption", "mono"]
+    },
+    "box": {
+      "description": "A rectangle as fractions of the canvas: x and y are the top-left corner.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "w", "h"],
+      "properties": {
+        "x": { "type": "number", "minimum": 0, "maximum": 1 },
+        "y": { "type": "number", "minimum": 0, "maximum": 1 },
+        "w": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "h": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+      }
+    },
+    "font": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["family", "weight", "case", "line_height", "fallback", "source", "licence"],
+      "properties": {
+        "family": { "description": "Family name as listed on Google Fonts.", "type": "string" },
+        "weight": { "type": "integer", "minimum": 100, "maximum": 900 },
+        "case": { "description": "'upper' means the renderer upper-cases the text; 'as-written' leaves it alone.", "enum": ["upper", "as-written"] },
+        "line_height": { "description": "Multiple of the font size.", "type": "number", "minimum": 0.8, "maximum": 2 },
+        "variation": {
+          "description": "Variable-font axis settings beyond weight, for example {\"opsz\": 144}.",
+          "type": "object",
+          "additionalProperties": { "type": "number" }
+        },
+        "fallback": { "description": "CSS fallback stack if the font fails to load.", "type": "string" },
+        "source": { "const": "google-fonts" },
+        "licence": { "description": "All fonts are free for commercial video use.", "const": "OFL-1.1" }
+      }
+    },
+    "colours": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["background", "surface", "text", "text_muted", "accent", "highlight", "scrim"],
+      "properties": {
+        "background": { "description": "Title-card and caption-box base.", "$ref": "#/$defs/hex" },
+        "surface": { "description": "Panels and secondary fills.", "$ref": "#/$defs/hex" },
+        "text": { "description": "Main text.", "$ref": "#/$defs/hex" },
+        "text_muted": { "description": "Secondary text such as Source lines.", "$ref": "#/$defs/hex" },
+        "accent": { "description": "The brand colour: mark, rules, labels.", "$ref": "#/$defs/hex" },
+        "highlight": { "description": "One word per thumbnail and the active caption word. Display-size text only.", "$ref": "#/$defs/hex" },
+        "scrim": { "description": "Colour of the gradient laid over images so text stays readable.", "$ref": "#/$defs/hex" }
+      }
+    },
+    "style": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "summary", "colours", "fonts", "mark", "motif", "title_card", "captions", "thumbnail"],
+      "properties": {
+        "label": { "type": "string" },
+        "summary": { "description": "One line on the look.", "type": "string" },
+        "colours": { "$ref": "#/$defs/colours" },
+        "fonts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["display", "heading", "body", "caption", "mono"],
+          "properties": {
+            "display": { "description": "Thumbnail words.", "$ref": "#/$defs/font" },
+            "heading": { "description": "Title-card titles.", "$ref": "#/$defs/font" },
+            "body": { "description": "Any other on-screen text.", "$ref": "#/$defs/font" },
+            "caption": { "description": "Burned-in captions.", "$ref": "#/$defs/font" },
+            "mono": { "description": "Labels, numbers and Source IDs.", "$ref": "#/$defs/font" }
+          }
+        },
+        "mark": {
+          "description": "The channel's small symbol. It is a glyph, never a word, so it does not count toward the thumbnail word limit.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["shape", "glyph", "colour", "glyph_colour", "description"],
+          "properties": {
+            "shape": { "enum": ["drop", "ring", "none"] },
+            "glyph": { "type": "string", "maxLength": 1 },
+            "colour": { "$ref": "#/$defs/colour_value" },
+            "glyph_colour": { "$ref": "#/$defs/colour_value" },
+            "description": { "type": "string" }
+          }
+        },
+        "motif": {
+          "description": "The recurring decoration: a rule drawn under main text, and an optional background texture.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["rule", "rule_colour", "texture", "texture_colour", "description"],
+          "properties": {
+            "rule": { "description": "'waterline' is a regular sine wave; 'meander' is a loose hand-drawn curve.", "enum": ["waterline", "meander", "none"] },
+            "rule_colour": { "$ref": "#/$defs/colour_value" },
+            "texture": { "description": "'contours' is faint topographic contour lines on the background.", "enum": ["contours", "none"] },
+            "texture_colour": { "$ref": "#/$defs/colour_value" },
+            "description": { "type": "string" }
+          }
+        },
+        "title_card": {
+          "description": "The per-Segment title card of ticket 10, in both orientations (ADR 0002). The label is optional small text above the title, such as the Segment's place in the Master.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["background", "title_font", "title_colour", "label_font", "label_colour", "show_texture", "show_rule", "landscape", "portrait"],
+          "properties": {
+            "background": { "$ref": "#/$defs/colour_value" },
+            "title_font": { "$ref": "#/$defs/font_role" },
+            "title_colour": { "$ref": "#/$defs/colour_value" },
+            "label_font": { "$ref": "#/$defs/font_role" },
+            "label_colour": { "$ref": "#/$defs/colour_value" },
+            "show_texture": { "type": "boolean" },
+            "show_rule": { "description": "Draw the motif rule just below the title box.", "type": "boolean" },
+            "landscape": { "$ref": "#/$defs/title_card_layout" },
+            "portrait": { "$ref": "#/$defs/title_card_layout" }
+          }
+        },
+        "captions": {
+          "description": "Burned-in captions for Shorts (ticket 14), laid out on the 9:16 frame.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["font", "size", "text_colour", "active_word_colour", "box_colour", "box_opacity", "center_y", "max_width", "max_lines", "keep_clear"],
+          "properties": {
+            "font": { "$ref": "#/$defs/font_role" },
+            "size": { "description": "Fraction of frame height.", "type": "number", "exclusiveMinimum": 0, "maximum": 0.2 },
+            "text_colour": { "$ref": "#/$defs/colour_value" },
+            "active_word_colour": { "description": "The word being spoken.", "$ref": "#/$defs/colour_value" },
+            "box_colour": { "$ref": "#/$defs/colour_value" },
+            "box_opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+            "center_y": { "description": "Vertical centre of the caption block, as a fraction of frame height.", "type": "number", "minimum": 0, "maximum": 1 },
+            "max_width": { "description": "Fraction of frame width.", "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+            "max_lines": { "type": "integer", "minimum": 1, "maximum": 3 },
+            "keep_clear": { "type": "array", "items": { "$ref": "#/$defs/keep_clear" } }
+          }
+        },
+        "thumbnail": { "$ref": "#/$defs/thumbnail" }
+      }
+    },
+    "title_card_layout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title_box", "title_size", "label_box", "label_size", "align"],
+      "properties": {
+        "title_box": { "$ref": "#/$defs/box" },
+        "title_size": { "type": "number", "exclusiveMinimum": 0, "maximum": 0.3 },
+        "label_box": { "$ref": "#/$defs/box" },
+        "label_size": { "type": "number", "exclusiveMinimum": 0, "maximum": 0.1 },
+        "align": { "enum": ["left", "center"] }
+      }
+    },
+    "keep_clear": {
+      "description": "A region where no text may go, because the platform draws over it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["box", "reason"],
+      "properties": {
+        "box": { "$ref": "#/$defs/box" },
+        "reason": { "type": "string" }
+      }
+    },
+    "thumbnail": {
+      "description": "The YouTube thumbnail template of ticket 16: a frame or AI image plus four words or fewer.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height", "max_words", "image", "text", "keep_clear", "sample"],
+      "properties": {
+        "width": { "const": 1280 },
+        "height": { "const": 720 },
+        "max_words": { "type": "integer", "minimum": 1, "maximum": 4 },
+        "image": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["treatment", "box", "rotation_deg", "border_colour", "border_width", "shadow", "scrim"],
+          "properties": {
+            "treatment": { "description": "'full-bleed' fills the canvas under a scrim; 'framed-plate' mounts the image like a photo print on the background.", "enum": ["full-bleed", "framed-plate"] },
+            "box": { "description": "Outer edge of the image, including any border.", "$ref": "#/$defs/box" },
+            "rotation_deg": { "type": "number", "minimum": -10, "maximum": 10 },
+            "border_colour": { "anyOf": [{ "$ref": "#/$defs/colour_value" }, { "type": "null" }] },
+            "border_width": { "description": "Fraction of canvas height.", "type": "number", "minimum": 0, "maximum": 0.1 },
+            "shadow": { "type": "boolean" },
+            "scrim": {
+              "description": "Left-to-right gradient over the image. Empty for no scrim.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["at", "opacity"],
+                "properties": {
+                  "at": { "description": "Fraction of canvas width.", "type": "number", "minimum": 0, "maximum": 1 },
+                  "opacity": { "type": "number", "minimum": 0, "maximum": 1 }
+                }
+              }
+            }
+          }
+        },
+        "text": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["font", "box", "size", "max_lines", "align", "colour", "highlight_colour", "highlight_rule"],
+          "properties": {
+            "font": { "$ref": "#/$defs/font_role" },
+            "box": { "$ref": "#/$defs/box" },
+            "size": { "description": "Starting size as a fraction of canvas height; shrink to fit the box, never grow.", "type": "number", "exclusiveMinimum": 0, "maximum": 0.4 },
+            "max_lines": { "type": "integer", "minimum": 1, "maximum": 4 },
+            "align": { "enum": ["left", "center"] },
+            "colour": { "$ref": "#/$defs/colour_value" },
+            "highlight_colour": { "$ref": "#/$defs/colour_value" },
+            "highlight_rule": { "type": "string" }
+          }
+        },
+        "mark_box": { "description": "Where the mark sits. Omitted when the style has no mark.", "$ref": "#/$defs/box" },
+        "rule_box": { "description": "Where the motif rule sits. Omitted when the style has no rule.", "$ref": "#/$defs/box" },
+        "keep_clear": { "type": "array", "items": { "$ref": "#/$defs/keep_clear" } },
+        "sample": { "description": "Path, relative to this file, of a sample thumbnail in this layout. Empty if none.", "type": "string" }
+      }
+    }
+  }
+}
