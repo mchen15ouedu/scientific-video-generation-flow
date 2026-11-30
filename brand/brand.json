@@ -1,0 +1,393 @@
+{
+  "$schema": "./brand.schema.json",
+  "schema_version": 1,
+  "chosen": {
+    "name": "",
+    "handle": "",
+    "style": "",
+    "chosen_on": ""
+  },
+  "names": [
+    {
+      "id": "downstream-questions",
+      "name": "Downstream Questions",
+      "handle": "downstreamquestions",
+      "rationale": "Every answer flows on into the next Question, which is exactly how Follow-up Questions and Threads work.",
+      "availability": {
+        "checked_on": "2026-11-30",
+        "method": "Public web search: exact-phrase queries, with and without site:youtube.com and site:instagram.com. No platform logins or handle lookups.",
+        "youtube": "no-match-found",
+        "instagram": "no-match-found",
+        "notes": "Only unrelated uses of 'Downstream' surfaced, such as a podcast about streaming media and an academic symposium."
+      }
+    },
+    {
+      "id": "h2why",
+      "name": "H2Why",
+      "handle": "h2why",
+      "rationale": "Water's formula turned into a question: the shortest and most memorable option, saying both 'water' and 'curiosity' in five characters.",
+      "availability": {
+        "checked_on": "2026-11-30",
+        "method": "Public web search: exact-phrase queries, with and without site:youtube.com and site:instagram.com. No platform logins or handle lookups.",
+        "youtube": "no-match-found",
+        "instagram": "no-match-found",
+        "notes": "No account by this name surfaced. Hydrogen-water wellness channels use similar 'H2' names, so expect some search confusion. A five-character handle is the most likely of the five to be held by an inactive account that search can't see."
+      }
+    },
+    {
+      "id": "curious-current",
+      "name": "Curious Current",
+      "handle": "curiouscurrent",
+      "rationale": "Flowing water plus what's current: it hints at the News Peg that makes each Question timely.",
+      "availability": {
+        "checked_on": "2026-11-30",
+        "method": "Public web search: exact-phrase queries, with and without site:youtube.com and site:instagram.com. No platform logins or handle lookups.",
+        "youtube": "no-match-found",
+        "instagram": "no-match-found",
+        "notes": "Two near matches off these platforms: a podcast called 'Curious Currents' (marine life) and 'The Curiosity Current' (market research). Different fields, but close enough to weigh before choosing."
+      }
+    },
+    {
+      "id": "the-upstream-why",
+      "name": "The Upstream Why",
+      "handle": "theupstreamwhy",
+      "rationale": "Each video traces a Question upstream to its Sources, which signals evidence first rather than hot takes.",
+      "availability": {
+        "checked_on": "2026-11-30",
+        "method": "Public web search: exact-phrase queries, with and without site:youtube.com and site:instagram.com. No platform logins or handle lookups.",
+        "youtube": "no-match-found",
+        "instagram": "no-match-found",
+        "notes": "The only exact hit was a 2023 open-source-software talk titled 'Upstream, Why?'. 'Upstream' is common in software writing, which crowds search results for the name."
+      }
+    },
+    {
+      "id": "earth-asked",
+      "name": "Earth, Asked",
+      "handle": "earthasked",
+      "rationale": "Plain and wiki-like: one Question about the Earth per video, with the most room to range beyond water.",
+      "availability": {
+        "checked_on": "2026-11-30",
+        "method": "Public web search: exact-phrase queries, with and without site:youtube.com and site:instagram.com. No platform logins or handle lookups.",
+        "youtube": "no-match-found",
+        "instagram": "no-match-found",
+        "notes": "No account by this name surfaced. The words are generic, so searches are crowded by large accounts such as @earth; viewers will find it by search less easily than the other four."
+      }
+    }
+  ],
+  "styles": {
+    "deep-water": {
+      "label": "Deep Water",
+      "summary": "Dark and cinematic: the image under a navy scrim, heavy condensed capitals, one amber word, a teal waterline.",
+      "colours": {
+        "background": "#08213A",
+        "surface": "#12395E",
+        "text": "#F4F8FB",
+        "text_muted": "#9DB8CF",
+        "accent": "#2EC4B6",
+        "highlight": "#FFB703",
+        "scrim": "#08213A"
+      },
+      "fonts": {
+        "display": { "family": "Anton", "weight": 400, "case": "upper", "line_height": 1.0, "fallback": "Impact, 'Arial Narrow', sans-serif", "source": "google-fonts", "licence": "OFL-1.1" },
+        "heading": { "family": "Inter", "weight": 700, "case": "as-written", "line_height": 1.15, "fallback": "'Segoe UI', Arial, sans-serif", "source": "google-fonts", "licence": "OFL-1.1" },
+        "body": { "family": "Inter", "weight": 400, "case": "as-written", "line_height": 1.4, "fallback": "'Segoe UI', Arial, sans-serif", "source": "google-fonts", "licence": "OFL-1.1" },
+        "caption": { "family": "Atkinson Hyperlegible", "weight": 700, "case": "as-written", "line_height": 1.2, "fallback": "Verdana, Arial, sans-serif", "source": "google-fonts", "licence": "OFL-1.1" },
+        "mono": { "family": "JetBrains Mono", "weight": 500, "case": "as-written", "line_height": 1.3, "fallback": "Consolas, 'Courier New', monospace", "source": "google-fonts", "licence": "OFL-1.1" }
+      },
+      "mark": {
+        "shape": "drop",
+        "glyph": "?",
+        "colour": "accent",
+        "glyph_colour": "background",
+        "description": "A teal water drop with a question mark in it."
+      },
+      "motif": {
+        "rule": "waterline",
+        "rule_colour": "accent",
+        "texture": "none",
+        "texture_colour": "surface",
+        "description": "A regular teal sine wave under the main text, like the surface of water."
+      },
+      "title_card": {
+        "background": "background",
+        "title_font": "heading",
+        "title_colour": "text",
+        "label_font": "mono",
+        "label_colour": "accent",
+        "show_texture": false,
+        "show_rule": true,
+        "landscape": {
+          "label_box": { "x": 0.08, "y": 0.26, "w": 0.70, "h": 0.05 },
+          "label_size": 0.028,
+          "title_box": { "x": 0.08, "y": 0.32, "w": 0.70, "h": 0.36 },
+          "title_size": 0.075,
+          "align": "left"
+        },
+        "portrait": {
+          "label_box": { "x": 0.08, "y": 0.30, "w": 0.78, "h": 0.03 },
+          "label_size": 0.018,
+          "title_box": { "x": 0.08, "y": 0.34, "w": 0.78, "h": 0.30 },
+          "title_size": 0.045,
+          "align": "left"
+        }
+      },
+      "captions": {
+        "font": "caption",
+        "size": 0.042,
+        "text_colour": "text",
+        "active_word_colour": "highlight",
+        "box_colour": "background",
+        "box_opacity": 0.78,
+        "center_y": 0.66,
+        "max_width": 0.70,
+        "max_lines": 2,
+        "keep_clear": [
+          { "box": { "x": 0.0, "y": 0.0, "w": 1.0, "h": 0.10 }, "reason": "Platform header on Shorts and Reels (approximate)" },
+          { "box": { "x": 0.86, "y": 0.40, "w": 0.14, "h": 0.45 }, "reason": "Like, comment and share buttons (approximate)" },
+          { "box": { "x": 0.0, "y": 0.80, "w": 1.0, "h": 0.20 }, "reason": "Channel name, description and audio line (approximate)" }
+        ]
+      },
+      "thumbnail": {
+        "width": 1280,
+        "height": 720,
+        "max_words": 4,
+        "image": {
+          "treatment": "full-bleed",
+          "box": { "x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0 },
+          "rotation_deg": 0,
+          "border_colour": null,
+          "border_width": 0,
+          "shadow": false,
+          "scrim": [
+            { "at": 0.0, "opacity": 0.94 },
+            { "at": 0.38, "opacity": 0.82 },
+            { "at": 0.68, "opacity": 0.0 }
+          ]
+        },
+        "text": {
+          "font": "display",
+          "box": { "x": 0.05, "y": 0.19, "w": 0.50, "h": 0.64 },
+          "size": 0.208,
+          "max_lines": 3,
+          "align": "left",
+          "colour": "text",
+          "highlight_colour": "highlight",
+          "highlight_rule": "Exactly one word, usually the last, in the highlight colour."
+        },
+        "mark_box": { "x": 0.05, "y": 0.056, "w": 0.047, "h": 0.117 },
+        "rule_box": { "x": 0.05, "y": 0.85, "w": 0.28, "h": 0.03 },
+        "keep_clear": [
+          { "box": { "x": 0.78, "y": 0.84, "w": 0.22, "h": 0.16 }, "reason": "YouTube's duration badge and watch-progress bar" }
+        ],
+        "sample": "samples/deep-water-thumbnail.svg"
+      }
+    },
+    "field-notes": {
+      "label": "Field Notes",
+      "summary": "Light and encyclopedic: paper with faint contour lines, the image mounted like a field photo, a bold serif, a hand-drawn river-blue line.",
+      "colours": {
+        "background": "#F3EEE3",
+        "surface": "#E4DBCB",
+        "text": "#1B2A35",
+        "text_muted": "#55636E",
+        "accent": "#1F67A8",
+        "highlight": "#C2461A",
+        "scrim": "#1B2A35"
+      },
+      "fonts": {
+        "display": { "family": "Fraunces", "weight": 900, "case": "as-written", "line_height": 1.05, "variation": { "opsz": 144 }, "fallback": "Georgia, 'Times New Roman', serif", "source": "google-fonts", "licence": "OFL-1.1" },
+        "heading": { "family": "Fraunces", "weight": 600, "case": "as-written", "line_height": 1.15, "variation": { "opsz": 72 }, "fallback": "Georgia, 'Times New Roman', serif", "source": "google-fonts", "licence": "OFL-1.1" },
+        "body": { "family": "Source Sans 3", "weight": 400, "case": "as-written", "line_height": 1.4, "fallback": "'Segoe UI', Arial, sans-serif", "source": "google-fonts", "licence": "OFL-1.1" },
+        "caption": { "family": "Atkinson Hyperlegible", "weight": 700, "case": "as-written", "line_height": 1.2, "fallback": "Verdana, Arial, sans-serif", "source": "google-fonts", "licence": "OFL-1.1" },
+        "mono": { "family": "IBM Plex Mono", "weight": 500, "case": "as-written", "line_height": 1.3, "fallback": "Consolas, 'Courier New', monospace", "source": "google-fonts", "licence": "OFL-1.1" }
+      },
+      "mark": {
+        "shape": "ring",
+        "glyph": "?",
+        "colour": "accent",
+        "glyph_colour": "accent",
+        "description": "A river-blue ring around a serif question mark, like a stamp on a map."
+      },
+      "motif": {
+        "rule": "meander",
+        "rule_colour": "accent",
+        "texture": "contours",
+        "texture_colour": "#E0D6C4",
+        "description": "A loose hand-drawn river-blue curve under the main text, on paper with faint topographic contour lines."
+      },
+      "title_card": {
+        "background": "background",
+        "title_font": "heading",
+        "title_colour": "text",
+        "label_font": "mono",
+        "label_colour": "accent",
+        "show_texture": true,
+        "show_rule": true,
+        "landscape": {
+          "label_box": { "x": 0.08, "y": 0.26, "w": 0.70, "h": 0.05 },
+          "label_size": 0.028,
+          "title_box": { "x": 0.08, "y": 0.32, "w": 0.70, "h": 0.36 },
+          "title_size": 0.072,
+          "align": "left"
+        },
+        "portrait": {
+          "label_box": { "x": 0.08, "y": 0.30, "w": 0.78, "h": 0.03 },
+          "label_size": 0.018,
+          "title_box": { "x": 0.08, "y": 0.34, "w": 0.78, "h": 0.30 },
+          "title_size": 0.043,
+          "align": "left"
+        }
+      },
+      "captions": {
+        "font": "caption",
+        "size": 0.042,
+        "text_colour": "text",
+        "active_word_colour": "accent",
+        "box_colour": "background",
+        "box_opacity": 0.92,
+        "center_y": 0.66,
+        "max_width": 0.70,
+        "max_lines": 2,
+        "keep_clear": [
+          { "box": { "x": 0.0, "y": 0.0, "w": 1.0, "h": 0.10 }, "reason": "Platform header on Shorts and Reels (approximate)" },
+          { "box": { "x": 0.86, "y": 0.40, "w": 0.14, "h": 0.45 }, "reason": "Like, comment and share buttons (approximate)" },
+          { "box": { "x": 0.0, "y": 0.80, "w": 1.0, "h": 0.20 }, "reason": "Channel name, description and audio line (approximate)" }
+        ]
+      },
+      "thumbnail": {
+        "width": 1280,
+        "height": 720,
+        "max_words": 4,
+        "image": {
+          "treatment": "framed-plate",
+          "box": { "x": 0.49, "y": 0.097, "w": 0.456, "h": 0.806 },
+          "rotation_deg": -2,
+          "border_colour": "#FFFDF8",
+          "border_width": 0.022,
+          "shadow": true,
+          "scrim": []
+        },
+        "text": {
+          "font": "display",
+          "box": { "x": 0.05, "y": 0.27, "w": 0.40, "h": 0.49 },
+          "size": 0.15,
+          "max_lines": 3,
+          "align": "left",
+          "colour": "text",
+          "highlight_colour": "highlight",
+          "highlight_rule": "Exactly one word, usually the last, in the highlight colour."
+        },
+        "mark_box": { "x": 0.048, "y": 0.069, "w": 0.051, "h": 0.09 },
+        "rule_box": { "x": 0.05, "y": 0.76, "w": 0.34, "h": 0.07 },
+        "keep_clear": [
+          { "box": { "x": 0.78, "y": 0.84, "w": 0.22, "h": 0.16 }, "reason": "YouTube's duration badge and watch-progress bar" }
+        ],
+        "sample": "samples/field-notes-thumbnail.svg"
+      }
+    }
+  },
+  "fallback_style": {
+    "label": "Plain",
+    "summary": "Used only until the creator chooses: white sans-serif on near-black, no mark and no decoration.",
+    "colours": {
+      "background": "#111111",
+      "surface": "#222222",
+      "text": "#FFFFFF",
+      "text_muted": "#B3B3B3",
+      "accent": "#FFFFFF",
+      "highlight": "#FFD60A",
+      "scrim": "#000000"
+    },
+    "fonts": {
+      "display": { "family": "Inter", "weight": 800, "case": "as-written", "line_height": 1.05, "fallback": "'Segoe UI', Arial, sans-serif", "source": "google-fonts", "licence": "OFL-1.1" },
+      "heading": { "family": "Inter", "weight": 700, "case": "as-written", "line_height": 1.15, "fallback": "'Segoe UI', Arial, sans-serif", "source": "google-fonts", "licence": "OFL-1.1" },
+      "body": { "family": "Inter", "weight": 400, "case": "as-written", "line_height": 1.4, "fallback": "'Segoe UI', Arial, sans-serif", "source": "google-fonts", "licence": "OFL-1.1" },
+      "caption": { "family": "Inter", "weight": 700, "case": "as-written", "line_height": 1.2, "fallback": "'Segoe UI', Arial, sans-serif", "source": "google-fonts", "licence": "OFL-1.1" },
+      "mono": { "family": "JetBrains Mono", "weight": 400, "case": "as-written", "line_height": 1.3, "fallback": "Consolas, 'Courier New', monospace", "source": "google-fonts", "licence": "OFL-1.1" }
+    },
+    "mark": {
+      "shape": "none",
+      "glyph": "",
+      "colour": "text",
+      "glyph_colour": "text",
+      "description": "No mark."
+    },
+    "motif": {
+      "rule": "none",
+      "rule_colour": "text_muted",
+      "texture": "none",
+      "texture_colour": "surface",
+      "description": "No decoration."
+    },
+    "title_card": {
+      "background": "background",
+      "title_font": "heading",
+      "title_colour": "text",
+      "label_font": "mono",
+      "label_colour": "text_muted",
+      "show_texture": false,
+      "show_rule": false,
+      "landscape": {
+        "label_box": { "x": 0.10, "y": 0.29, "w": 0.80, "h": 0.05 },
+        "label_size": 0.028,
+        "title_box": { "x": 0.10, "y": 0.35, "w": 0.80, "h": 0.30 },
+        "title_size": 0.07,
+        "align": "center"
+      },
+      "portrait": {
+        "label_box": { "x": 0.08, "y": 0.30, "w": 0.78, "h": 0.03 },
+        "label_size": 0.018,
+        "title_box": { "x": 0.08, "y": 0.34, "w": 0.78, "h": 0.30 },
+        "title_size": 0.043,
+        "align": "center"
+      }
+    },
+    "captions": {
+      "font": "caption",
+      "size": 0.042,
+      "text_colour": "text",
+      "active_word_colour": "highlight",
+      "box_colour": "background",
+      "box_opacity": 0.7,
+      "center_y": 0.66,
+      "max_width": 0.70,
+      "max_lines": 2,
+      "keep_clear": [
+        { "box": { "x": 0.0, "y": 0.0, "w": 1.0, "h": 0.10 }, "reason": "Platform header on Shorts and Reels (approximate)" },
+        { "box": { "x": 0.86, "y": 0.40, "w": 0.14, "h": 0.45 }, "reason": "Like, comment and share buttons (approximate)" },
+        { "box": { "x": 0.0, "y": 0.80, "w": 1.0, "h": 0.20 }, "reason": "Channel name, description and audio line (approximate)" }
+      ]
+    },
+    "thumbnail": {
+      "width": 1280,
+      "height": 720,
+      "max_words": 4,
+      "image": {
+        "treatment": "full-bleed",
+        "box": { "x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0 },
+        "rotation_deg": 0,
+        "border_colour": null,
+        "border_width": 0,
+        "shadow": false,
+        "scrim": [
+          { "at": 0.0, "opacity": 0.75 },
+          { "at": 0.6, "opacity": 0.0 }
+        ]
+      },
+      "text": {
+        "font": "display",
+        "box": { "x": 0.05, "y": 0.25, "w": 0.55, "h": 0.50 },
+        "size": 0.14,
+        "max_lines": 3,
+        "align": "left",
+        "colour": "text",
+        "highlight_colour": "highlight",
+        "highlight_rule": "Exactly one word, usually the last, in the highlight colour."
+      },
+      "keep_clear": [
+        { "box": { "x": 0.78, "y": 0.84, "w": 0.22, "h": 0.16 }, "reason": "YouTube's duration badge and watch-progress bar" }
+      ],
+      "sample": ""
+    }
+  }
+}
