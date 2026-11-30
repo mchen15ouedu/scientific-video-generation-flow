@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+  <title>Field Notes: sample YouTube thumbnail (1280x720)</title>
+  <desc>Layout sample only. The mountain scene stands in for the frame or AI image; the words are an example of the four-word limit.</desc>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6F9DBB"/>
+      <stop offset="0.6" stop-color="#D7E3EA"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#1B2A35" flood-opacity="0.22"/>
+    </filter>
+  </defs>
+
+  <!-- Paper with faint contour lines -->
+  <rect width="1280" height="720" fill="#F3EEE3"/>
+  <g fill="none" stroke="#E0D6C4" stroke-width="2" transform="rotate(-12 330 420)">
+    <ellipse cx="330" cy="420" rx="70" ry="40"/>
+    <ellipse cx="330" cy="420" rx="140" ry="85"/>
+    <ellipse cx="330" cy="420" rx="215" ry="135"/>
+    <ellipse cx="330" cy="420" rx="295" ry="190"/>
+    <ellipse cx="330" cy="420" rx="380" ry="250"/>
+    <ellipse cx="330" cy="420" rx="470" ry="315"/>
+    <ellipse cx="330" cy="420" rx="565" ry="385"/>
+  </g>
+
+  <!-- Photo plate: the frame or AI image, mounted like a field photograph -->
+  <g transform="rotate(-2 920 360)" filter="url(#shadow)">
+    <rect x="628" y="70" width="584" height="580" fill="#FFFDF8"/>
+    <svg x="644" y="86" width="552" height="548" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice">
+      <rect width="1280" height="720" fill="url(#sky)"/>
+      <polygon points="0,330 140,250 260,300 400,190 520,270 640,170 780,260 900,200 1040,280 1160,220 1280,290 1280,720 0,720" fill="#6C8798"/>
+      <polygon points="0,420 180,330 360,400 520,350 700,430 700,720 0,720" fill="#3D5A6B"/>
+      <polygon points="700,430 860,360 1020,400 1160,330 1280,380 1280,720 700,720" fill="#34505F"/>
+      <polygon points="0,560 1280,520 1280,720 0,720" fill="#4E6B4A"/>
+      <path d="M752 432 C770 470 700 500 730 540 C760 580 640 620 600 720 L900 720 C860 640 900 600 840 560 C790 520 800 480 770 432 Z" fill="#8FD6E8"/>
+    </svg>
+  </g>
+
+  <!-- Mark: circled question mark stamp (a glyph, not a word) -->
+  <g transform="translate(94 82)">
+    <circle r="30" fill="none" stroke="#1F67A8" stroke-width="5"/>
+    <text y="15" text-anchor="middle" font-family="Fraunces, Georgia, 'Times New Roman', serif" font-weight="700" font-size="42" fill="#1F67A8">?</text>
+  </g>
+
+  <!-- Four words or fewer, display font, one word in the highlight colour -->
+  <text font-family="Fraunces, Georgia, 'Times New Roman', serif" font-weight="900" font-size="108" fill="#1B2A35">
+    <tspan x="64" y="290">Where do</tspan>
+    <tspan x="64" y="405">rivers</tspan>
+    <tspan x="64" y="520" fill="#C2461A">start?</tspan>
+  </text>
+
+  <!-- Meander rule: the style's signature line, hand-drawn river blue -->
+  <path d="M66 572 C120 548 150 600 210 578 S300 548 350 574 S440 600 500 566" fill="none" stroke="#1F67A8" stroke-width="7" stroke-linecap="round"/>
+</svg>
