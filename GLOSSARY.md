@@ -1,0 +1,110 @@
+# Media Pipeline
+
+Turns spoken idea notes into researched, scripted science-explainer videos for YouTube and Instagram. The creator approves twice: before money is spent and before anything is published.
+
+## Language
+
+### Productions
+
+**Production**:
+All the work that answers one Question with one Master and its Shorts, starting from one or more Ideas.
+_Avoid_: Project, job, episode
+
+**Question**:
+The single science question one Production answers. Every Master is built around exactly one.
+_Avoid_: Topic, subject, theme
+
+**Follow-up Question**:
+A further question raised by a Production's answer, confirmed or added by the creator, that could become a later Production. An agent suggestion is only a candidate until the creator confirms it.
+_Avoid_: Next topic, sequel
+
+**Thread**:
+A chain of Productions linked by Follow-up Questions.
+_Avoid_: Series, chain, playlist (a playlist is how a Thread is shown on YouTube)
+
+**Production Doc**:
+The shared document where the creator reviews one Production: its Research Brief, Timed Script, cost estimate, and later its release details and preview links.
+_Avoid_: Review doc, script doc
+
+### Ideas and research
+
+**Idea**:
+A raw note, captured by voice, about something a video could cover. Unvetted and possibly rough.
+_Avoid_: Note, prompt, topic
+
+**Idea Inbox**:
+The single running document where the creator's Ideas accumulate. Only the creator writes Ideas there.
+_Avoid_: Notes doc, backlog
+
+**Parked**:
+The state of an Idea that was not turned into a Production, recorded with a one-line reason. A Parked Idea can be picked up later.
+_Avoid_: Rejected, archived, dropped
+
+**Research Brief**:
+The evidence gathered for one Production: its Sources and the claims each one supports.
+_Avoid_: Materials, literature review, research notes
+
+**Source**:
+A peer-reviewed paper, or a report or dataset from a government or scientific agency, that a factual claim rests on. Each has a Source ID.
+_Avoid_: Reference, material (a citation is how a Source is shown, not the Source itself)
+
+**News Peg**:
+A news story or social-media post that makes a video timely. It is never used to support a factual claim.
+_Avoid_: Hook Source, Source (when meaning news)
+
+### Scripting
+
+**Timed Script**:
+The narration and visual plan for one Master, divided into Segments with target times, followed by the Hooks for its Shorts.
+_Avoid_: Script draft, storyboard, outline
+
+**Style Guide**:
+The creator-approved rules for voice, reading level and structure that every Timed Script follows.
+_Avoid_: Tone guide, brand voice
+
+**Segment**:
+A continuous stretch of a Timed Script that makes one point. It carries its own narration text, visual direction and Source IDs. Shorts are built from Segments.
+_Avoid_: Scene, section, chapter, beat
+
+**Narration**:
+The creator's own recorded voice reading a Timed Script. Never synthetic.
+_Avoid_: Voiceover, VO, voice track
+
+**Shot**:
+One continuous visual laid under a Segment's Narration: a chart animation, a map, an AI-generated clip, or stock footage.
+_Avoid_: Clip, b-roll (b-roll is one kind of Shot)
+
+### Videos
+
+**Master**:
+The long-form 16:9 video that answers one Question, produced from one Timed Script and published on YouTube.
+_Avoid_: Long video, main video, full video
+
+**Short**:
+A vertical video built from one or two Segments of a Master. It is rendered natively in 9:16, opens with its own Hook, and has burned-in captions.
+_Avoid_: Clip, cut, Reel (a Reel is a Short published on Instagram)
+
+**Hook**:
+The one-sentence spoken opening of a Short, recorded by the creator along with the Narration.
+_Avoid_: Intro, teaser
+
+**Publication**:
+One Master or Short released on one platform, such as a YouTube video, a YouTube Short or an Instagram Reel.
+_Avoid_: Post, upload, release
+
+**Correction Note**:
+A creator-approved note added to a Publication's description after release to fix an error.
+_Avoid_: Erratum, update
+
+### Approval
+
+**Gate**:
+A point where the pipeline stops until the creator says yes.
+
+**Script Approval**:
+The Gate where the creator checks a Research Brief, its Timed Script and the cost estimate, before any paid generation.
+_Avoid_: Gate 1
+
+**Release Approval**:
+The Gate where the creator checks a Master, its Shorts, and their titles, descriptions, thumbnails and schedule, before anything is published.
+_Avoid_: Gate 2, final review

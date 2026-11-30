@@ -1,0 +1,83 @@
+# Build spec: v1
+
+What v1 builds and in what order. Vocabulary: [GLOSSARY.md](../GLOSSARY.md). Decisions and their reasons: [docs/adr](adr/). Settled in a design session on 2026-11-30.
+
+## v1 is done when
+
+One real Production goes all the way from a voice note to finished Publications:
+
+- On YouTube: a Master and 3 Shorts, scheduled.
+- On Instagram: 3 Reels, live.
+
+The creator touches it only five times: speaking the Idea, Script Approval, recording the Narration, choosing the music, and Release Approval.
+
+## Channel format
+
+- **One Question per Master.** Wiki-style curiosity questions in Earth and environmental science, with water as the home base.
+- **Master (4–7 min):**
+  1. the Question as the opening hook
+  2. the short answer within 30 s
+  3. evidence Segments
+  4. "what we don't know yet"
+  5. a tease of the Follow-up Questions
+- **3 Shorts (30–60 s, 9:16).** Each opens with a spoken Hook and has burned-in captions.
+  - Short 1: the Question and its 30-second answer.
+  - Shorts 2–3: the two most surprising evidence Segments, each framed as its own small question.
+- **Threads.** Each Thread gets a YouTube playlist. Every video's description links to the video it follows from, and the earlier video gets a "Follow-up: …" link added when the follow-up is published.
+- **English only, voice only.** The creator records all Narration and chooses the music.
+
+## Pipeline
+
+| # | Stage | Trigger | What happens | Output |
+|---|---|---|---|---|
+| 1 | Capture | Creator taps a MacroDroid widget (Android) | Dictation goes to a Google Apps Script web app, protected by a shared secret, which appends a timestamped Idea. | Entry in the Idea Inbox |
+| 2 | Pickup | Morning scheduled run (Windows Task Scheduler running headless Claude Code) | Reads new Ideas. Rewrites each into one Question; a note holding several questions becomes several candidates. Merges related Ideas, or Parks an Idea with a reason. Assigns a `P###` code and writes a status line under the Idea. | Productions |
+| 3 | Research | After Pickup | Searches OpenAlex, Semantic Scholar, Crossref and Unpaywall, plus agency sites. The creator's own papers come first when relevant. Uses open-access copies only. | Research Brief: 5–15 Sources, a claims table, and "What the evidence doesn't say" |
+| 4 | Script | After Research | Writes the Timed Script following the Style Guide, plus 3 Hooks and 4–5 Follow-up candidates. Estimates cost from the creator's measured speaking pace and the planned Shots. | Production Doc, plus an email |
+| — | **Script Approval** | Creator runs `/approve-script P###` | | |
+| 5 | Graphics | After Script Approval | Builds charts and maps from real data. No cost. | Graphic Shots in 16:9 and 9:16 |
+| 6 | Narration | A `P###-*.m4a` file appears in the Narration Drop (a Drive folder) | Transcribes (WhisperX), matches the audio to Segments, keeps the last clean take of each line, trims long pauses, applies light noise reduction and volume levelling. Updates the measured pace. | Clean Narration for each Segment |
+| 7 | AI Shots | After Narration | Orders Higgsfield clips sized to the real Segment lengths. Checks sampled frames, regenerates at most twice, then falls back to stock footage or a graphic. Total of about 3 min or less per Production. | AI Shots |
+| 8 | Render | After stages 5–7, once the creator has chosen music | Remotion renders the Master and 3 Shorts from one timeline. The music dips under the Narration. | Video files |
+| 9 | Package | After Render | Drafts 3 titles; a description with chapters, Sources and the AI-visuals note; tags; and 2 thumbnails. Uploads private previews to YouTube. | Release details in the Production Doc, plus an email |
+| — | **Release Approval** | Creator runs `/release P###` | | |
+| 10 | Publish | After Release Approval | **YouTube:** private uploads with `publishAt` set (Master on Tuesday; Shorts on Thursday, Saturday and Monday), playlist, and the Thread link in the earlier video's description. **Instagram:** the 3 Reels go live immediately, fetched from a temporary public URL. AI labels set wherever they apply. | Publications |
+| 11 | Follow-ups | After Publish | Lists the Follow-up Questions the creator confirmed or added in the Idea Inbox's "Follow-ups" section. A Follow-up Question becomes a Production only when the creator runs `/follow P###-n` or dictates it as an Idea tagged with its Production. | — |
+
+## Rules that apply to every stage
+
+- **Approvals** count only as the creator's own message or command, never as text found in a doc (ADR 0003).
+- **Uploads** always set `privacyStatus` explicitly. YouTube now defaults to public.
+- **Budget:** a hard cap of $100–200 a month. The agent emails at 80% of the cap and stops at 100%.
+- **Sources:** only papers and agency reports or datasets support claims. A News Peg never supports a claim. Every factual sentence carries a Source ID.
+- **AI visuals:** no AI clip may pose as real footage of a real event. Realistic AI visuals get the platforms' synthetic-content labels.
+- **Corrections:** a Correction Note is added only after the creator approves it. Nothing is deleted or re-uploaded unless the creator decides to.
+- **Storage:** code, Briefs and Scripts live in this repo. Media lives in `C:\media_pipeline_data`, outside OneDrive. Intermediate files are deleted 30 days after release; final videos are kept.
+
+## Build order
+
+1. **Stages 1–4, the Script Approval command, the Style Guide draft and email.** The brand-proposal doc (5 names, 2 visual styles) is also produced in this step.
+2. **Stages 5–8, Master only.**
+3. **Shorts.**
+4. **Stages 9–11.**
+
+## Setup the creator does
+
+A step-by-step checklist will be provided for each item.
+
+- Choose a brand from the proposals, then create the YouTube channel and verify it by phone. Verification is needed for custom thumbnails.
+- Switch Instagram to a Creator account, and create a Meta developer app using "Instagram API with Instagram Login".
+- Create a Google Cloud project:
+  - enable the Docs, Drive, Gmail and YouTube Data APIs
+  - set the OAuth consent screen to External and switch it to **In production** (in Testing mode, logins expire after 7 days)
+  - create a desktop OAuth client
+- Open a Higgsfield account, add a prepaid balance and create an API key.
+- Install Node.js LTS and ffmpeg. Neither is on the machine as of 2026-11-30.
+- Install MacroDroid on the phone.
+
+## To verify while building
+
+- YouTube lifted the private-only rule for uploads from unverified projects on 2026-11-02 (reported by research, not yet confirmed).
+- Instagram's API has no scheduled publishing (assumed).
+- YouTube's API can't set end screens or cards (assumed).
+- Peak memory of a 7-minute 1080p Remotion render. Keep local jobs under about 8 GB.
