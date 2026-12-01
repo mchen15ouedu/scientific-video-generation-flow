@@ -22,4 +22,3 @@
 - The clean-take rules were tuned on one run and may need adjusting on real speech.
 - Narration is refused until Script Approval.
 - The WhisperX stdout redirect is confirmed by the real run but has no unit test.
-- The last five criteria (Pickup / Google items) belong to ticket 06 and were left unticked.
