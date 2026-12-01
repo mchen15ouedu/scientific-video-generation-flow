@@ -82,6 +82,10 @@ _Avoid_: Inbox, upload folder
 One continuous visual laid under a Segment's Narration: a chart animation, a map, an AI-generated clip, or stock footage.
 _Avoid_: Clip, b-roll (b-roll is one kind of Shot)
 
+**Music Drop**:
+The folder where the creator puts the music track chosen for a Production, named after it (`P001-....mp3`). The newest track named after a Production is the one its Master uses.
+_Avoid_: Music folder, soundtrack
+
 ### Videos
 
 **Master**:

@@ -1,0 +1,71 @@
+"""The channel brand (brand/brand.json, schema brand/brand.schema.json), as renders read it.
+
+The style is resolved the way the schema says: while `chosen.style` is empty the plain
+`fallback_style` is used and no channel name is shown; otherwise `styles[chosen.style]`,
+and a missing key is an error, never a silent fallback. Colour roles ("accent") are
+resolved to hex here, so the Remotion project gets plain values.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from media_pipeline.errors import PipelineError
+
+SCHEMA_VERSION = 1
+CHOSEN_FIELDS = ("name", "handle", "style", "chosen_on")
+
+
+def title_card(path: Path) -> dict:
+    """The resolved title-card style for the chosen brand, or the plain fallback."""
+    brand = _load(path)
+    chosen = brand["chosen"]
+    filled = [field for field in CHOSEN_FIELDS if str(chosen.get(field, "")).strip()]
+    if filled and len(filled) != len(CHOSEN_FIELDS):
+        missing = ", ".join(field for field in CHOSEN_FIELDS if field not in filled)
+        raise PipelineError(f"{path}: 'chosen' is half filled in (missing {missing}); fill every field or none.")
+    if not filled:
+        style = brand["fallback_style"]
+    else:
+        key = chosen["style"]
+        if key not in brand["styles"]:
+            raise PipelineError(f"{path}: the chosen style {key!r} is not one of {', '.join(brand['styles'])}.")
+        style = brand["styles"][key]
+    card, motif, fonts = style["title_card"], style["motif"], style["fonts"]
+
+    def colour(value: str) -> str:
+        if value.startswith("#"):
+            return value
+        if value not in style["colours"]:
+            raise PipelineError(f"{path}: style {style['label']!r} has no colour {value!r}.")
+        return style["colours"][value]
+
+    def font(role: str) -> dict:
+        found = fonts[role]
+        return {key: found[key] for key in ("family", "weight", "case", "line_height", "fallback")}
+
+    return {
+        "style": style["label"],
+        "background": colour(card["background"]),
+        "title_colour": colour(card["title_colour"]),
+        "label_colour": colour(card["label_colour"]),
+        "title_font": font(card["title_font"]),
+        "label_font": font(card["label_font"]),
+        "rule": motif["rule"] if card["show_rule"] else "none",
+        "rule_colour": colour(motif["rule_colour"]),
+        "texture": motif["texture"] if card["show_texture"] else "none",
+        "texture_colour": colour(motif["texture_colour"]),
+        "landscape": card["landscape"],
+        "portrait": card["portrait"],
+    }
+
+
+def _load(path: Path) -> dict:
+    try:
+        brand = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise PipelineError(f"Cannot read the brand file {path}: {error}") from error
+    if brand.get("schema_version") != SCHEMA_VERSION:
+        raise PipelineError(f"{path} has schema_version {brand.get('schema_version')!r}; renders read version 1.")
+    return brand

@@ -26,17 +26,24 @@ media_pipeline/            Python package, one module per concept
   audio.py                 the one door to ffmpeg: decode, noise reduction, loudness
   takes.py                 finding each line's takes in a transcript; keeping the last clean one
   narration.py             Narration stage, deterministic half: cut, clean, record, report
+  brand.py                 the channel brand as renders read it: the chosen style, or the plain fallback
+  timeline.py              the Master's timeline: cuts on real Segment timings, sentence cuts, music volume
+  remotion.py              the one door to Node and Remotion: working copy, install, render, peak memory
+  master.py                Render stage, Master: music, checks, render, record, report
+remotion/                  the Remotion project (React): source only; installed and run from <data>/remotion
 tests/                     pytest, one file per seam
 .claude/skills/<stage>/    one Claude Code skill per stage
 config/estimates.toml      the one place the default speaking pace and the cost rates live
+brand/brand.json           the channel brand: the creator's choice, the proposed styles, the plain fallback
 content/                   Idea Inbox, registry, Production Docs, creator's papers list, Style Guide (in the repo)
 ```
 
 ## Running
 
 - Python venv: `C:\media_pipeline_data\venv` (Python 3.13). Install dependencies there and nowhere else, and list them in `pyproject.toml`.
-- Tests: `C:\media_pipeline_data\venv\Scripts\python.exe -m pytest` from the repo root. Fast and offline: ffmpeg and WhisperX are faked. `-m slow` runs the tests that use the real ffmpeg on short synthetic clips.
+- Tests: `C:\media_pipeline_data\venv\Scripts\python.exe -m pytest` from the repo root. Fast and offline: ffmpeg, WhisperX and Node are faked. `-m slow` runs the tests that use the real ffmpeg, and Remotion on Node, on short synthetic clips (the Remotion ones render from the installed working copy under `C:\media_pipeline_data\remotion`).
 - Narration stage tools: ffmpeg from winget (`winget install --id Gyan.FFmpeg -e --source winget`), and WhisperX with the CPU build of torch in the venv (the `narration` extra in `pyproject.toml` has the exact command). Model weights download on first use into `<data>/models`.
+- Render stage tools: Node.js LTS from winget (`winget install --id OpenJS.NodeJS.LTS -e --source winget`; Node 26 here), ffmpeg, and psutil in the venv (the `render` extra). Remotion's npm packages (pinned in `remotion/package.json` and `package-lock.json`) and its headless Chrome are installed by the first `render master`, under `<data>/remotion`.
 - CLI: `C:\media_pipeline_data\venv\Scripts\python.exe -m media_pipeline --help` from the repo root.
 
 ## Paths
@@ -44,10 +51,11 @@ content/                   Idea Inbox, registry, Production Docs, creator's pape
 | Root | Holds | Default | Override |
 |---|---|---|---|
 | content | Idea Inbox, registry, Production Docs, creator's papers list, Style Guide, measured speaking pace | `<repo>/content` | `MEDIA_PIPELINE_CONTENT` |
-| data | media files, the Narration Drop, model weights | `C:\media_pipeline_data` | `MEDIA_PIPELINE_DATA` |
+| data | media files, the Narration Drop, the Music Drop, model weights, the Remotion working copy | `C:\media_pipeline_data` | `MEDIA_PIPELINE_DATA` |
 | estimates | default speaking pace and cost rates (one file) | `<repo>/config/estimates.toml` | `MEDIA_PIPELINE_ESTIMATES` |
+| brand | the channel brand every render reads (one file) | `<repo>/brand/brand.json` | `MEDIA_PIPELINE_BRAND` |
 
-The data root is refused if it is inside OneDrive. Per Production: the doc is at `content/productions/P###/production-doc.md`, the checked Research Brief at `content/productions/P###/research-brief.json`, the checked Timed Script at `content/productions/P###/timed-script.json`, the Narration record at `content/productions/P###/narration.json`, media in `<data>/productions/P###/`, full text read for research in `<data>/productions/P###/research/`, and clean Narration in `<data>/productions/P###/narration/`. Recordings arrive in the Narration Drop, `<data>/narration-drop/`. Get every path from `media_pipeline.paths.load_paths()`; never build one by hand.
+The data root is refused if it is inside OneDrive. Per Production: the doc is at `content/productions/P###/production-doc.md`, the checked Research Brief at `content/productions/P###/research-brief.json`, the checked Timed Script at `content/productions/P###/timed-script.json`, the Narration record at `content/productions/P###/narration.json`, the Master record at `content/productions/P###/master.json`, media in `<data>/productions/P###/`, full text read for research in `<data>/productions/P###/research/`, clean Narration in `<data>/productions/P###/narration/`, and the Master in `<data>/productions/P###/master/`. Recordings arrive in the Narration Drop, `<data>/narration-drop/`; music tracks in the Music Drop, `<data>/music-drop/`. The Remotion working copy is `<data>/remotion/`. Get every path from `media_pipeline.paths.load_paths()`; never build one by hand.
 
 ## Conventions for every stage
 
@@ -55,7 +63,7 @@ The data root is refused if it is inside OneDrive. Per Production: the doc is at
 2. **Gates are user-only.** A Gate skill (`/approve-script`, later `/release`) sets `disable-model-invocation: true` (ADR 0003). Its CLI command is the only writer of that approval, which lives only in the registry. Nothing reads approval from a doc, the Idea Inbox or an email. `tests/test_skills.py` guards this.
 3. **CLI contract.** JSON on stdout for anything a skill parses. Errors go to stderr with exit code 1. Validate the whole input before writing, so a failed command writes nothing.
 4. **Write order.** Save the registry first, then docs and the Inbox, so a re-run repairs a crash instead of duplicating work. Write files with `files.write_text_atomic`.
-5. **Tests** drive the CLI through the `workspace` fixture (`tests/conftest.py`), which points both roots at a temp dir. No network in tests: every outside request goes through `media_pipeline.web.get`, whose one network call (`_send`) the autouse `no_network` fixture blocks and the `web` fixture fakes (`tests/fake_web.py`). Likewise no ffmpeg or Whisper models: `audio._run` and `transcriber._whisperx` are blocked by the autouse `no_media_tools` fixture and faked by `narration_tools` (`tests/fake_narration.py`).
+5. **Tests** drive the CLI through the `workspace` fixture (`tests/conftest.py`), which points both roots at a temp dir. No network in tests: every outside request goes through `media_pipeline.web.get`, whose one network call (`_send`) the autouse `no_network` fixture blocks and the `web` fixture fakes (`tests/fake_web.py`). Likewise no ffmpeg, Whisper models or Node: `audio._run`, `transcriber._whisperx` and `remotion._run` are blocked by the autouse `no_media_tools` fixture and faked by `narration_tools` (`tests/fake_narration.py`) and `render_tools` (`tests/fake_render.py`).
 6. **Words** come from GLOSSARY.md, in code, tests and docs alike.
 7. **No personal identifiers leave the machine.** No name, no email, no "polite pool" `mailto`. `web.get` refuses any request carrying an email address, a `mailto` or `email` parameter, or a `From` header, and its User-Agent names only the software. Optional API keys come from the environment (`OPENALEX_API_KEY`, `S2_API_KEY`), never from the repo.
 
@@ -84,7 +92,9 @@ The data root is refused if it is inside OneDrive. Per Production: the doc is at
              "script": {"at": "2026-11-30T08:40:00-06:00", "seconds": 293.6, "flagged": 0},
              "script_approval": {"at": "2026-12-01T09:00:00-06:00", "via": "/approve-script"},
              "narration": {"at": "2026-12-03T10:00:00-06:00", "recordings": [{"name": "P001-narration.m4a", "sha256": "..."}],
-                           "seconds": 316.0, "unmatched": 0, "words_per_minute": 139.4}}
+                           "seconds": 316.0, "unmatched": 0, "words_per_minute": 139.4},
+             "master": {"at": "2026-12-03T11:00:00-06:00", "seconds": 331.2,
+                        "music": {"name": "P001-calm-river.mp3", "sha256": "..."}, "cuts": 0}}
   },
   "style_guide_approval": {"at": "2026-11-30T07:00:00-06:00", "via": "/approve-style-guide", "sha256": "..."},
   "ideas": {
@@ -94,14 +104,14 @@ The data root is refused if it is inside OneDrive. Per Production: the doc is at
 }
 ```
 
-Codes are sequential (`P001`, `P002`, ...). `research` is absent until the research stage writes a Research Brief (`{"at", "sources"}`) or Parks the Question (`{"at", "parked": "<reason>"}`). `script` is absent until the script stage writes a Timed Script (`{"at", "seconds", "flagged"}`: estimated length and flagged sentences). `script_approval` is `null` until `/approve-script` records it. `narration` is absent until the Narration stage makes clean Narration (`{"at", "recordings", "seconds", "unmatched", "words_per_minute"}`: the recordings it used, by name and SHA-256, the Segments' total length, lines not found, and the pace measured). `style_guide_approval` is absent until `/approve-style-guide` records it, with the SHA-256 of the Style Guide text it covers. Read and write it through `media_pipeline.registry.Registry`.
+Codes are sequential (`P001`, `P002`, ...). `research` is absent until the research stage writes a Research Brief (`{"at", "sources"}`) or Parks the Question (`{"at", "parked": "<reason>"}`). `script` is absent until the script stage writes a Timed Script (`{"at", "seconds", "flagged"}`: estimated length and flagged sentences). `script_approval` is `null` until `/approve-script` records it. `narration` is absent until the Narration stage makes clean Narration (`{"at", "recordings", "seconds", "unmatched", "words_per_minute"}`: the recordings it used, by name and SHA-256, the Segments' total length, lines not found, and the pace measured). `master` is absent until the render stage renders the Master (`{"at", "seconds", "music", "cuts"}`: its length, the music track by name and SHA-256, and how many sentences were cut to fit 7 minutes). `style_guide_approval` is absent until `/approve-style-guide` records it, with the SHA-256 of the Style Guide text it covers. Read and write it through `media_pipeline.registry.Registry`.
 
 ## Production Doc format
 
 `content/productions/P###/production-doc.md`, written once at pickup and never overwritten:
 
 - Title `# P###: <Question>`, then a one-line note that only `/approve-script` approves.
-- Sections, each a `## <Name>` heading whose body one stage owns: `Ideas` (quoted), `Research Brief`, `Timed Script`. Later stages add their sections in build-spec order the first time they write (`production_doc.write_section`): `Narration` goes after `Timed Script`.
+- Sections, each a `## <Name>` heading whose body one stage owns: `Ideas` (quoted), `Research Brief`, `Timed Script`. Later stages add their sections in build-spec order the first time they write (`production_doc.write_section`): `Narration` goes after `Timed Script`, `Master` after `Narration`.
 - A body still waiting for its stage starts with `_Placeholder:`. A stage replaces the body under its own heading and leaves the rest alone.
 - The pipeline writes this doc for the creator to review. It never reads state back from it.
 
@@ -143,3 +153,16 @@ The creator records the approved Timed Script (ADR 0005), Segment lines and Hook
 - **Pace.** Script words of the Segments' found lines over the clean Segments' total length, pauses included, so it predicts real Segment lengths. `content/speaking-pace.json` pools every Production measured (`{"words_per_minute", "measured", "words", "seconds", "productions": {"P001": {...}}}`), a re-run replacing its own entry, and the script stage times the next Timed Script with it. A pace outside 60 to 300 words a minute is reported but not used.
 - **Records.** After the media is in place: registry first, then `narration.json`, then `speaking-pace.json`, then the doc's `## Narration` report (each Segment's planned and real length, lines found, lines not found, takes that were not clean, the pace). A failed run writes nothing and leaves the old Narration as it was.
 - **The record later stages read** (`narration.json`, `schema` 1): `recordings[]`, `noise_floor_db`, `segments[]` and `hooks[]` (each `id`, `title` or `short`, `file`, `seconds`, `planned_seconds`, and the found `lines[]`: `id`, `start`/`end` in the file, the kept `take` (`recording`, `start`/`end` in it, `match`, `clean`, `takes`) and `words[]` with times in the file), `unmatched[]`, `unclean[]` and `pace`.
+
+## Master render
+
+The /render skill handles the music handoff, proposes cuts and reports; `python -m media_pipeline render ...` does the rest. `render plan P###` refuses a Production with no Narration or with lines missing from it, and prints the Master's length, its music, the brand style and, past 7 minutes, how far over it runs and the sentences that may be cut. `render master P###` renders and records.
+
+- **Music.** The creator chooses a track per Production and drops it in the Music Drop, `<data>/music-drop/`, named after the Production (`P001-calm-river.mp3`; any common audio type), or names a file and `render music P### <file>` copies it there under such a name. The newest track named after the Production is used; without one the render is refused. ffmpeg (`audio.level_music`) loops or cuts it to the Master's length and levels it to -16 LUFS, the voice's loudness.
+- **Timeline** (`timeline.py`; what Remotion reads, `remotion/src/timeline.ts`). Each Segment opens with 1 s of its title card, then its clean Narration plays, and the cut to the next Segment comes when that Narration ends, so the cuts follow the real Segment lengths. The last card holds 3 s while the music fades out. The music sits 18 dB below the voice from the first to the last word of each stretch of speech (down 0.3 s before it, back up over 0.6 s after), 9 dB below between Segments, and fades in over the first second; gaps too short to come up in count as speech.
+- **Title cards.** One per Segment, its title under a label (`Part 3 of 7`), in the style `brand/brand.json` resolves to: `styles[chosen.style]` once the creator has chosen (a missing style is an error), the plain `fallback_style` until then. Fonts come from Google Fonts at render time. Ticket 11's graphics will replace them.
+- **Over 7 minutes.** The render is refused until whole sentences are proposed with `--cut LINE`, chosen by Claude from `render plan`'s candidates: never the Question, the short answer or a Segment's first sentence. The cuts must bring the Master within 7:00, and each must be needed. A cut line leaves its Segment's Narration whole, with the room tone around it, so no word is ever spliced. Every cut is recorded with the flag `Release Approval` and listed in the doc for the creator to decide there.
+- **Remotion** (`remotion.py`, ADR 0004). The source in `remotion/` is copied into `<data>/remotion/` and installed there (`npm ci` when the package files change; Remotion's headless Chrome on first use), so `node_modules` and Chrome never enter OneDrive. `render.mjs` bundles the project and renders composition `Master` (1920x1080, 30 fps, H.264 CRF 18, AAC) or `MasterVertical` (the same timeline laid out natively in 1080x1920, ADR 0002; `--layout 9:16`, a check that goes in `master-9x16/` and records nothing). 4 frames render at once (`--concurrency`); Remotion's media caches are capped at 512 MB each.
+- **Memory.** The render watches Node and every process under it (Chrome, ffmpeg) twice a second and records the peak (working sets summed, an overestimate); past 8 GB it stops the render. A full 16:9 Master is measured in ticket 10's comments.
+- **Records.** The render is built in `master.new/` and replaces `<data>/productions/P###/master/` (`master.mp4`, `timeline.json`, the `public/` audio Remotion played) only when it succeeds. Then: registry first, then `master.json`, then the doc's `## Master` section (length, size, style, music, the cuts flagged for Release Approval, chapters).
+- **The record later stages read** (`master.json`, `schema` 1): `file`, `seconds`, `width`, `height`, `fps`, `style`, `music` (`name`, `sha256`), `chapters[]` (`id`, `title`, `start`), `cuts[]` (`line`, `segment`, `text`, `seconds`, `flag`), `concurrency` and `peak_memory_gb`.

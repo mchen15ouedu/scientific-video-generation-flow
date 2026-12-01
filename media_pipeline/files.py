@@ -2,9 +2,19 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import time
 from pathlib import Path
+
+
+def fingerprint(path: Path) -> dict:
+    """A media file as the registry records it: {"name", "sha256"}."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return {"name": path.name, "sha256": digest.hexdigest()}
 
 
 def read_text_exact(path: Path) -> str:

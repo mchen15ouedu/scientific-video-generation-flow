@@ -1,0 +1,84 @@
+// The timeline the Python render stage writes (media_pipeline/master.py) and every
+// composition reads as its props. Times are seconds into the Master; layout numbers are
+// fractions of the canvas, so one timeline serves 16:9 and 9:16 (ADR 0002).
+
+export type Box = {x: number; y: number; w: number; h: number};
+
+export type TitleLayout = {
+	label_box: Box;
+	label_size: number; // fraction of canvas height
+	title_box: Box;
+	title_size: number; // fraction of canvas height
+	align: 'left' | 'center' | 'right';
+};
+
+export type Font = {
+	family: string;
+	weight: number;
+	case: 'upper' | 'as-written';
+	line_height: number;
+	fallback: string;
+};
+
+export type TitleCardStyle = {
+	style: string; // the brand style's label, such as "Plain"
+	background: string;
+	title_colour: string;
+	label_colour: string;
+	title_font: Font;
+	label_font: Font;
+	rule: 'waterline' | 'meander' | 'none';
+	rule_colour: string;
+	texture: 'contours' | 'none';
+	texture_colour: string;
+	landscape: TitleLayout;
+	portrait: TitleLayout;
+};
+
+export type Line = {id: string; start: number; end: number};
+
+export type Segment = {
+	id: string;
+	role: string;
+	title: string;
+	label: string;
+	start: number; // the cut to this Segment
+	end: number; // the cut to the next one
+	narration: {file: string; start: number; seconds: number};
+	lines: Line[];
+};
+
+export type VolumePoint = {t: number; db: number};
+
+export type Timeline = {
+	schema: 1;
+	code: string;
+	fps: number;
+	seconds: number;
+	title_card: TitleCardStyle;
+	segments: Segment[];
+	music: {file: string; volume: VolumePoint[]; silent_db: number};
+};
+
+// The music's gain at `t` seconds: straight lines in dB between the volume points,
+// silence at or below `silent_db`.
+export const musicGain = (music: Timeline['music'], t: number): number => {
+	const points = music.volume;
+	if (points.length === 0) {
+		return 0;
+	}
+	let db = points[points.length - 1].db;
+	if (t <= points[0].t) {
+		db = points[0].db;
+	} else {
+		for (let i = 1; i < points.length; i++) {
+			const a = points[i - 1];
+			const b = points[i];
+			if (t <= b.t) {
+				db = b.t === a.t ? b.db : a.db + ((b.db - a.db) * (t - a.t)) / (b.t - a.t);
+				break;
+			}
+		}
+	}
+	return db <= music.silent_db ? 0 : Math.pow(10, db / 20);
+};
