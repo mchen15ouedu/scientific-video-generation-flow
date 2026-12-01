@@ -61,6 +61,27 @@ def title_card(path: Path) -> dict:
     }
 
 
+def graphic_style(path: Path) -> dict:
+    """The colours and fonts chart and map Shots are drawn in, resolved like `title_card`: the
+    chosen style's palette, or the plain fallback's until the creator chooses."""
+    card = title_card(path)
+    brand = _load(path)
+    key = brand["chosen"].get("style", "")
+    style = brand["styles"][key] if str(key).strip() else brand["fallback_style"]
+    colours = style["colours"]
+    return {
+        "style": card["style"],
+        "background": colours["background"],
+        "surface": colours["surface"],
+        "text": colours["text"],
+        "muted": colours["text_muted"],
+        "accent": colours["accent"],
+        "highlight": colours["highlight"],
+        "title_font": card["title_font"],
+        "label_font": card["label_font"],
+    }
+
+
 def _load(path: Path) -> dict:
     try:
         brand = json.loads(path.read_text(encoding="utf-8"))

@@ -44,9 +44,12 @@ KEEP_ROLES = ("question", "short-answer")  # Segments never cut: the opening hoo
 ROLE_NAMES = {"question": "the Question", "short-answer": "the short answer"}
 
 
-def build(script: dict, narration: dict, *, title_card: dict, music_file: str, cuts=()) -> dict:
+def build(script: dict, narration: dict, *, title_card: dict, music_file: str, cuts=(), graphics=None,
+          graphic_style: dict | None = None) -> dict:
     """The timeline for a Master whose every line has its Narration, leaving out the lines
-    in `cuts` (whole sentences, checked with `cut_problems`)."""
+    in `cuts` (whole sentences, checked with `cut_problems`). `graphics` holds the graphic
+    Shots' assets by Shot ID ({"landscape", "portrait"}; `graphics.shot_assets`), drawn in
+    `graphic_style` (`brand.graphic_style`) in place of the title card (`shot_windows`)."""
     narrated = {part["id"]: part for part in narration["segments"]}
     total = len(script["segments"])
     segments = []
@@ -77,7 +80,9 @@ def build(script: dict, narration: dict, *, title_card: dict, music_file: str, c
         t = end
     seconds = _r(t + TAIL)
     segments[-1]["end"] = seconds  # the last title card holds while the music fades out
-    return {
+    for planned, segment in zip(script["segments"], segments):
+        segment["shots"] = shot_windows(planned, segment, graphics or {})
+    laid_out = {
         "schema": SCHEMA_VERSION,
         "code": script["code"],
         "fps": FPS,
@@ -86,6 +91,29 @@ def build(script: dict, narration: dict, *, title_card: dict, music_file: str, c
         "segments": segments,
         "music": {"file": music_file, "volume": music_volume(speech, seconds), "silent_db": SILENT_DB},
     }
+    if graphic_style is not None:
+        laid_out["graphic_style"] = graphic_style
+    return laid_out
+
+
+def shot_windows(planned: dict, segment: dict, graphics: dict) -> list[dict]:
+    """When each of a Segment's Shots is on screen, on the Narration's real timings: the first
+    from the Segment's cut, each later one from the start of its first line still in the
+    Master, each until the next begins, the last until the Segment's end. A Shot whose lines
+    were all cut is left out. Each carries its graphic from `graphics`, or None (title card)."""
+    starts = {line["id"]: line["start"] for line in segment["lines"]}
+    windows: list[dict] = []
+    for shot in planned.get("shots", []):
+        kept = [starts[line] for line in shot.get("lines", []) if line in starts]
+        if not kept:
+            continue
+        windows.append({"id": shot["id"], "kind": shot["kind"], "start": segment["start"] if not windows else kept[0],
+                        "graphic": graphics.get(shot["id"])})
+    for shot, following in zip(windows, windows[1:]):
+        shot["end"] = following["start"]
+    if windows:
+        windows[-1]["end"] = segment["end"]
+    return windows
 
 
 def master_seconds(narration: dict, cuts=()) -> float:

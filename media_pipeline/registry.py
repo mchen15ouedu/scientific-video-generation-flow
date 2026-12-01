@@ -27,6 +27,7 @@ class Production:
     script: dict | None = None  # {"at", "seconds", "flagged"} once a Timed Script is written
     narration: dict | None = None  # {"at", "recordings", "seconds", "unmatched", "words_per_minute"} once made
     master: dict | None = None  # {"at", "seconds", "music", "cuts"} once the Master is rendered
+    graphics: dict | None = None  # {"at", "built", "skipped"} once the chart and map Shots are built
 
     @property
     def script_approved(self) -> bool:
@@ -104,6 +105,11 @@ class Registry:
         many sentences were cut to fit 7 minutes (each flagged for Release Approval)."""
         self._data["productions"][code]["master"] = {"at": at, "seconds": seconds, "music": music, "cuts": cuts}
 
+    def record_graphics(self, code: str, at: str, built: int, skipped: int) -> None:
+        """The chart and map Shots were built: how many graphics, and how many Shots were skipped
+        (each flagged for Release Approval)."""
+        self._data["productions"][code]["graphics"] = {"at": at, "built": built, "skipped": skipped}
+
     # The Style Guide
 
     def style_guide_approval(self) -> dict | None:
@@ -148,6 +154,7 @@ class Registry:
             record.get("script"),
             record.get("narration"),
             record.get("master"),
+            graphics=record.get("graphics"),
         )
 
     def _next_code(self) -> str:

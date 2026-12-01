@@ -13,9 +13,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from fake_data import FakeDataServices
 from fake_narration import FakeNarrationTools
 from fake_render import FakeRenderTools
 from fake_web import FakeWeb
+from graphics_samples import FakeStills
 from research_samples import FakeOpenAlex
 
 from media_pipeline.cli import main
@@ -140,6 +142,22 @@ def render_tools(monkeypatch) -> FakeRenderTools:
         monkeypatch.setattr(f"media_pipeline.remotion.{name}", getattr(fake, name))
     monkeypatch.setattr("media_pipeline.audio.ffmpeg_path", fake.ffmpeg_path)
     monkeypatch.setattr("media_pipeline.audio.level_music", fake.level_music)
+    return fake
+
+
+@pytest.fixture
+def data_services(web) -> FakeDataServices:
+    """The keyless data services graphics are fetched from, faked behind the fake web."""
+    return FakeDataServices(web)
+
+
+@pytest.fixture
+def still_tools(monkeypatch) -> FakeStills:
+    """Remotion's still renderer, faked: the graphics stage's previews of each graphic."""
+    fake = FakeStills()
+    monkeypatch.setattr("media_pipeline.remotion.node_path", lambda: "node")
+    monkeypatch.setattr("media_pipeline.remotion.prepare", lambda paths: paths.remotion_dir)
+    monkeypatch.setattr("media_pipeline.remotion.render_stills", fake.render_stills)
     return fake
 
 

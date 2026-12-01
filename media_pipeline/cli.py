@@ -13,7 +13,9 @@ import sys
 from pathlib import Path
 
 from media_pipeline import (
+    datasets,
     full_text,
+    graphics,
     master,
     narration,
     pickup,
@@ -64,9 +66,73 @@ def _parser() -> argparse.ArgumentParser:
     _add_research_commands(commands)
     _add_style_guide_commands(commands)
     _add_script_commands(commands)
+    _add_graphics_commands(commands)
     _add_narration_commands(commands)
     _add_render_commands(commands)
     return parser
+
+
+def _add_graphics_commands(commands) -> None:
+    """`graphics <step>`, in the order the /graphics skill uses them."""
+    graphics_cmd = commands.add_parser(
+        "graphics", help="Graphics stage: build the chart and map Shots from datasets in the Research Brief"
+    )
+    steps = graphics_cmd.add_subparsers(required=True, metavar="step")
+
+    plan_cmd = steps.add_parser(
+        "plan",
+        help="Check a Production has Script Approval; print as JSON its chart and map Shots, each with its "
+        "direction, lines and Source, and the data providers a spec may ask",
+    )
+    plan_cmd.add_argument("code", help="Production code, such as P001")
+    plan_cmd.set_defaults(handler=_graphics_plan)
+
+    basins_cmd = steps.add_parser(
+        "basins",
+        help="Find hydrologic unit codes (HUCs) for a map: units whose name holds --name, and the unit a USGS "
+        "monitoring location (--site) sits in; print JSON",
+    )
+    basins_cmd.add_argument("--name", help="Words of a basin's name, such as \"Illinois\"")
+    basins_cmd.add_argument("--site", help="A USGS monitoring location number, such as 07289000")
+    basins_cmd.set_defaults(handler=_graphics_basins)
+
+    build_cmd = steps.add_parser(
+        "build",
+        help="Check a Graphics spec, fetch its data, lay out every graphic in 16:9 and 9:16, render a still of "
+        "each, and record it in the Production Doc",
+    )
+    build_cmd.add_argument("code", help="Production code, such as P001")
+    build_cmd.add_argument("spec", help="Path to the Graphics spec JSON file, or - for stdin")
+    build_cmd.set_defaults(handler=_graphics_build)
+
+
+def _graphics_plan(args) -> int:
+    paths = load_paths()
+    _print_json(graphics.plan(paths, _get_production(Registry.load(paths.registry), args.code)))
+    return 0
+
+
+def _graphics_basins(args) -> int:
+    if not args.name and not args.site:
+        raise PipelineError("Give --name, --site or both.")
+    found = {}
+    if args.name:
+        found["basins"] = datasets.find_basins(args.name)
+    if args.site:
+        problems = datasets.site_problems(args.site, "--site")
+        if problems:
+            raise PipelineError(problems[0])
+        found["site"] = datasets.site_basin(args.site)
+    _print_json(found)
+    return 0
+
+
+def _graphics_build(args) -> int:
+    paths = load_paths()
+    production = _get_production(Registry.load(paths.registry), args.code)
+    graphics.check_ready(paths, production)
+    _print_json(graphics.build(paths, production, _read_json(args.spec)))
+    return 0
 
 
 def _add_render_commands(commands) -> None:
@@ -374,6 +440,7 @@ def _describe(paths, production) -> dict:
         "script": production.script,
         "narration": production.narration,
         "master": production.master,
+        "graphics": production.graphics,
     }
 
 

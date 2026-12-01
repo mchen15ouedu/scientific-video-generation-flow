@@ -57,12 +57,12 @@ def test_script_stage_skills_cannot_record_any_approval_even_by_wildcard(skill):
     assert "-m media_pipeline *)" not in allowed  # every allowed command is named, so none can be an approval
 
 
-@pytest.mark.parametrize("skill", ["narration", "render"])
+@pytest.mark.parametrize("skill", ["graphics", "narration", "render"])
 def test_narration_and_render_skills_can_be_run_by_claude_for_the_morning_run(skill):
     assert frontmatter(skill).get("disable-model-invocation", "false") == "false"
 
 
-@pytest.mark.parametrize("skill", ["narration", "render"])
+@pytest.mark.parametrize("skill", ["graphics", "narration", "render"])
 def test_narration_and_render_skills_cannot_record_any_approval_even_by_wildcard(skill):
     text = (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8")
     allowed = frontmatter(skill)["allowed-tools"]

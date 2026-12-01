@@ -17,7 +17,7 @@ import shutil
 import wave
 from pathlib import Path
 
-from media_pipeline import audio, brand, remotion, timeline
+from media_pipeline import audio, brand, graphics, remotion, timeline
 from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import fingerprint, read_text_exact, write_text_atomic
@@ -81,6 +81,7 @@ def plan(paths: Paths, production: Production) -> dict:
         "segments": [{"id": part["id"], "title": part["title"], "seconds": part["seconds"]}
                      for part in narration["segments"]],
         "cut_candidates": timeline.cut_candidates(script, narration) if over else [],
+        "graphics": graphics.coverage(paths, code, script),
     }
 
 
@@ -110,7 +111,9 @@ def render(paths: Paths, production: Production, *, cuts: list[str] = (), layout
             f"Production, such as {code}-calm-river.mp3. Nothing written."
         )
     card = brand.title_card(paths.brand)
-    laid_out = timeline.build(script, narration, title_card=card, music_file="music.wav", cuts=set(cuts))
+    drawn = graphics.shot_assets(paths, code)  # chart and map Shots replace their Segments' title cards
+    laid_out = timeline.build(script, narration, title_card=card, music_file="music.wav", cuts=set(cuts),
+                              graphics=drawn, graphic_style=brand.graphic_style(paths.brand))
 
     folder = paths.master_dir(code, layout)
     staging = folder.with_name(folder.name + ".new")
@@ -165,6 +168,8 @@ def render(paths: Paths, production: Production, *, cuts: list[str] = (), layout
         "cuts": [{**texts[line], "flag": RELEASE_APPROVAL} for line in cuts],
         "concurrency": concurrency,
         "peak_memory_gb": report["peak_memory_gb"],
+        "graphics": [shot["id"] for segment in laid_out["segments"] for shot in segment["shots"] if shot["graphic"]],
+        "title_cards": graphics.coverage(paths, code, script)["title_cards"],
     }
     registry = Registry.load(paths.registry)
     registry.record_master(code, at, record["seconds"], record["music"], len(cuts))
@@ -183,6 +188,12 @@ def render_section(record: dict) -> str:
         f"{record['style']} style, music {record['music']['name']}. File: {record['file']}._",
         "",
     ]
+    if record.get("graphics") or record.get("title_cards"):
+        shown = ", ".join(record.get("graphics", [])) or "none"
+        line = f"**Graphics** in place of title cards: {shown}."
+        if record.get("title_cards"):
+            line += f" Chart and map Shots showing a title card instead: {', '.join(record['title_cards'])}."
+        out += [line, ""]
     if record["cuts"]:
         out += [
             f"**Cut to fit {_clock(timeline.MAX_SECONDS)}, for Release Approval.** These whole sentences are not in "
