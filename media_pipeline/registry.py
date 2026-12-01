@@ -24,6 +24,7 @@ class Production:
     created: str
     script_approval: dict | None  # {"at": timestamp, "via": "/approve-script"} once recorded
     research: dict | None = None  # {"at", "sources"} once a Research Brief is written, or {"at", "parked"}
+    script: dict | None = None  # {"at", "seconds", "flagged"} once a Timed Script is written
 
     @property
     def script_approved(self) -> bool:
@@ -79,6 +80,22 @@ class Registry:
         """The research stage Parked this Production's Question: the evidence can't support it."""
         self._data["productions"][code]["research"] = {"at": at, "parked": reason}
 
+    def record_script(self, code: str, at: str, seconds: float, flagged: int) -> None:
+        """A Timed Script was written: its estimated length and how many sentences it flags."""
+        self._data["productions"][code]["script"] = {"at": at, "seconds": seconds, "flagged": flagged}
+
+    # The Style Guide
+
+    def style_guide_approval(self) -> dict | None:
+        """{"at", "via": "/approve-style-guide", "sha256"} of the approved text, or None."""
+        return self._data.get("style_guide_approval")
+
+    def record_style_guide_approval(self, at: str, sha256: str) -> None:
+        """Record the creator's approval of the Style Guide text with this fingerprint. The
+        `approve-style-guide` CLI command is the only caller, run only by the creator's
+        /approve-style-guide skill (ADR 0003)."""
+        self._data["style_guide_approval"] = {"at": at, "via": "/approve-style-guide", "sha256": sha256}
+
     # Ideas
 
     def is_handled(self, idea_id: str) -> bool:
@@ -108,6 +125,7 @@ class Registry:
             record["created"],
             record["script_approval"],
             record.get("research"),
+            record.get("script"),
         )
 
     def _next_code(self) -> str:

@@ -1,0 +1,119 @@
+"""Script: the deterministic half of writing a Production's Timed Script.
+
+Claude writes the narration, visual direction, Shorts, Hooks and Follow-up
+candidates inside the /script skill, following the approved Style Guide.
+`prepare` checks the Production is ready and gives Claude its length budgets;
+`write` checks the Timed Script, estimates its length and cost, and records it.
+"""
+
+from __future__ import annotations
+
+import json
+
+from media_pipeline import estimates, style_guide, timed_script
+from media_pipeline.clock import now
+from media_pipeline.errors import PipelineError
+from media_pipeline.files import read_text_exact, write_text_atomic
+from media_pipeline.paths import Paths
+from media_pipeline.production_doc import has_section, replace_section
+from media_pipeline.registry import Production, Registry
+
+SECTION = "Timed Script"
+
+
+def prepare(paths: Paths, production: Production) -> dict:
+    """What Claude needs to write the Timed Script, once the Production is ready for one."""
+    _check_ready(paths, production)
+    pace = estimates.load(paths).pace
+    return {
+        "code": production.code,
+        "question": production.question,
+        "brief": str(paths.research_brief(production.code)),
+        "style_guide": str(paths.style_guide),
+        "pace": {"words_per_minute": pace.words_per_minute, "measured": pace.measured},
+        "words": {
+            "master_min": pace.words(timed_script.MASTER_SECONDS[0]),
+            "master_max": pace.words(timed_script.MASTER_SECONDS[1]),
+            "question_and_short_answer_max": pace.words(timed_script.SHORT_ANSWER_BY_SECONDS),
+            "ai_shots_max": pace.words(timed_script.AI_SECONDS_MAX),
+        },
+    }
+
+
+def write(paths: Paths, production: Production, script) -> dict:
+    """Check the whole Timed Script, then record it: registry first, then timed-script.json, then the doc."""
+    brief = _check_ready(paths, production)
+    doc_text = _doc_text(paths, production)
+    inputs = estimates.load(paths)
+    found = timed_script.check(
+        script,
+        source_ids={source["id"] for source in brief["sources"]},
+        peg_ids={peg["id"] for peg in brief.get("news_pegs", [])},
+        pace=inputs.pace,
+    )
+    if found:
+        raise PipelineError("Timed Script refused, nothing written:\n  - " + "\n  - ".join(found))
+    at = now()
+    record = timed_script.build(
+        script,
+        code=production.code,
+        question=production.question,
+        estimates=inputs,
+        at=at,
+        style_guide=style_guide.gate(paths)["approval"],
+    )
+    registry = Registry.load(paths.registry)
+    registry.record_script(production.code, at, record["estimated_seconds"], len(record["flags"]))
+    registry.save()
+    write_text_atomic(
+        paths.timed_script(production.code), json.dumps(record, indent=2, ensure_ascii=False) + "\n"
+    )
+    write_text_atomic(
+        paths.production_doc(production.code),
+        replace_section(doc_text, SECTION, timed_script.render(record, inputs)),
+    )
+    return {
+        "code": production.code,
+        "estimated_seconds": record["estimated_seconds"],
+        "pace": record["pace"],
+        "flagged": record["flags"],
+        "cost": {key: record["cost"][key] for key in ("ai_seconds", "expected_usd", "worst_case_usd")},
+        "script": str(paths.timed_script(production.code)),
+        "doc": str(paths.production_doc(production.code)),
+    }
+
+
+def _doc_text(paths: Paths, production: Production) -> str:
+    doc = paths.production_doc(production.code)
+    if not doc.exists():
+        raise PipelineError(f"No Production Doc at {doc}; run `pickup apply` with {{}} to recreate it. Nothing written.")
+    text = read_text_exact(doc)
+    if not has_section(text, SECTION):
+        raise PipelineError(f"{doc} has no '## {SECTION}' heading; put it back, then retry. Nothing written.")
+    return text
+
+
+def _check_ready(paths: Paths, production: Production) -> dict:
+    """The Research Brief to script from, once the Production may get a Timed Script."""
+    code = production.code
+    if production.script_approved:
+        raise PipelineError(
+            f"{code} already has Script Approval, which covers its Timed Script; the Timed Script can no "
+            "longer change. Nothing written."
+        )
+    research = production.research
+    if research is None:
+        raise PipelineError(f"{code} has no Research Brief yet; run /research {code} first. Nothing written.")
+    if "parked" in research:
+        raise PipelineError(f"{code}'s Question was Parked by the research stage ({research['parked']}), so it gets no Timed Script.")
+    gate = style_guide.gate(paths)
+    if not gate["ready"]:
+        raise PipelineError(f"The Style Guide is not ready, so no Timed Script can be written. {gate['next']}")
+    brief_path = paths.research_brief(code)
+    try:
+        return json.loads(read_text_exact(brief_path))
+    except (OSError, json.JSONDecodeError) as error:
+        raise PipelineError(
+            f"The registry says {code} has a Research Brief, but {brief_path} cannot be read ({error}); "
+            f"run /research {code} again. Nothing written."
+        ) from error

@@ -4,8 +4,11 @@ Two roots, each overridable by an environment variable:
 
 - content root (MEDIA_PIPELINE_CONTENT): text the creator reviews and the
   pipeline's records. Lives in the repo: Idea Inbox, Production registry,
-  Production Docs, the creator's papers list.
+  Production Docs, the creator's papers list, the Style Guide.
 - data root (MEDIA_PIPELINE_DATA): media files. Lives outside OneDrive.
+
+Plus one config file, also overridable (MEDIA_PIPELINE_ESTIMATES): the inputs to
+the Timed Script's length and cost estimates, at <repo>/config/estimates.toml.
 """
 
 from __future__ import annotations
@@ -22,15 +25,18 @@ __all__ = ["ConfigError", "Paths", "load_paths"]
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONTENT_ROOT = REPO_ROOT / "content"
 DEFAULT_DATA_ROOT = Path(r"C:\media_pipeline_data")
+DEFAULT_ESTIMATES = REPO_ROOT / "config" / "estimates.toml"
 
 CONTENT_ENV = "MEDIA_PIPELINE_CONTENT"
 DATA_ENV = "MEDIA_PIPELINE_DATA"
+ESTIMATES_ENV = "MEDIA_PIPELINE_ESTIMATES"
 
 
 @dataclass(frozen=True)
 class Paths:
     content_root: Path
     data_root: Path
+    estimates: Path = DEFAULT_ESTIMATES  # speaking pace default and cost rates for Timed Script estimates
 
     @property
     def idea_inbox(self) -> Path:
@@ -44,12 +50,26 @@ class Paths:
     def creator_papers(self) -> Path:
         return self.content_root / "creator-papers.md"
 
+    @property
+    def style_guide(self) -> Path:
+        """The creator-approved rules every Timed Script follows; the creator edits it."""
+        return self.content_root / "style-guide.md"
+
+    @property
+    def speaking_pace(self) -> Path:
+        """The creator's measured speaking pace, written by the Narration stage once it has measured one."""
+        return self.content_root / "speaking-pace.json"
+
     def production_doc(self, code: str) -> Path:
         return self.content_root / "productions" / code / "production-doc.md"
 
     def research_brief(self, code: str) -> Path:
         """The checked Research Brief as JSON, which later stages read (never the doc)."""
         return self.content_root / "productions" / code / "research-brief.json"
+
+    def timed_script(self, code: str) -> Path:
+        """The checked Timed Script as JSON, which later stages read (never the doc)."""
+        return self.content_root / "productions" / code / "timed-script.json"
 
     def media_dir(self, code: str) -> Path:
         return self.data_root / "productions" / code
@@ -68,7 +88,8 @@ def load_paths(env: Mapping[str, str] | None = None) -> Paths:
             f"The media root {data_root} is inside OneDrive. Media must live outside "
             f"OneDrive; set {DATA_ENV} to a folder such as {DEFAULT_DATA_ROOT}."
         )
-    return Paths(content_root=content_root, data_root=data_root)
+    estimates = Path(env.get(ESTIMATES_ENV) or DEFAULT_ESTIMATES)
+    return Paths(content_root=content_root, data_root=data_root, estimates=estimates)
 
 
 ONEDRIVE_ENV_VARS = ("OneDrive", "OneDriveCommercial", "OneDriveConsumer")

@@ -62,11 +62,29 @@ class Workspace:
         return self.run("pickup", "list").json()["ideas"]
 
 
+# Estimate inputs for tests, so they don't move when the shipped config/estimates.toml changes.
+TEST_ESTIMATES = """\
+[pace]
+default_words_per_minute = 150
+
+[costs]
+ai_usd_per_second = 0.50
+ai_rate_checked = false
+ai_versions_per_shot = 2
+max_regenerations = 2
+stock_usd_per_shot = 0.0
+graphic_usd_per_shot = 0.0
+"""
+
+
 @pytest.fixture
 def workspace(tmp_path, monkeypatch, capsys) -> Workspace:
     ws = Workspace(tmp_path, capsys)
     monkeypatch.setenv("MEDIA_PIPELINE_CONTENT", str(ws.content))
     monkeypatch.setenv("MEDIA_PIPELINE_DATA", str(ws.media))
+    estimates = tmp_path / "estimates.toml"
+    estimates.write_text(TEST_ESTIMATES, encoding="utf-8")
+    monkeypatch.setenv("MEDIA_PIPELINE_ESTIMATES", str(estimates))
     for key in ("OPENALEX_API_KEY", "S2_API_KEY"):
         monkeypatch.delenv(key, raising=False)
     return ws
