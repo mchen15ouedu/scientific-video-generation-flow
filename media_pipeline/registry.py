@@ -23,6 +23,7 @@ class Production:
     ideas: list[str]
     created: str
     script_approval: dict | None  # {"at": timestamp, "via": "/approve-script"} once recorded
+    research: dict | None = None  # {"at", "sources"} once a Research Brief is written, or {"at", "parked"}
 
     @property
     def script_approved(self) -> bool:
@@ -71,6 +72,13 @@ class Registry:
         and only the creator's /approve-script skill runs that (ADR 0003)."""
         self._data["productions"][code]["script_approval"] = {"at": at, "via": "/approve-script"}
 
+    def record_research(self, code: str, at: str, sources: int) -> None:
+        self._data["productions"][code]["research"] = {"at": at, "sources": sources}
+
+    def park_research(self, code: str, at: str, reason: str) -> None:
+        """The research stage Parked this Production's Question: the evidence can't support it."""
+        self._data["productions"][code]["research"] = {"at": at, "parked": reason}
+
     # Ideas
 
     def is_handled(self, idea_id: str) -> bool:
@@ -94,7 +102,12 @@ class Registry:
     def _production(self, code: str) -> Production:
         record = self._data["productions"][code]
         return Production(
-            code, record["question"], list(record["ideas"]), record["created"], record["script_approval"]
+            code,
+            record["question"],
+            list(record["ideas"]),
+            record["created"],
+            record["script_approval"],
+            record.get("research"),
         )
 
     def _next_code(self) -> str:

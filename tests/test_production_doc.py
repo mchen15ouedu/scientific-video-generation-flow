@@ -2,24 +2,7 @@
 
 from pathlib import Path
 
-from samples import handle_sample_inbox
-
-
-def sections(doc_text: str) -> dict[str, str]:
-    """`## Heading` -> body text under it."""
-    found: dict[str, list[str]] = {}
-    current = None
-    for line in doc_text.splitlines():
-        if line.startswith("## "):
-            current = line[3:].strip()
-            found[current] = []
-        elif current is not None:
-            found[current].append(line)
-    return {name: "\n".join(body).strip() for name, body in found.items()}
-
-
-def doc_of(workspace, code) -> str:
-    return Path(workspace.run("status", code).json()["doc"]).read_text(encoding="utf-8")
+from samples import doc_of, handle_sample_inbox, sections
 
 
 def test_each_production_gets_a_doc_titled_with_its_code_and_question(workspace):

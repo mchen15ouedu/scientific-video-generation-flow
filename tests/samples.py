@@ -1,4 +1,6 @@
-"""Sample Idea Inbox content shared by the tests."""
+"""Sample Idea Inbox content and Production Doc helpers shared by the tests."""
+
+from pathlib import Path
 
 SAMPLE_INBOX = """\
 # Idea Inbox
@@ -33,3 +35,20 @@ def handle_sample_inbox(workspace):
     """Write the sample Inbox and pick it up: P001, P002, and one Parked Idea."""
     workspace.write_inbox(SAMPLE_INBOX)
     return decide_sample_ideas(workspace)
+
+
+def sections(doc_text: str) -> dict[str, str]:
+    """`## Heading` -> body text under it."""
+    found: dict[str, list[str]] = {}
+    current = None
+    for line in doc_text.splitlines():
+        if line.startswith("## "):
+            current = line[3:].strip()
+            found[current] = []
+        elif current is not None:
+            found[current].append(line)
+    return {name: "\n".join(body).strip() for name, body in found.items()}
+
+
+def doc_of(workspace, code) -> str:
+    return Path(workspace.run("status", code).json()["doc"]).read_text(encoding="utf-8")

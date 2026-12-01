@@ -29,6 +29,16 @@ def test_pickup_skill_can_be_run_by_claude_for_the_morning_run():
     assert frontmatter("pickup").get("disable-model-invocation", "false") == "false"
 
 
+def test_research_skill_can_be_run_by_claude_for_the_morning_run():
+    assert frontmatter("research").get("disable-model-invocation", "false") == "false"
+
+
+def test_research_skill_cannot_record_script_approval():
+    text = (SKILLS / "research" / "SKILL.md").read_text(encoding="utf-8")
+    assert "media_pipeline approve-script" not in text
+    assert "approve-script" not in frontmatter("research")["allowed-tools"]
+
+
 def cli_commands_used_by_skills():
     for skill_md in sorted(SKILLS.glob("*/SKILL.md")):
         text = skill_md.read_text(encoding="utf-8")
