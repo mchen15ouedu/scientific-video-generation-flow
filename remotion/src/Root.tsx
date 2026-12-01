@@ -1,0 +1,37 @@
+// Two compositions share one timeline component (ADR 0002): the 16:9 Master, and the same
+// timeline laid out natively in 9:16. Their length and frame rate come from the timeline.
+import React from 'react';
+import {type CalculateMetadataFunction, Composition} from 'remotion';
+import {Master} from './Master';
+import {SAMPLE} from './sample';
+import type {Timeline} from './timeline';
+
+const fromTimeline: CalculateMetadataFunction<Timeline> = ({props}) => ({
+	fps: props.fps,
+	durationInFrames: Math.max(1, Math.round(props.seconds * props.fps)),
+});
+
+export const Root: React.FC = () => (
+	<>
+		<Composition
+			id="Master"
+			component={Master}
+			width={1920}
+			height={1080}
+			fps={30}
+			durationInFrames={1}
+			defaultProps={SAMPLE}
+			calculateMetadata={fromTimeline}
+		/>
+		<Composition
+			id="MasterVertical"
+			component={Master}
+			width={1080}
+			height={1920}
+			fps={30}
+			durationInFrames={1}
+			defaultProps={SAMPLE}
+			calculateMetadata={fromTimeline}
+		/>
+	</>
+);

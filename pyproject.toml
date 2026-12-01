@@ -19,9 +19,17 @@ narration = [
     "numpy>=2.1",
     "truststore>=0.10",  # the OU network needs the Windows certificate store for model downloads
 ]
+# Render stage (ticket 10): Remotion on Node.js, from the repo's remotion/ folder, installed and run
+# from <data root>/remotion. Needs Node.js LTS: winget install --id OpenJS.NodeJS.LTS -e --source winget
+# (npm packages and the headless Chrome are fetched by the first `render master`). Also needs ffmpeg.
+render = [
+    "psutil>=6",  # measures the render's peak memory and stops it past the limit
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-q -m \"not slow\""
-markers = ["slow: runs the real ffmpeg on short synthetic clips; deselected by default, run with -m slow"]
+markers = [
+    "slow: runs the real ffmpeg, or Remotion on Node, on short synthetic clips; deselected by default, run with -m slow",
+]

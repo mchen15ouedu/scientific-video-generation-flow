@@ -21,7 +21,6 @@ ever cut (ADR 0005): a line that cannot be found is reported, not patched.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import re
@@ -34,7 +33,7 @@ from pathlib import Path
 from media_pipeline import audio, estimates, takes, transcriber
 from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
-from media_pipeline.files import read_text_exact, write_text_atomic
+from media_pipeline.files import fingerprint, read_text_exact, write_text_atomic
 from media_pipeline.paths import Paths
 from media_pipeline.production_doc import write_section
 from media_pipeline.registry import Production, Registry
@@ -86,7 +85,7 @@ def list_drop(paths: Paths, registry: Registry) -> dict:
         if production is None:
             unknown += [path.name for path in files]
             continue
-        fingerprints = [_fingerprint(path) for path in files]
+        fingerprints = [fingerprint(path) for path in files]
         made = production.narration
         problem = _not_ready(paths, production)
         productions.append(
@@ -100,14 +99,6 @@ def list_drop(paths: Paths, registry: Registry) -> dict:
             }
         )
     return {"drop": str(paths.narration_drop), "productions": productions, "unknown": unknown}
-
-
-def _fingerprint(path: Path) -> dict:
-    digest = hashlib.sha256()
-    with open(path, "rb") as f:
-        for block in iter(lambda: f.read(1 << 20), b""):
-            digest.update(block)
-    return {"name": path.name, "sha256": digest.hexdigest()}
 
 
 # Processing.
@@ -132,7 +123,7 @@ def process(paths: Paths, production: Production, *, model: str = transcriber.DE
     audio.ffmpeg_path()
     transcriber.check()
     estimates.load(paths)  # a broken speaking-pace.json or estimates config fails now, not after recording
-    fingerprints = [_fingerprint(path) for path in recordings]
+    fingerprints = [fingerprint(path) for path in recordings]
 
     folder = paths.narration_dir(code)
     staging = folder.with_name(folder.name + ".new")

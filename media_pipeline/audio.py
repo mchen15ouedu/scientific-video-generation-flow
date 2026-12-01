@@ -8,6 +8,10 @@
   -16 LUFS integrated with a -1.5 dBTP ceiling, written as 48 kHz 16-bit mono
   WAV. Neither step changes the length. (afftdn left to track the noise itself,
   `tn=1`, took only about 2 dB off a steady hiss; told the floor, about 10 dB.)
+- `level_music` turns the creator's music track into the bed for a Master: looped
+  or cut to the Master's length and levelled, two-pass, to the same -16 LUFS as
+  the voice, as 48 kHz 16-bit stereo WAV. The timeline then sets it well below
+  the voice, lower still while the creator speaks.
 
 ffmpeg comes from winget (`Gyan.FFmpeg`). Tests replace `_run`, the single
 function that starts it.
@@ -55,19 +59,30 @@ def clean(raw: Path, out: Path, noise_floor: float) -> None:
     levelled to -16 LUFS, as 48 kHz 16-bit mono WAV."""
     low, high = NOISE_FLOOR_RANGE
     denoise = f"highpass=f=70,afftdn=nr={NOISE_REDUCTION_DB}:nf={min(max(noise_floor, low), high):.1f}"
-    target = ":".join(f"{key}={value:g}" for key, value in LOUDNESS.items())
-    measured = _loudnorm_json(_run(["-i", str(raw), "-af", f"{denoise},loudnorm={target}:print_format=json",
-                                    "-f", "null", "-"]))
-    if measured is None:  # too short or too quiet to measure: level it in one pass
-        level = f"loudnorm={target}"
-    else:
-        level = (
-            f"loudnorm={target}:measured_I={measured['input_i']}:measured_TP={measured['input_tp']}"
-            f":measured_LRA={measured['input_lra']}:measured_thresh={measured['input_thresh']}"
-            f":offset={measured['target_offset']}:linear=true"
-        )
+    level = _level(["-i", str(raw)], before=f"{denoise},")
     _run(["-i", str(raw), "-af", f"{denoise},{level}", "-ar", str(OUTPUT_RATE), "-ac", "1", "-c:a", "pcm_s16le",
           str(out)])
+
+
+def level_music(source: Path, out: Path, seconds: float) -> None:
+    """The music track looped or cut to `seconds`, levelled to -16 LUFS, as 48 kHz stereo WAV."""
+    level = _level(["-i", str(source), "-vn"])
+    _run(["-stream_loop", "-1", "-i", str(source), "-vn", "-t", f"{seconds:.3f}", "-af", level,
+          "-ar", str(OUTPUT_RATE), "-ac", "2", "-c:a", "pcm_s16le", str(out)])
+
+
+def _level(source: list[str], before: str = "") -> str:
+    """The second-pass `loudnorm` filter for `source` (input arguments), measured by a first pass
+    through `before` (filters ending in a comma), or a one-pass filter if it can't be measured."""
+    target = ":".join(f"{key}={value:g}" for key, value in LOUDNESS.items())
+    measured = _loudnorm_json(_run([*source, "-af", f"{before}loudnorm={target}:print_format=json", "-f", "null", "-"]))
+    if measured is None:  # too short or too quiet to measure: level it in one pass
+        return f"loudnorm={target}"
+    return (
+        f"loudnorm={target}:measured_I={measured['input_i']}:measured_TP={measured['input_tp']}"
+        f":measured_LRA={measured['input_lra']}:measured_thresh={measured['input_thresh']}"
+        f":offset={measured['target_offset']}:linear=true"
+    )
 
 
 def _loudnorm_json(stderr: str) -> dict | None:

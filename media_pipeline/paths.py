@@ -6,11 +6,13 @@ Two roots, each overridable by an environment variable:
   pipeline's records. Lives in the repo: Idea Inbox, Production registry,
   Production Docs, the creator's papers list, the Style Guide, the measured
   speaking pace.
-- data root (MEDIA_PIPELINE_DATA): media files, the Narration Drop and model
-  weights. Lives outside OneDrive.
+- data root (MEDIA_PIPELINE_DATA): media files, the Narration Drop, the Music
+  Drop, model weights and the Remotion working copy. Lives outside OneDrive.
 
-Plus one config file, also overridable (MEDIA_PIPELINE_ESTIMATES): the inputs to
-the Timed Script's length and cost estimates, at <repo>/config/estimates.toml.
+Plus two files in the repo, each also overridable: the inputs to the Timed
+Script's length and cost estimates (MEDIA_PIPELINE_ESTIMATES, at
+<repo>/config/estimates.toml), and the channel brand every render reads
+(MEDIA_PIPELINE_BRAND, at <repo>/brand/brand.json).
 """
 
 from __future__ import annotations
@@ -28,10 +30,12 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONTENT_ROOT = REPO_ROOT / "content"
 DEFAULT_DATA_ROOT = Path(r"C:\media_pipeline_data")
 DEFAULT_ESTIMATES = REPO_ROOT / "config" / "estimates.toml"
+DEFAULT_BRAND = REPO_ROOT / "brand" / "brand.json"
 
 CONTENT_ENV = "MEDIA_PIPELINE_CONTENT"
 DATA_ENV = "MEDIA_PIPELINE_DATA"
 ESTIMATES_ENV = "MEDIA_PIPELINE_ESTIMATES"
+BRAND_ENV = "MEDIA_PIPELINE_BRAND"
 
 
 @dataclass(frozen=True)
@@ -39,6 +43,7 @@ class Paths:
     content_root: Path
     data_root: Path
     estimates: Path = DEFAULT_ESTIMATES  # speaking pace default and cost rates for Timed Script estimates
+    brand: Path = DEFAULT_BRAND  # the channel brand: title cards and captions in every render
 
     @property
     def idea_inbox(self) -> Path:
@@ -100,6 +105,27 @@ class Paths:
         """Clean Narration: one WAV per Segment (seg1.wav, ...) and per Hook (short1.hook.wav, ...)."""
         return self.media_dir(code) / "narration"
 
+    def master_record(self, code: str) -> Path:
+        """The render stage's record of the Master: its file, length, chapters, music and the
+        sentences cut to fit 7 minutes. Later stages read it (never the doc)."""
+        return self.content_root / "productions" / code / "master.json"
+
+    @property
+    def music_drop(self) -> Path:
+        """Where the creator puts each Production's music track, named after it (P001-....mp3)."""
+        return self.data_root / "music-drop"
+
+    @property
+    def remotion_dir(self) -> Path:
+        """The Remotion working copy: the repo's remotion/ source, installed (node_modules,
+        headless Chrome) and rendered from here, outside OneDrive."""
+        return self.data_root / "remotion"
+
+    def master_dir(self, code: str, layout: str = "16:9") -> Path:
+        """The rendered Master (master.mp4), the timeline it was rendered from, and the audio
+        Remotion played. A 9:16 layout check goes in a folder of its own."""
+        return self.media_dir(code) / ("master" if layout == "16:9" else "master-" + layout.replace(":", "x"))
+
 
 def load_paths(env: Mapping[str, str] | None = None) -> Paths:
     env = os.environ if env is None else env
@@ -111,7 +137,8 @@ def load_paths(env: Mapping[str, str] | None = None) -> Paths:
             f"OneDrive; set {DATA_ENV} to a folder such as {DEFAULT_DATA_ROOT}."
         )
     estimates = Path(env.get(ESTIMATES_ENV) or DEFAULT_ESTIMATES)
-    return Paths(content_root=content_root, data_root=data_root, estimates=estimates)
+    brand = Path(env.get(BRAND_ENV) or DEFAULT_BRAND)
+    return Paths(content_root=content_root, data_root=data_root, estimates=estimates, brand=brand)
 
 
 ONEDRIVE_ENV_VARS = ("OneDrive", "OneDriveCommercial", "OneDriveConsumer")

@@ -10,8 +10,19 @@ import argparse
 import json
 import re
 import sys
+from pathlib import Path
 
-from media_pipeline import full_text, narration, pickup, research, scholarly, script, style_guide, transcriber
+from media_pipeline import (
+    full_text,
+    master,
+    narration,
+    pickup,
+    research,
+    scholarly,
+    script,
+    style_guide,
+    transcriber,
+)
 from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
 from media_pipeline.paths import load_paths
@@ -54,7 +65,71 @@ def _parser() -> argparse.ArgumentParser:
     _add_style_guide_commands(commands)
     _add_script_commands(commands)
     _add_narration_commands(commands)
+    _add_render_commands(commands)
     return parser
+
+
+def _add_render_commands(commands) -> None:
+    """`render <step>`, in the order the /render skill uses them."""
+    render_cmd = commands.add_parser("render", help="Render stage: render the Master with Remotion")
+    steps = render_cmd.add_subparsers(required=True, metavar="step")
+
+    music = steps.add_parser(
+        "music", help="Put a music track the creator named into the Music Drop for a Production; print JSON"
+    )
+    music.add_argument("code", help="Production code, such as P001")
+    music.add_argument("file", help="The track: any common audio file")
+    music.set_defaults(handler=_render_music)
+
+    plan_cmd = steps.add_parser(
+        "plan",
+        help="Check a Production is ready to render; print as JSON the Master's length, music and brand style, "
+        "and, past 7 minutes, how far over it runs and the whole sentences that may be cut",
+    )
+    plan_cmd.add_argument("code", help="Production code, such as P001")
+    plan_cmd.set_defaults(handler=_render_plan)
+
+    master_cmd = steps.add_parser(
+        "master",
+        help="Lay out the Master's timeline from the Timed Script and the Narration, render it with Remotion "
+        "(minutes; the first run installs Remotion and its headless Chrome), and record it",
+    )
+    master_cmd.add_argument("code", help="Production code, such as P001")
+    master_cmd.add_argument(
+        "--cut", action="append", default=[], metavar="LINE",
+        help="A whole sentence to cut, by line ID (such as seg4.l3), when the Master runs past 7 minutes; "
+        "repeat for each. Every cut is flagged for Release Approval",
+    )
+    master_cmd.add_argument(
+        "--layout", choices=master.LAYOUTS, default="16:9",
+        help="16:9 renders the Master (default); 9:16 renders the same timeline in 9:16 as a layout check, "
+        "into its own folder, and records nothing",
+    )
+    master_cmd.add_argument(
+        "--concurrency", type=int, default=master.DEFAULT_CONCURRENCY,
+        help="Frames rendered at once (default: %(default)s); lower it if memory runs short",
+    )
+    master_cmd.set_defaults(handler=_render_master)
+
+
+def _render_plan(args) -> int:
+    paths = load_paths()
+    _print_json(master.plan(paths, _get_production(Registry.load(paths.registry), args.code)))
+    return 0
+
+
+def _render_music(args) -> int:
+    paths = load_paths()
+    production = _get_production(Registry.load(paths.registry), args.code)
+    _print_json(master.add_music(paths, production, Path(args.file)))
+    return 0
+
+
+def _render_master(args) -> int:
+    paths = load_paths()
+    production = _get_production(Registry.load(paths.registry), args.code)
+    _print_json(master.render(paths, production, cuts=args.cut, layout=args.layout, concurrency=args.concurrency))
+    return 0
 
 
 def _add_narration_commands(commands) -> None:
@@ -298,6 +373,7 @@ def _describe(paths, production) -> dict:
         "research": production.research,
         "script": production.script,
         "narration": production.narration,
+        "master": production.master,
     }
 
 
