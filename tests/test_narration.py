@@ -1,0 +1,432 @@
+"""The Narration stage: `narration process P###` turns the creator's recording in the
+Narration Drop into clean Narration for every Segment and Hook, matched to the
+Timed Script by line ID, with a report in the Production Doc.
+
+ffmpeg and WhisperX are faked at their doors (tests/fake_narration.py).
+"""
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+from fake_narration import Speech, wav_seconds
+from narration_samples import (
+    approve_p002,
+    approved_p001,
+    drop,
+    drop_folder,
+    media_folder,
+    narrated_line,
+    narration_record,
+    narration_section,
+    part,
+    read_everything,
+    research_p002,
+    text_of,
+    timed_lines,
+)
+from samples import doc_of, sections
+from script_samples import approve_style_guide, researched_p001, valid_script, write_script
+
+SEGMENTS = [f"seg{n}" for n in range(1, 8)]
+HOOKS = ["short1.hook", "short2.hook", "short3.hook"]
+
+
+@pytest.fixture
+def approved(workspace, openalex):
+    approved_p001(workspace, openalex)
+    return workspace
+
+
+def test_a_dropped_recording_becomes_clean_narration_for_every_segment_and_hook(approved, narration_tools):
+    drop(approved, narration_tools, "P001-narration.m4a", read_everything(approved))
+
+    result = approved.run("narration", "process", "P001")
+
+    out = result.json()
+    folder = media_folder(approved)
+    assert sorted(path.name for path in folder.glob("*.wav")) == sorted(
+        [f"{sid}.wav" for sid in SEGMENTS] + [f"{hook}.wav" for hook in HOOKS]
+    )
+    assert sorted(narration_tools.cleaned) == sorted(path.name for path in folder.glob("*.wav"))
+    assert out["unmatched"] == []
+    record = narration_record(approved)
+    assert [p["id"] for p in record["segments"]] == SEGMENTS
+    assert [p["id"] for p in record["hooks"]] == HOOKS
+    for p in record["segments"] + record["hooks"]:
+        assert p["seconds"] == pytest.approx(wav_seconds(folder / p["file"]), abs=0.001)
+
+
+# Takes: the last clean take of each line is kept.
+
+
+def test_a_line_read_twice_keeps_the_last_take(approved, narration_tools):
+    speech = Speech()
+    for item in timed_lines(approved):
+        speech.say(item["text"])
+        if item["id"] == "seg2.l1":
+            again = speech.t
+            speech.say(item["text"])
+    drop(approved, narration_tools, "P001-narration.m4a", speech)
+
+    approved.run("narration", "process", "P001").json()
+
+    kept = narrated_line(narration_record(approved), "seg2.l1")["take"]
+    assert (kept["start"], kept["takes"], kept["clean"]) == (round(again, 3), 2, True)
+
+
+def test_a_mumbled_last_take_loses_to_the_clean_one_before_it(approved, narration_tools):
+    speech = Speech()
+    for item in timed_lines(approved):
+        if item["id"] == "seg2.l1":
+            first = speech.t
+            speech.say(item["text"])
+            speech.say(item["text"], score=0.2)  # the aligner could barely place these words
+        else:
+            speech.say(item["text"])
+    drop(approved, narration_tools, "P001-narration.m4a", speech)
+
+    approved.run("narration", "process", "P001").json()
+
+    kept = narrated_line(narration_record(approved), "seg2.l1")["take"]
+    assert (kept["start"], kept["takes"], kept["clean"]) == (round(first, 3), 2, True)
+
+
+def test_a_false_start_is_not_a_take(approved, narration_tools):
+    speech = Speech()
+    for item in timed_lines(approved):
+        if item["id"] == "seg3.l2":
+            speech.say(item["text"], words=4)  # "The water on the" ... then starts again
+            full = speech.t
+        speech.say(item["text"])
+    drop(approved, narration_tools, "P001-narration.m4a", speech)
+
+    approved.run("narration", "process", "P001").json()
+
+    kept = narrated_line(narration_record(approved), "seg3.l2")["take"]
+    assert (kept["start"], kept["takes"]) == (round(full, 3), 1)
+
+
+@pytest.mark.parametrize("position", [0, -1], ids=["first-word", "last-word"])
+def test_a_misheard_word_at_either_end_of_a_sentence_is_still_cut_with_it(approved, narration_tools, position):
+    speech = Speech()
+    for item in timed_lines(approved):
+        speech.say(item["text"])
+        if item["id"] == "seg4.l1":  # "Plants change everything about how a river bends."
+            misheard = len(speech.words) - 8 if position == 0 else len(speech.words) - 1
+            speech.words[misheard]["word"] = "Pants" if position == 0 else "bands."
+            heard = speech.words[misheard]
+    drop(approved, narration_tools, "P001-narration.m4a", speech)
+
+    approved.run("narration", "process", "P001").json()
+
+    line = narrated_line(narration_record(approved), "seg4.l1")
+    edge = line["take"]["start"] if position == 0 else line["take"]["end"]
+    assert edge == (heard["start"] if position == 0 else heard["end"])
+    assert line["words"][position]["text"] == heard["word"]
+    assert line["take"]["clean"] is True  # 7 of 8 words heard right
+
+
+def test_a_line_with_no_clean_take_keeps_the_closest_and_is_reported(approved, narration_tools):
+    speech = Speech()
+    for item in timed_lines(approved):
+        speech.say(item["text"], score=0.3 if item["id"] == "seg4.l2" else 0.95)
+    drop(approved, narration_tools, "P001-narration.m4a", speech)
+
+    out = approved.run("narration", "process", "P001").json()
+
+    assert [item["line"] for item in out["unclean"]] == ["seg4.l2"]
+    assert narrated_line(narration_record(approved), "seg4.l2")["take"]["clean"] is False
+    report = narration_section(approved)
+    assert "No clean take" in report and "Segment 4, line 2" in report
+
+
+def test_a_line_never_read_is_reported_and_the_rest_of_its_segment_is_kept(approved, narration_tools):
+    drop(approved, narration_tools, "P001-narration.m4a", read_everything(approved, skip=("seg4.l3",)))
+
+    out = approved.run("narration", "process", "P001").json()
+
+    assert out["unmatched"] == [{"line": "seg4.l3", "text": text_of(approved, "seg4.l3")}]
+    seg4 = part(narration_record(approved), "seg4")
+    assert [line["id"] for line in seg4["lines"]] == ["seg4.l1", "seg4.l2", "seg4.l4", "seg4.l5", "seg4.l6", "seg4.l7"]
+    report = narration_section(approved)
+    assert "Lines not found" in report
+    assert f"Segment 4, line 3: {text_of(approved, 'seg4.l3')}" in report
+    assert "| 4 | Plants hold the banks |" in report and "| 6 of 7 |" in report
+
+
+def test_hooks_are_matched_by_their_own_ids(approved, narration_tools):
+    drop(approved, narration_tools, "P001-narration.m4a", read_everything(approved, skip=("short2.hook",)))
+
+    out = approved.run("narration", "process", "P001").json()
+
+    assert [item["line"] for item in out["unmatched"]] == ["short2.hook"]
+    assert part(narration_record(approved), "short3.hook")["lines"][0]["id"] == "short3.hook"
+    assert part(narration_record(approved), "short2.hook")["file"] is None
+
+
+# Cutting: long pauses are trimmed, from the word timings.
+
+
+def test_a_long_pause_inside_a_sentence_is_shortened(approved, narration_tools):
+    speech = Speech()
+    for item in timed_lines(approved):
+        # seg1 line 1 has 17 words; a 3-second pause after the fifth.
+        speech.say(item["text"], pause_after=5 if item["id"] == "seg1.l1" else None, pause=3.0)
+    drop(approved, narration_tools, "P001-narration.m4a", speech)
+
+    out = approved.run("narration", "process", "P001").json()
+
+    # Read evenly, seg1 is 7.2 s + 5.6 s (each sentence: its words plus 0.25 s either side).
+    # The 3.1 s gap inside line 1 keeps 0.35 s: 2.75 s shorter than as recorded.
+    assert out["segments"]["seg1"] == pytest.approx(12.8 + 0.25, abs=0.001)
+    assert wav_seconds(media_folder(approved) / "seg1.wav") == pytest.approx(13.05, abs=0.001)
+
+
+def test_long_silences_between_sentences_are_trimmed_to_half_a_second(approved, narration_tools):
+    speech = Speech()
+    for item in timed_lines(approved):
+        speech.say(item["text"])
+        if item["id"] == "seg1.l1":
+            speech.wait(4.0)
+    drop(approved, narration_tools, "P001-narration.m4a", speech)
+
+    approved.run("narration", "process", "P001").json()
+
+    seg1 = part(narration_record(approved), "seg1")
+    assert seg1["seconds"] == pytest.approx(12.8, abs=0.001)
+    assert [(line["start"], line["end"]) for line in seg1["lines"]] == [(0.0, 7.2), (7.2, 12.8)]
+    first_words = seg1["lines"][1]["words"][:2]
+    assert [(w["text"], w["start"]) for w in first_words] == [("I", 7.45), ("study", 7.85)]
+
+
+def test_noise_reduction_is_told_the_rooms_noise_floor_measured_between_words(approved, narration_tools):
+    # A steady hum of amplitude 328 is -40 dBFS (20 log10(328 / 32768)).
+    drop(approved, narration_tools, "P001-narration.m4a", read_everything(approved), hum=328)
+
+    approved.run("narration", "process", "P001").json()
+
+    assert len(narration_tools.noise_floors) == 10
+    assert all(floor == pytest.approx(-40.0, abs=0.1) for floor in narration_tools.noise_floors)
+    assert narration_record(approved)["noise_floor_db"] == pytest.approx(-40.0, abs=0.1)
+
+
+# The measured speaking pace.
+
+
+def test_the_measured_pace_is_written_for_future_timed_scripts(approved, narration_tools):
+    drop(approved, narration_tools, "P001-narration.m4a", read_everything(approved))
+
+    approved.run("narration", "process", "P001").json()
+
+    # 734 words over 56 sentences; each sentence of n words takes 0.4 (n + 1) s: 316 s in all.
+    pace = json.loads((approved.content / "speaking-pace.json").read_text(encoding="utf-8"))
+    assert (pace["words_per_minute"], pace["words"], pace["seconds"]) == (139.4, 734, 316.0)
+    assert "139.4 words/min" in narration_section(approved)
+
+
+def test_the_next_timed_script_is_timed_at_the_measured_pace(approved, narration_tools, openalex):
+    drop(approved, narration_tools, "P001-narration.m4a", read_everything(approved))
+    approved.run("narration", "process", "P001").json()
+    research_p002(approved)
+
+    plan = approved.run("script", "prepare", "P002").json()
+
+    assert plan["pace"] == {"words_per_minute": 139.4, "measured": True}
+
+
+def test_the_pace_pools_every_production_and_a_rerun_replaces_its_own_measurement(approved, narration_tools):
+    approve_p002(approved)
+    drop(approved, narration_tools, "P001-narration.m4a", read_everything(approved))
+    # P002 read slowly: 0.5 s words, 0.1 s gaps. Each sentence takes 0.6 n + 0.4 s: 462.8 s.
+    drop(approved, narration_tools, "P002-narration.m4a", read_everything(approved, Speech(word=0.5), code="P002"))
+    approved.run("narration", "process", "P001").json()
+
+    p002 = approved.run("narration", "process", "P002").json()
+    approved.run("narration", "process", "P001").json()
+
+    assert p002["pace"]["words_per_minute"] == 95.2
+    pace = json.loads((approved.content / "speaking-pace.json").read_text(encoding="utf-8"))
+    assert (pace["words"], pace["seconds"]) == (1468, 778.8)
+    assert pace["words_per_minute"] == 113.1  # 1468 words in 778.8 s
+    assert sorted(pace["productions"]) == ["P001", "P002"]
+
+
+# Picking up recordings from the Narration Drop.
+
+
+def test_recordings_are_picked_up_by_the_production_code_their_names_start_with(approved, narration_tools):
+    drop(approved, narration_tools, "P001-narration.m4a", Speech().say("Hello."))
+    drop(approved, narration_tools, "p001 pickups.wav", Speech().say("Hello."))
+    drop(approved, narration_tools, "P0010-other.m4a", Speech().say("Hello."))
+    drop(approved, narration_tools, "P002-early.m4a", Speech().say("Hello."))
+    (drop_folder(approved) / "P001-notes.txt").write_text("not audio", encoding="utf-8")
+    (drop_folder(approved) / "narration.m4a").write_bytes(b"")
+    older = drop_folder(approved) / "p001 pickups.wav"
+    os.utime(older, (older.stat().st_atime, older.stat().st_mtime - 60))
+
+    listing = approved.run("narration", "list").json()
+
+    assert listing["drop"] == str(drop_folder(approved))
+    p001, p002 = listing["productions"]
+    assert (p001["code"], p001["recordings"], p001["new"], p001["ready"]) == (
+        "P001", ["p001 pickups.wav", "P001-narration.m4a"], True, True)  # oldest first
+    assert (p002["code"], p002["ready"]) == ("P002", False)
+    assert "no Timed Script" in p002["not_ready"]
+    assert listing["unknown"] == ["P0010-other.m4a"]
+
+
+def test_a_production_whose_recordings_were_all_processed_is_no_longer_new(approved, narration_tools):
+    drop(approved, narration_tools, "P001-narration.m4a", read_everything(approved))
+    approved.run("narration", "process", "P001").json()
+
+    assert approved.run("narration", "list").json()["productions"][0]["new"] is False
+    drop(approved, narration_tools, "P001-pickups.m4a", Speech().say(text_of(approved, "seg4.l3")))
+    assert approved.run("narration", "list").json()["productions"][0]["new"] is True
+
+
+def test_a_take_in_a_newer_recording_beats_one_in_an_older_recording(approved, narration_tools):
+    first = drop(approved, narration_tools, "P001-narration.m4a", read_everything(approved, skip=("seg5.l6",)))
+    os.utime(first, (first.stat().st_atime, first.stat().st_mtime - 60))
+    drop(approved, narration_tools, "P001-pickups.m4a",
+         Speech(start=2.0).say(text_of(approved, "seg5.l6")).say(text_of(approved, "seg3.l2")))
+
+    out = approved.run("narration", "process", "P001").json()
+
+    assert out["recordings"] == ["P001-narration.m4a", "P001-pickups.m4a"]
+    assert out["unmatched"] == []
+    record = narration_record(approved)
+    assert narrated_line(record, "seg5.l6")["take"]["recording"] == "P001-pickups.m4a"
+    re_read = narrated_line(record, "seg3.l2")["take"]
+    assert (re_read["recording"], re_read["takes"]) == ("P001-pickups.m4a", 2)
+    assert narrated_line(record, "seg3.l1")["take"]["recording"] == "P001-narration.m4a"
+
+
+# Refusals: nothing is written.
+
+
+def nothing_written(workspace, code="P001") -> bool:
+    return (
+        not (workspace.content / "productions" / code / "narration.json").exists()
+        and not (workspace.content / "speaking-pace.json").exists()
+        and not media_folder(workspace, code).exists()
+        and not media_folder(workspace, code).with_name("narration.new").exists()
+        and workspace.run("status", code).json()["narration"] is None
+        and "## Narration" not in doc_of(workspace, code)
+    )
+
+
+def test_without_script_approval_the_narration_is_not_made(workspace, openalex, narration_tools):
+    researched_p001(workspace, openalex)
+    approve_style_guide(workspace)
+    write_script(workspace, valid_script())
+    drop(workspace, narration_tools, "P001-narration.m4a", read_everything(workspace))
+
+    result = workspace.run("narration", "process", "P001")
+
+    assert result.exit_code == 1
+    assert "/approve-script P001" in result.err
+    assert nothing_written(workspace)
+
+
+def test_a_production_with_no_recording_is_refused(approved, narration_tools):
+    result = approved.run("narration", "process", "P001")
+
+    assert result.exit_code == 1
+    assert "No recording for P001" in result.err and "narration-drop" in result.err
+    assert nothing_written(approved)
+
+
+def test_a_recording_with_none_of_the_scripts_lines_is_refused(approved, narration_tools):
+    drop(approved, narration_tools, "P001-wrong.m4a", Speech().say("Today we talk about volcanoes and lava."))
+
+    result = approved.run("narration", "process", "P001")
+
+    assert result.exit_code == 1
+    assert "None of P001's Timed Script lines" in result.err
+    assert nothing_written(approved)
+
+
+def test_a_broken_speaking_pace_file_is_reported_before_any_work(approved, narration_tools):
+    (approved.content / "speaking-pace.json").write_text("{not json", encoding="utf-8")
+    drop(approved, narration_tools, "P001-narration.m4a", read_everything(approved))
+
+    result = approved.run("narration", "process", "P001")
+
+    assert result.exit_code == 1
+    assert "speaking-pace.json" in result.err
+    assert narration_tools.cleaned == [] and not media_folder(approved).exists()
+    assert approved.run("status", "P001").json()["narration"] is None
+
+
+def test_a_rerun_replaces_the_old_narration(approved, narration_tools):
+    first = drop(approved, narration_tools, "P001-narration.m4a", read_everything(approved, skip=("short2.hook",)))
+    approved.run("narration", "process", "P001").json()
+    first.unlink()
+    drop(approved, narration_tools, "P001-again.m4a", read_everything(approved, skip=("short3.hook",)))
+
+    out = approved.run("narration", "process", "P001").json()
+
+    assert [item["line"] for item in out["unmatched"]] == ["short3.hook"]
+    assert (media_folder(approved) / "short2.hook.wav").exists()
+    assert not (media_folder(approved) / "short3.hook.wav").exists()
+    assert narration_section(approved).count("Lines not found") == 1
+
+
+# Where things go.
+
+
+def test_media_and_models_stay_under_the_data_root_and_records_in_the_content_root(approved, narration_tools):
+    drop(approved, narration_tools, "P001-narration.m4a", read_everything(approved))
+
+    out = approved.run("narration", "process", "P001").json()
+
+    assert Path(out["folder"]) == approved.media / "productions" / "P001" / "narration"
+    assert narration_tools.models_dirs == [approved.media / "models"]
+    written = [path for path in approved.root.rglob("*") if path.is_file()]
+    audio_files = [path for path in written if path.suffix in (".wav", ".m4a")]
+    assert audio_files and all(path.is_relative_to(approved.media) for path in audio_files)
+    assert (approved.content / "productions" / "P001" / "narration.json").exists()
+
+
+def test_the_report_is_added_after_the_timed_script_and_leaves_other_sections_alone(approved, narration_tools):
+    before = sections(doc_of(approved, "P001"))
+    drop(approved, narration_tools, "P001-narration.m4a", read_everything(approved))
+
+    approved.run("narration", "process", "P001").json()
+
+    after = sections(doc_of(approved, "P001"))
+    assert list(after) == ["Ideas", "Research Brief", "Timed Script", "Narration"]
+    assert {name: after[name] for name in before} == before
+    report = after["Narration"]
+    assert "| 1 | Why do rivers bend? | 0:12 | 0:13 | 2 of 2 |" in report
+    assert "59 of 59 lines found" in report
+
+
+def test_the_default_model_is_small_english_and_another_can_be_chosen(approved, narration_tools):
+    drop(approved, narration_tools, "P001-narration.m4a", read_everything(approved))
+
+    approved.run("narration", "process", "P001").json()
+    approved.run("narration", "process", "P001", "--model", "base.en").json()
+
+    assert narration_tools.models == ["small.en", "base.en"]
+
+
+# What WhisperX gives back.
+
+
+def test_words_the_aligner_could_not_place_take_their_neighbours_times(approved, narration_tools):
+    speech = read_everything(approved)
+    target = next(n for n, word in enumerate(speech.words) if word["word"] == "ninety")  # seg5.l6
+    previous_end, next_start = speech.words[target - 1]["end"], speech.words[target + 1]["start"]
+    speech.words[target] = {"word": "90"}  # Whisper wrote digits; the aligner gave them no time or score
+    drop(approved, narration_tools, "P001-narration.m4a", speech)
+
+    out = approved.run("narration", "process", "P001").json()
+
+    assert out["unmatched"] == [] and out["unclean"] == []
+    line = narrated_line(narration_record(approved), "seg5.l6")
+    word = next(w for w in line["words"] if w["text"] == "90")
+    gap = next_start - previous_end
+    assert word["end"] - word["start"] == pytest.approx(gap, abs=0.001)

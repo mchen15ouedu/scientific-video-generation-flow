@@ -1,0 +1,102 @@
+"""The pipeline's one door to ffmpeg.
+
+- `decode` turns a recording (m4a, mp3, wav, ...) into a 16-bit mono WAV at a
+  given sample rate: 16 kHz to transcribe, 48 kHz to cut.
+- `clean` applies light noise reduction and levels the volume of a cut WAV:
+  a 70 Hz high-pass and ffmpeg's FFT denoiser (`afftdn`, at most 12 dB, told
+  the room's noise floor measured between words), then two-pass `loudnorm` to
+  -16 LUFS integrated with a -1.5 dBTP ceiling, written as 48 kHz 16-bit mono
+  WAV. Neither step changes the length. (afftdn left to track the noise itself,
+  `tn=1`, took only about 2 dB off a steady hiss; told the floor, about 10 dB.)
+
+ffmpeg comes from winget (`Gyan.FFmpeg`). Tests replace `_run`, the single
+function that starts it.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+from media_pipeline.errors import PipelineError
+
+OUTPUT_RATE = 48_000
+LOUDNESS = {"I": -16.0, "TP": -1.5, "LRA": 11.0}  # integrated LUFS, true peak dBTP, loudness range LU
+NOISE_REDUCTION_DB = 12  # "light": afftdn allows up to 97
+NOISE_FLOOR_RANGE = (-80.0, -20.0)  # dBFS; what afftdn accepts
+DEFAULT_NOISE_FLOOR = -50.0  # afftdn's own default, for a recording with no pause to measure
+INSTALL = "winget install --id Gyan.FFmpeg -e --source winget"
+
+
+def ffmpeg_path() -> str:
+    """The ffmpeg executable: on PATH, or where winget put it (a terminal opened before the
+    install does not see the new PATH yet)."""
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    packages = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Packages"
+    for candidate in sorted(packages.glob("Gyan.FFmpeg*/*/bin/ffmpeg.exe"), reverse=True):
+        return str(candidate)
+    raise PipelineError(f"ffmpeg is not installed. Install it with `{INSTALL}`, then open a new terminal.")
+
+
+def decode(recording: Path, out: Path, rate: int) -> None:
+    """`recording` as a 16-bit mono WAV at `rate` Hz."""
+    _run(["-i", str(recording), "-vn", "-ac", "1", "-ar", str(rate), "-c:a", "pcm_s16le", str(out)])
+
+
+def clean(raw: Path, out: Path, noise_floor: float) -> None:
+    """Light noise reduction for a room whose noise floor is `noise_floor` dBFS, then the volume
+    levelled to -16 LUFS, as 48 kHz 16-bit mono WAV."""
+    low, high = NOISE_FLOOR_RANGE
+    denoise = f"highpass=f=70,afftdn=nr={NOISE_REDUCTION_DB}:nf={min(max(noise_floor, low), high):.1f}"
+    target = ":".join(f"{key}={value:g}" for key, value in LOUDNESS.items())
+    measured = _loudnorm_json(_run(["-i", str(raw), "-af", f"{denoise},loudnorm={target}:print_format=json",
+                                    "-f", "null", "-"]))
+    if measured is None:  # too short or too quiet to measure: level it in one pass
+        level = f"loudnorm={target}"
+    else:
+        level = (
+            f"loudnorm={target}:measured_I={measured['input_i']}:measured_TP={measured['input_tp']}"
+            f":measured_LRA={measured['input_lra']}:measured_thresh={measured['input_thresh']}"
+            f":offset={measured['target_offset']}:linear=true"
+        )
+    _run(["-i", str(raw), "-af", f"{denoise},{level}", "-ar", str(OUTPUT_RATE), "-ac", "1", "-c:a", "pcm_s16le",
+          str(out)])
+
+
+def _loudnorm_json(stderr: str) -> dict | None:
+    """The measurement loudnorm prints as the last JSON block on stderr, if every value is a finite number."""
+    blocks = re.findall(r"\{[^{}]*\}", stderr)
+    if not blocks:
+        return None
+    try:
+        values = json.loads(blocks[-1])
+        keys = ("input_i", "input_tp", "input_lra", "input_thresh", "target_offset")
+        if all(math.isfinite(float(values[key])) for key in keys):
+            return {key: values[key] for key in keys}
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+        pass
+    return None
+
+
+def _run(args: list[str]) -> str:
+    """Run ffmpeg with `args`, overwriting outputs; return its stderr (where it reports)."""
+    command = [ffmpeg_path(), "-hide_banner", "-nostdin", "-y", *args]
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    except OSError as error:
+        raise PipelineError(f"Could not start ffmpeg: {error}") from error
+    if done.returncode != 0:
+        tail = "\n".join(done.stderr.strip().splitlines()[-5:])
+        raise PipelineError(f"ffmpeg failed on {_input_name(args)}:\n{tail}")
+    return done.stderr
+
+
+def _input_name(args: list[str]) -> str:
+    return Path(args[args.index("-i") + 1]).name if "-i" in args else "its input"

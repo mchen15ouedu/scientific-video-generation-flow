@@ -7,8 +7,21 @@ dependencies = ["pypdf>=5"]  # text of open-access PDFs (research stage)
 
 [project.optional-dependencies]
 test = ["pytest>=8"]
+# Narration stage (ticket 09): WhisperX on the CPU. Install torch from the CPU wheel index first:
+#   python -m pip install --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
+#     torch==2.8.0 torchaudio==2.8.0 torchvision==0.23.0 whisperx==3.8.6 truststore
+# Also needs ffmpeg on the machine: winget install --id Gyan.FFmpeg -e --source winget
+narration = [
+    "whisperx==3.8.6",  # transcription with word timings (pulls faster-whisper and ctranslate2)
+    "torch==2.8.0",  # CPU build, as whisperx 3.8.6 pins torch~=2.8.0
+    "torchaudio==2.8.0",
+    "torchvision==0.23.0",
+    "numpy>=2.1",
+    "truststore>=0.10",  # the OU network needs the Windows certificate store for model downloads
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-addopts = "-q"
+addopts = "-q -m \"not slow\""
+markers = ["slow: runs the real ffmpeg on short synthetic clips; deselected by default, run with -m slow"]

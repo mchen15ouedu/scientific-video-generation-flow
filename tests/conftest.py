@@ -2,7 +2,8 @@
 
 Every test runs against a throwaway content root and media root, pointed at by
 the same environment variables the real CLI reads. Nothing touches the real
-repo content, C:\\media_pipeline_data, or the network.
+repo content, C:\\media_pipeline_data, the network, ffmpeg or Whisper models
+(except the real-ffmpeg tests marked `slow`, deselected by default).
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from fake_narration import FakeNarrationTools
 from fake_web import FakeWeb
 from research_samples import FakeOpenAlex
 
@@ -99,6 +101,31 @@ def no_network(monkeypatch):
 
     monkeypatch.setattr("media_pipeline.web._send", refuse)
     monkeypatch.setattr("media_pipeline.web._sleep", lambda seconds: None)
+
+
+@pytest.fixture(autouse=True)
+def no_media_tools(monkeypatch):
+    """Any test that did not arrange fakes through the `narration_tools` fixture fails
+    loudly instead of starting ffmpeg or loading Whisper models."""
+
+    def refuse_ffmpeg(args):
+        raise AssertionError(f"Test tried to run ffmpeg: {args}")
+
+    def refuse_whisperx(wav, model, models_dir):
+        raise AssertionError(f"Test tried to run WhisperX on {wav}")
+
+    monkeypatch.setattr("media_pipeline.audio._run", refuse_ffmpeg)
+    monkeypatch.setattr("media_pipeline.transcriber._whisperx", refuse_whisperx)
+
+
+@pytest.fixture
+def narration_tools(monkeypatch) -> FakeNarrationTools:
+    fake = FakeNarrationTools()
+    for name in ("ffmpeg_path", "decode", "clean"):
+        monkeypatch.setattr(f"media_pipeline.audio.{name}", getattr(fake, name))
+    monkeypatch.setattr("media_pipeline.transcriber.check", fake.check)
+    monkeypatch.setattr("media_pipeline.transcriber._whisperx", fake.whisperx)
+    return fake
 
 
 @pytest.fixture

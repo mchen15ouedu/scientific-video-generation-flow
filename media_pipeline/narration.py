@@ -1,0 +1,519 @@
+"""Narration: the deterministic half of turning the creator's recording into clean Narration.
+
+The creator reads the approved Timed Script, Segment lines and Hooks, into one or
+more recordings named after the Production (`P001-....m4a`) and puts them in the
+Narration Drop. `process` then:
+
+1. transcribes each recording with word timings (WhisperX, `transcriber`);
+2. finds every line's takes and keeps the last clean one (`takes`);
+3. cuts each Segment and Hook from its kept takes, trimming long pauses from the
+   word timings (a pause inside a sentence longer than `MAX_PAUSE` keeps
+   `KEEP_PAUSE`; sentences keep `LINE_PAD` of room tone on each side), so every
+   line's time in the clean file is known exactly;
+4. applies light noise reduction and levels the volume (ffmpeg, `audio`);
+5. records it: registry, narration.json (what later stages read), the measured
+   speaking pace, and the Production Doc's `## Narration` report.
+
+Recordings are heard oldest first (by modification time, then name), so a take
+in a newer recording beats one in an older recording. Only whole sentences are
+ever cut (ADR 0005): a line that cannot be found is reported, not patched.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+import shutil
+import wave
+from array import array
+from dataclasses import dataclass
+from pathlib import Path
+
+from media_pipeline import audio, estimates, takes, transcriber
+from media_pipeline.clock import now
+from media_pipeline.errors import PipelineError
+from media_pipeline.files import read_text_exact, write_text_atomic
+from media_pipeline.paths import Paths
+from media_pipeline.production_doc import write_section
+from media_pipeline.registry import Production, Registry
+
+SECTION = "Narration"
+AFTER = "Timed Script"
+SCHEMA_VERSION = 1
+AUDIO_TYPES = (".m4a", ".mp3", ".wav", ".aac", ".flac", ".ogg", ".opus", ".mp4", ".3gp", ".amr", ".webm", ".wma")
+RECORDING_NAME = re.compile(r"(P\d{3,})(?!\d)", re.IGNORECASE)
+CUT_RATE = 48_000  # recordings are decoded to this rate before cutting
+
+LINE_PAD = 0.25  # seconds of room tone kept before and after each sentence
+MAX_PAUSE = 0.6  # a pause inside a sentence longer than this is shortened ...
+KEEP_PAUSE = 0.35  # ... to this
+ROOM_TONE_MARGIN = 0.1  # seconds kept clear of any word when measuring the room's noise floor
+ROOM_TONE_SECONDS = 30  # enough room tone to measure
+
+
+@dataclass(frozen=True)
+class Piece:
+    recording: int
+    start: float
+    end: float
+
+
+# Finding recordings.
+
+
+def recordings_by_production(paths: Paths) -> dict[str, list[Path]]:
+    """Audio files in the Narration Drop whose names start with a Production code, oldest first."""
+    found: dict[str, list[Path]] = {}
+    if paths.narration_drop.is_dir():
+        for path in paths.narration_drop.iterdir():
+            match = RECORDING_NAME.match(path.name)
+            if match and path.is_file() and path.suffix.lower() in AUDIO_TYPES:
+                found.setdefault(match.group(1).upper(), []).append(path)
+    return {
+        code: sorted(files, key=lambda path: (path.stat().st_mtime, path.name.lower()))
+        for code, files in sorted(found.items())
+    }
+
+
+def list_drop(paths: Paths, registry: Registry) -> dict:
+    """What is in the Narration Drop: per Production, its recordings, whether they are new since
+    its Narration was last made, and whether it is ready for Narration."""
+    productions, unknown = [], []
+    for code, files in recordings_by_production(paths).items():
+        production = registry.get(code)
+        if production is None:
+            unknown += [path.name for path in files]
+            continue
+        fingerprints = [_fingerprint(path) for path in files]
+        made = production.narration
+        problem = _not_ready(paths, production)
+        productions.append(
+            {
+                "code": code,
+                "question": production.question,
+                "recordings": [path.name for path in files],
+                "new": made is None or made["recordings"] != fingerprints,
+                "ready": problem is None,
+                "not_ready": problem,
+            }
+        )
+    return {"drop": str(paths.narration_drop), "productions": productions, "unknown": unknown}
+
+
+def _fingerprint(path: Path) -> dict:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return {"name": path.name, "sha256": digest.hexdigest()}
+
+
+# Processing.
+
+
+def process(paths: Paths, production: Production, *, model: str = transcriber.DEFAULT_MODEL) -> dict:
+    """Make the clean Narration for one Production from its recordings, and record it."""
+    code = production.code
+    problem = _not_ready(paths, production)
+    if problem:
+        raise PipelineError(f"{problem} Nothing written.")
+    script = _timed_script(paths, code)
+    doc = paths.production_doc(code)
+    if not doc.exists():
+        raise PipelineError(f"No Production Doc at {doc}; run `pickup apply` with {{}} to recreate it. Nothing written.")
+    recordings = recordings_by_production(paths).get(code)
+    if not recordings:
+        raise PipelineError(
+            f"No recording for {code} in the Narration Drop ({paths.narration_drop}). Name it after the "
+            f"Production, such as {code}-narration.m4a. Nothing written."
+        )
+    audio.ffmpeg_path()
+    transcriber.check()
+    estimates.load(paths)  # a broken speaking-pace.json or estimates config fails now, not after recording
+    fingerprints = [_fingerprint(path) for path in recordings]
+
+    folder = paths.narration_dir(code)
+    staging = folder.with_name(folder.name + ".new")
+    _remove(staging)
+    work = staging / "work"
+    work.mkdir(parents=True)
+    try:
+        record = _make(paths, code, script, recordings, model, staging, work)
+    except BaseException:
+        _remove(staging)
+        raise
+    _swap(staging, folder)
+
+    at = now()
+    record = {"schema": SCHEMA_VERSION, "code": code, "processed": at, "model": model, "folder": str(folder), **record}
+    pace = record["pace"]
+    registry = Registry.load(paths.registry)
+    registry.record_narration(
+        code, at, fingerprints, pace["seconds"], len(record["unmatched"]), pace["words_per_minute"]
+    )
+    registry.save()
+    write_text_atomic(paths.narration_record(code), json.dumps(record, indent=2, ensure_ascii=False) + "\n")
+    pooled = estimates.record_measured_pace(paths, code, pace["words"], pace["seconds"], at)
+    doc_text = read_text_exact(doc)
+    write_text_atomic(doc, write_section(doc_text, SECTION, render(record, script, pooled), after=AFTER))
+    return {
+        "code": code,
+        "recordings": [path.name for path in recordings],
+        "seconds": pace["seconds"],
+        "segments": {part["id"]: part["seconds"] for part in record["segments"]},
+        "hooks": {part["id"]: part["seconds"] for part in record["hooks"]},
+        "unmatched": record["unmatched"],
+        "unclean": record["unclean"],
+        "pace": {**pace, "used_for_estimates": pooled},
+        "folder": str(folder),
+        "doc": str(doc),
+    }
+
+
+def _not_ready(paths: Paths, production: Production) -> str | None:
+    code = production.code
+    if production.script is None or not paths.timed_script(code).exists():
+        return f"{code} has no Timed Script yet, so there is nothing to match its Narration to."
+    if not production.script_approved:
+        return (
+            f"{code}'s Timed Script has no Script Approval yet and can still change, so its Narration is not "
+            f"made. Run /approve-script {code} once you have reviewed it."
+        )
+    return None
+
+
+def _timed_script(paths: Paths, code: str) -> dict:
+    path = paths.timed_script(code)
+    try:
+        script = json.loads(read_text_exact(path))
+    except (OSError, json.JSONDecodeError) as error:
+        raise PipelineError(f"Cannot read {code}'s Timed Script {path}: {error}. Nothing written.") from error
+    if script.get("schema") != 1:
+        raise PipelineError(f"{path} has schema {script.get('schema')!r}; this stage reads schema 1. Nothing written.")
+    return script
+
+
+@dataclass(frozen=True)
+class Heard:
+    """A Production's recordings, decoded and transcribed."""
+
+    recordings: list[Path]  # the originals in the Narration Drop, in the order they are heard
+    sources: list[Path]  # each decoded for cutting
+    lengths: list[float]  # seconds
+    words: list[takes.Heard]
+    noise_floor: float  # dBFS, measured between words
+
+
+def _make(paths, code, script, recordings, model, staging: Path, work: Path) -> dict:
+    """Transcribe, match and cut into `staging`; return the record's body."""
+    words: list[takes.Heard] = []
+    sources: list[Path] = []
+    for n, recording in enumerate(recordings):
+        for_words = work / f"{n}.16k.wav"
+        audio.decode(recording, for_words, transcriber.SAMPLE_RATE)
+        found = transcriber.transcribe(for_words, model=model, models_dir=paths.models_dir)
+        words += [takes.Heard(n, w.text, w.start, w.end, w.score) for w in found]
+        source = work / f"{n}.wav"
+        audio.decode(recording, source, CUT_RATE)
+        sources.append(source)
+
+    parts = _parts(script)
+    lines = [(line["id"], line["text"]) for part in parts for line in part["lines"]]
+    chosen = takes.choose(lines, words)
+    if not any(chosen.values()):
+        raise PipelineError(
+            f"None of {code}'s Timed Script lines were found in {', '.join(path.name for path in recordings)}. "
+            "Is it the right recording? Nothing written."
+        )
+
+    heard = Heard(recordings, sources, [_wav_seconds(s) for s in sources], words, _noise_floor(sources, words))
+    made = {"segments": [], "hooks": []}
+    for part in parts:
+        made[part["kind"]].append(_cut_part(part, chosen, heard, staging, work))
+    _remove(work)
+    (staging / "transcript.json").write_text(
+        json.dumps(
+            [
+                {"recording": recording.name,
+                 "words": [{"text": w.text, "start": w.start, "end": w.end, "score": w.score}
+                           for w in words if w.recording == n]}
+                for n, recording in enumerate(recordings)
+            ],
+            indent=1, ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    words_of = {line["id"]: line for part in parts for line in part["lines"]}
+    unmatched = [{"line": line_id, "text": words_of[line_id]["text"]} for line_id, _ in lines if chosen[line_id] is None]
+    unclean = [
+        {"line": line_id, "text": words_of[line_id]["text"], "match": choice.take.ratio}
+        for line_id, _ in lines
+        if (choice := chosen[line_id]) is not None and not choice.take.clean
+    ]
+    spoken = sum(words_of[line["id"]]["words"] for part in made["segments"] for line in part["lines"])
+    seconds = round(sum(part["seconds"] for part in made["segments"]), 3)
+    return {
+        "recordings": [
+            {"name": path.name, "seconds": round(length, 3)} for path, length in zip(recordings, heard.lengths)
+        ],
+        "noise_floor_db": heard.noise_floor,
+        **made,
+        "unmatched": unmatched,
+        "unclean": unclean,
+        "pace": {
+            "words": spoken,
+            "seconds": seconds,
+            "words_per_minute": round(spoken * 60 / seconds, 1) if seconds else 0.0,
+        },
+    }
+
+
+def _parts(script: dict) -> list[dict]:
+    """The Segments, then the Hooks: each becomes one clean Narration file."""
+    parts = [
+        {"kind": "segments", "id": segment["id"], "title": segment["title"], "lines": segment["lines"],
+         "planned_seconds": round(segment["end"] - segment["start"], 1)}
+        for segment in script["segments"]
+    ]
+    parts += [
+        {"kind": "hooks", "id": short["hook"]["id"], "short": short["id"], "lines": [short["hook"]],
+         "planned_seconds": None}
+        for short in script["shorts"]
+    ]
+    return parts
+
+
+def _cut_part(part, chosen, heard: Heard, staging: Path, work: Path) -> dict:
+    """Cut one Segment or Hook from its kept takes, then clean it. Line and word times are
+    seconds into the clean file."""
+    pieces: list[Piece] = []
+    lines = []
+    offset = 0.0
+    rate = _wav_rate(heard.sources[0])
+    for line in part["lines"]:
+        choice = chosen[line["id"]]
+        if choice is None:
+            continue
+        take = choice.take
+        line_pieces = _pieces(take, heard.words, heard.lengths)
+        start = offset
+        words = []
+        for piece in line_pieces:
+            for w in heard.words[take.first : take.last + 1]:
+                if piece.start <= w.start < piece.end:
+                    words.append({"text": w.text, "start": round(offset + w.start - piece.start, 3),
+                                  "end": round(offset + min(w.end, piece.end) - piece.start, 3)})
+            offset += (round(piece.end * rate) - round(piece.start * rate)) / rate
+        pieces += line_pieces
+        first, last = heard.words[take.first], heard.words[take.last]
+        lines.append(
+            {
+                "id": line["id"],
+                "start": round(start, 3),
+                "end": round(offset, 3),
+                "take": {
+                    "recording": heard.recordings[first.recording].name,
+                    "start": first.start,
+                    "end": last.end,
+                    "match": take.ratio,
+                    "clean": take.clean,
+                    "takes": choice.takes,
+                },
+                "words": words,
+            }
+        )
+    record = {key: part[key] for key in ("id", "title", "short") if key in part}
+    if not pieces:
+        return {**record, "file": None, "seconds": 0.0, "planned_seconds": part["planned_seconds"], "lines": []}
+    raw = work / f"{part['id']}.raw.wav"
+    _cut(pieces, heard.sources, raw)
+    name = f"{part['id']}.wav"
+    audio.clean(raw, staging / name, heard.noise_floor)
+    return {**record, "file": name, "seconds": round(_wav_seconds(staging / name), 3),
+            "planned_seconds": part["planned_seconds"], "lines": lines}
+
+
+def _noise_floor(sources: list[Path], words: list[takes.Heard]) -> float:
+    """The room's noise floor in dBFS: the loudness of the recordings where nobody speaks (at
+    least `ROOM_TONE_MARGIN` from any word), over up to `ROOM_TONE_SECONDS` of it."""
+    total, count = 0, 0
+    budget = ROOM_TONE_SECONDS
+    for n, source in enumerate(sources):
+        with wave.open(str(source), "rb") as f:
+            if f.getsampwidth() != 2 or f.getnchannels() != 1:
+                continue
+            rate, frames = f.getframerate(), f.getnframes()
+            edges = [0.0, *(t for w in words if w.recording == n for t in (w.start, w.end)), frames / rate]
+            for quiet_start, quiet_end in zip(edges[::2], edges[1::2]):
+                start, end = quiet_start + ROOM_TONE_MARGIN, min(quiet_end - ROOM_TONE_MARGIN, quiet_start + budget)
+                if end - start < ROOM_TONE_MARGIN:
+                    continue
+                f.setpos(round(start * rate))
+                samples = array("h", f.readframes(round((end - start) * rate)))
+                total += sum(s * s for s in samples)
+                count += len(samples)
+                budget -= end - start
+                if budget <= 0:
+                    break
+    if not count:
+        return audio.DEFAULT_NOISE_FLOOR
+    if not total:
+        return audio.NOISE_FLOOR_RANGE[0]
+    return round(10 * math.log10(total / count / 32768**2), 1)
+
+
+def _pieces(take: takes.Take, heard: list[takes.Heard], lengths: list[float]) -> list[Piece]:
+    """The stretches of its recording a take is cut from: the words, `LINE_PAD` either side
+    (never reaching halfway to a neighbouring word), and long pauses shortened."""
+    words = heard[take.first : take.last + 1]
+    n = words[0].recording
+    before = heard[take.first - 1] if take.first > 0 and heard[take.first - 1].recording == n else None
+    after = heard[take.last + 1] if take.last + 1 < len(heard) and heard[take.last + 1].recording == n else None
+    low = min((before.end + words[0].start) / 2, words[0].start) if before else 0.0
+    high = max((words[-1].end + after.start) / 2, words[-1].end) if after else lengths[n]
+    pieces = []
+    start = max(words[0].start - LINE_PAD, low, 0.0)
+    for previous, word in zip(words, words[1:]):
+        if word.start - previous.end > MAX_PAUSE:
+            pieces.append(Piece(n, start, previous.end + KEEP_PAUSE / 2))
+            start = word.start - KEEP_PAUSE / 2
+    pieces.append(Piece(n, start, min(words[-1].end + LINE_PAD, high, lengths[n])))
+    return pieces
+
+
+def _cut(pieces: list[Piece], sources: list[Path], out: Path) -> None:
+    """Join the pieces, sample-exact, into one WAV."""
+    readers = {}
+    try:
+        for n in {piece.recording for piece in pieces}:
+            readers[n] = wave.open(str(sources[n]), "rb")
+        params = {reader.getparams()[:3] for reader in readers.values()}
+        if len(params) != 1:
+            raise PipelineError("The decoded recordings differ in channels, sample width or rate.")
+        channels, width, rate = params.pop()
+        with wave.open(str(out), "wb") as writer:
+            writer.setnchannels(channels)
+            writer.setsampwidth(width)
+            writer.setframerate(rate)
+            for piece in pieces:
+                reader = readers[piece.recording]
+                first = min(round(piece.start * rate), reader.getnframes())
+                last = min(round(piece.end * rate), reader.getnframes())
+                reader.setpos(first)
+                writer.writeframes(reader.readframes(last - first))
+    finally:
+        for reader in readers.values():
+            reader.close()
+
+
+def _wav_seconds(path: Path) -> float:
+    with wave.open(str(path), "rb") as f:
+        return f.getnframes() / f.getframerate()
+
+
+def _wav_rate(path: Path) -> int:
+    with wave.open(str(path), "rb") as f:
+        return f.getframerate()
+
+
+def _swap(staging: Path, folder: Path) -> None:
+    """Put the new Narration in place of the old in one step, or leave the old untouched."""
+    old = folder.with_name(folder.name + ".old")
+    _remove(old)
+    try:
+        if folder.exists():
+            folder.rename(old)
+        staging.rename(folder)
+    except OSError as error:
+        if old.exists() and not folder.exists():
+            old.rename(folder)
+        _remove(staging)
+        raise PipelineError(
+            f"Could not replace the Narration in {folder} ({error}). Close any player holding one of its files, "
+            "then retry. Nothing written."
+        ) from error
+    _remove(old)
+
+
+def _remove(path: Path) -> None:
+    if path.exists():
+        shutil.rmtree(path)
+
+
+# The report in the Production Doc.
+
+
+def render(record: dict, script: dict, pooled: float | None) -> str:
+    """The Production Doc's `## Narration` body."""
+    segments, hooks = record["segments"], record["hooks"]
+    pace = record["pace"]
+    unmatched, unclean = record["unmatched"], record["unclean"]
+    total = len([line for s in script["segments"] for line in s["lines"]]) + len(script["shorts"])
+    names = ", ".join(r["name"] for r in record["recordings"])
+    plural = "s" if len(record["recordings"]) > 1 else ""
+    out = [
+        f"_Made {record['processed'][:10]} from {len(record['recordings'])} recording{plural} ({names}). "
+        f"Clean Narration runs {_clock(pace['seconds'])} over {len(segments)} Segments, plus "
+        f"{len(hooks)} Hooks; {total - len(unmatched)} of {total} lines found. Files: {record['folder']}._",
+        "",
+    ]
+    if unmatched:
+        out += [
+            "**Lines not found.** No take of these was found in the recording. Record them into a new file whose "
+            f"name starts with {record['code']}, put it in the Narration Drop, and the Narration is made again; "
+            "the newest clean take of each line wins.",
+            "",
+        ]
+        out += [f"- {_where(item['line'])}: {item['text']}" for item in unmatched]
+        out.append("")
+    if unclean:
+        out += ["**No clean take.** The closest take was kept; listen to these before rendering.", ""]
+        out += [f"- {_where(item['line'])} ({item['match']:.0%} match): {item['text']}" for item in unclean]
+        out.append("")
+    out += ["### Segments", "", "| Segment | Title | Planned | Narration | Lines |", "|---|---|---|---|---|"]
+    planned_lines = {segment["id"]: len(segment["lines"]) for segment in script["segments"]}
+    for number, part in enumerate(segments, 1):
+        out.append(
+            f"| {number} | {_cell(part['title'])} | {_clock(part['planned_seconds'])} | "
+            f"{_clock(part['seconds']) if part['file'] else 'missing'} | "
+            f"{len(part['lines'])} of {planned_lines[part['id']]} |"
+        )
+    out += ["", "### Hooks", "", "| Short | Hook | Narration |", "|---|---|---|"]
+    texts = {short["hook"]["id"]: short["hook"]["text"] for short in script["shorts"]}
+    for part in hooks:
+        number = part["short"].removeprefix("short")
+        out.append(
+            f"| {number} | {_cell(texts[part['id']])} | {_clock(part['seconds']) if part['file'] else 'missing'} |"
+        )
+    out += ["", "### Speaking pace", ""]
+    measured = (
+        f"Measured: {pace['words_per_minute']:g} words/min ({pace['words']} words of Segment narration in "
+        f"{_clock(pace['seconds'])}, pauses included)."
+    )
+    if pooled is None:
+        out.append(f"{measured} This is outside what a speaking pace can be, so it is not used for estimates.")
+    else:
+        out.append(
+            f"{measured} Future Timed Scripts are timed at {pooled:g} words/min, your pace "
+            "over all Narration measured so far."
+        )
+    return "\n".join(out).rstrip() + "\n"
+
+
+def _where(line_id: str) -> str:
+    head, tail = line_id.split(".")
+    if head.startswith("short"):
+        return f"Short {head.removeprefix('short')}, Hook"
+    return f"Segment {head.removeprefix('seg')}, line {tail.removeprefix('l')}"
+
+
+def _clock(seconds: float) -> str:
+    total = round(seconds)
+    return f"{total // 60}:{total % 60:02d}"
+
+
+def _cell(text: str) -> str:
+    return text.replace("|", "\\|")

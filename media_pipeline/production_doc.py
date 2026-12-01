@@ -40,6 +40,27 @@ def replace_section(text: str, name: str, body: str) -> str:
     return "".join(lines[: start + 1] + new_body + lines[end:])
 
 
+def write_section(text: str, name: str, body: str, *, after: str) -> str:
+    """Replace the body under `## <name>`; a stage writing its section for the first time adds it
+    after section `after` (build-spec order), or at the end if that is missing."""
+    if has_section(text, name):
+        return replace_section(text, name, body)
+    lines = text.splitlines(keepends=True)
+    newline = "\r\n" if lines and lines[0].endswith("\r\n") else "\n"
+    start = next((i for i, line in enumerate(lines) if line.rstrip("\r\n") == f"## {after}"), None)
+    end = len(lines) if start is None else next(
+        (i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines)
+    )
+    head = "".join(lines[:end])
+    if head and not head.endswith(("\n", "\r")):
+        head += newline
+    if head and not head.endswith(newline * 2):
+        head += newline
+    section = f"## {name}{newline}{newline}{PLACEHOLDER}_{newline}"
+    rest = "".join(lines[end:])
+    return replace_section(head + section + (newline if rest else "") + rest, name, body)
+
+
 def create_production_doc(path: Path, code: str, question: str, idea_texts: list[str]) -> bool:
     """Write a new Production Doc. Never overwrites an existing one. Returns True if written."""
     if path.exists():
