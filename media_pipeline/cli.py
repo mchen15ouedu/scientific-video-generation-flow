@@ -11,7 +11,7 @@ import json
 import re
 import sys
 
-from media_pipeline import pickup
+from media_pipeline import full_text, pickup, research, scholarly
 from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
 from media_pipeline.paths import load_paths
@@ -50,7 +50,109 @@ def _parser() -> argparse.ArgumentParser:
     status.add_argument("code", nargs="?", help="One Production code, such as P001")
     status.set_defaults(handler=_status)
 
+    _add_research_commands(commands)
     return parser
+
+
+def _add_research_commands(commands) -> None:
+    """`research <step>`, in the order the /research skill uses them."""
+    research = commands.add_parser("research", help="Research stage: find Sources and write the Research Brief")
+    steps = research.add_subparsers(required=True, metavar="step")
+
+    own = steps.add_parser("own-papers", help="Look up the creator's papers by DOI, from content/creator-papers.md")
+    own.set_defaults(handler=_research_own_papers)
+
+    for name, index_help, open_access, handler in (
+        ("openalex", "Search OpenAlex titles and abstracts", True, _research_openalex),
+        ("crossref", "Search Crossref metadata", False, _research_crossref),
+        ("semantic-scholar", "Search Semantic Scholar", True, _research_semantic_scholar),
+    ):
+        search = steps.add_parser(name, help=f"{index_help}; print candidates as JSON")
+        search.add_argument("query", help="Topic words only: never a person's name or email")
+        search.add_argument("--since", type=int, metavar="YEAR", help="Only works published in or after YEAR")
+        if open_access:
+            search.add_argument("--open-access", action="store_true", help="Only works with an open-access copy")
+        search.add_argument("--limit", type=int, default=25, help="Results to return (max 100)")
+        search.set_defaults(handler=handler)
+
+    lookup = steps.add_parser("lookup", help="One work by DOI: metadata, open-access status and open copies (OpenAlex)")
+    lookup.add_argument("doi", help="A DOI, bare or as a doi.org link")
+    lookup.set_defaults(handler=_research_lookup)
+
+    fetch = steps.add_parser(
+        "fetch", help="Save the full text of an open-access paper or an agency page for reading; print JSON"
+    )
+    fetch.add_argument("code", help="Production code, such as P001")
+    source = fetch.add_mutually_exclusive_group(required=True)
+    source.add_argument("--doi", help="A paper's DOI; only its open-access copies are read")
+    source.add_argument("--url", help="A government or intergovernmental agency page")
+    fetch.set_defaults(handler=_research_fetch)
+
+    write = steps.add_parser("write", help="Check a Research Brief JSON and write it into the Production Doc")
+    write.add_argument("code", help="Production code, such as P001")
+    write.add_argument("brief", help="Path to the Research Brief JSON file, or - for stdin")
+    write.set_defaults(handler=_research_write)
+
+    park = steps.add_parser("park", help="Park a Question the evidence can't support, with a one-line reason")
+    park.add_argument("code", help="Production code, such as P001")
+    park.add_argument("reason", help="One line the creator can act on")
+    park.set_defaults(handler=_research_park)
+
+
+def _research_own_papers(args) -> int:
+    _print_json(research.own_papers(load_paths()))
+    return 0
+
+
+def _research_openalex(args) -> int:
+    _print_json(
+        scholarly.openalex_search(args.query, since=args.since, open_access=args.open_access, limit=args.limit)
+    )
+    return 0
+
+
+def _research_crossref(args) -> int:
+    _print_json(scholarly.crossref_search(args.query, since=args.since, limit=args.limit))
+    return 0
+
+
+def _research_semantic_scholar(args) -> int:
+    _print_json(
+        scholarly.semantic_scholar_search(args.query, since=args.since, open_access=args.open_access, limit=args.limit)
+    )
+    return 0
+
+
+def _research_lookup(args) -> int:
+    work = scholarly.openalex_lookup(args.doi)
+    if work is None:
+        raise PipelineError(f"OpenAlex has no work with DOI {scholarly.normalize_doi(args.doi)}")
+    _print_json(work)
+    return 0
+
+
+def _research_fetch(args) -> int:
+    paths = load_paths()
+    code = _get_production(Registry.load(paths.registry), args.code).code
+    if args.doi:
+        _print_json(full_text.fetch_open_access_paper(paths, code, args.doi))
+    else:
+        _print_json(full_text.fetch_agency_page(paths, code, args.url))
+    return 0
+
+
+def _research_write(args) -> int:
+    paths = load_paths()
+    production = _get_production(Registry.load(paths.registry), args.code)
+    _print_json(research.write_brief(paths, production, _read_json(args.brief)))
+    return 0
+
+
+def _research_park(args) -> int:
+    paths = load_paths()
+    production = _get_production(Registry.load(paths.registry), args.code)
+    _print_json(research.park(paths, production, args.reason))
+    return 0
 
 
 def _approve_script(args) -> int:
@@ -88,6 +190,7 @@ def _describe(paths, production) -> dict:
         "media": str(paths.media_dir(production.code)),
         "script_approved": production.script_approved,
         "script_approval": production.script_approval,
+        "research": production.research,
     }
 
 

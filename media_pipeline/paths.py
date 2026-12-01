@@ -4,7 +4,7 @@ Two roots, each overridable by an environment variable:
 
 - content root (MEDIA_PIPELINE_CONTENT): text the creator reviews and the
   pipeline's records. Lives in the repo: Idea Inbox, Production registry,
-  Production Docs.
+  Production Docs, the creator's papers list.
 - data root (MEDIA_PIPELINE_DATA): media files. Lives outside OneDrive.
 """
 
@@ -40,11 +40,23 @@ class Paths:
     def registry(self) -> Path:
         return self.content_root / "registry.json"
 
+    @property
+    def creator_papers(self) -> Path:
+        return self.content_root / "creator-papers.md"
+
     def production_doc(self, code: str) -> Path:
         return self.content_root / "productions" / code / "production-doc.md"
 
+    def research_brief(self, code: str) -> Path:
+        """The checked Research Brief as JSON, which later stages read (never the doc)."""
+        return self.content_root / "productions" / code / "research-brief.json"
+
     def media_dir(self, code: str) -> Path:
         return self.data_root / "productions" / code
+
+    def research_dir(self, code: str) -> Path:
+        """Full text read for the Research Brief, and the log of copies read."""
+        return self.media_dir(code) / "research"
 
 
 def load_paths(env: Mapping[str, str] | None = None) -> Paths:

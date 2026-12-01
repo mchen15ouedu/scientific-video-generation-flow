@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from fake_web import FakeWeb
+from research_samples import FakeOpenAlex
 
 from media_pipeline.cli import main
 
@@ -65,4 +67,30 @@ def workspace(tmp_path, monkeypatch, capsys) -> Workspace:
     ws = Workspace(tmp_path, capsys)
     monkeypatch.setenv("MEDIA_PIPELINE_CONTENT", str(ws.content))
     monkeypatch.setenv("MEDIA_PIPELINE_DATA", str(ws.media))
+    for key in ("OPENALEX_API_KEY", "S2_API_KEY"):
+        monkeypatch.delenv(key, raising=False)
     return ws
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    """Any request a test did not arrange through the `web` fixture fails loudly."""
+
+    def refuse(url, headers):
+        raise AssertionError(f"Test tried to reach the network: {url}")
+
+    monkeypatch.setattr("media_pipeline.web._send", refuse)
+    monkeypatch.setattr("media_pipeline.web._sleep", lambda seconds: None)
+
+
+@pytest.fixture
+def web(monkeypatch) -> FakeWeb:
+    fake = FakeWeb()
+    monkeypatch.setattr("media_pipeline.web._send", fake.send)
+    monkeypatch.setattr("media_pipeline.web._sleep", fake.sleep)
+    return fake
+
+
+@pytest.fixture
+def openalex(web) -> FakeOpenAlex:
+    return FakeOpenAlex(web)

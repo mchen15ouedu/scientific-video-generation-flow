@@ -22,6 +22,24 @@ from media_pipeline.files import write_text_atomic
 PLACEHOLDER = "_Placeholder:"
 
 
+def has_section(text: str, name: str) -> bool:
+    return any(line.rstrip("\r\n") == f"## {name}" for line in text.splitlines())
+
+
+def replace_section(text: str, name: str, body: str) -> str:
+    """Replace the body under `## <name>`, up to the next `## ` heading, keeping every other line as it is."""
+    lines = text.splitlines(keepends=True)
+    newline = "\r\n" if lines and lines[0].endswith("\r\n") else "\n"
+    start = next(i for i, line in enumerate(lines) if line.rstrip("\r\n") == f"## {name}")
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+    new_body = [newline, *(f"{line}{newline}" for line in body.rstrip("\n").split("\n"))]
+    if end < len(lines):
+        new_body.append(newline)
+    if not lines[start].endswith(("\n", "\r")):
+        lines[start] += newline
+    return "".join(lines[: start + 1] + new_body + lines[end:])
+
+
 def create_production_doc(path: Path, code: str, question: str, idea_texts: list[str]) -> bool:
     """Write a new Production Doc. Never overwrites an existing one. Returns True if written."""
     if path.exists():
