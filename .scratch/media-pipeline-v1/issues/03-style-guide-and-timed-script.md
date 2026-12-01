@@ -14,3 +14,7 @@
 - [ ] Each of the 3 Shorts is mapped to its Segments: Short 1 to the Question and short answer, Shorts 2–3 to the two most surprising evidence Segments. Their 3 Hooks are listed at the end
 - [ ] 4–5 Follow-up candidates, drawn mainly from "What the evidence doesn't say", are listed for the creator to keep, rewrite or replace
 - [ ] A cost estimate based on the planned Shots appears next to the Timed Script
+
+## Comments
+
+- The script stage must check the registry `research` field to tell a Parked Question from a written brief, and must read `research-brief.json` (written by ticket 02).
