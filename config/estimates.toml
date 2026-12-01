@@ -1,0 +1,30 @@
+# Inputs to the Timed Script's length and cost estimates (script stage, ticket 03).
+# This file is the one place these numbers live: change them here, never in code.
+# Read by media_pipeline/estimates.py; MEDIA_PIPELINE_ESTIMATES points elsewhere (tests do).
+
+[pace]
+# Words per minute, used until the Narration stage has measured the creator's own
+# pace (content/speaking-pace.json). Spoken explainers usually run 140-160.
+default_words_per_minute = 150
+
+[costs]
+# US dollars. Shot kinds: chart, map and diagram are graphics; stock; ai.
+
+# Higgsfield AI video, per second of clip. A ROUGH GUESS: neither the notes in
+# C:\media_pipeline_data\notes nor the build spec give Higgsfield's prices. Check it
+# against Higgsfield's price list once the account exists (ticket 12), then set
+# ai_rate_checked = true. Until then the Production Doc marks the AI cost as a guess.
+ai_usd_per_second = 0.20
+ai_rate_checked = false
+
+# Each AI Shot is ordered in 16:9 for the Master and 9:16 for the Shorts (ADR 0002, ticket 13).
+ai_versions_per_shot = 2
+
+# A failed AI Shot is regenerated at most twice (build spec, stage 7). The worst case assumes all are.
+max_regenerations = 2
+
+# Pexels and Pixabay footage under licences that allow commercial use (ticket 13): free.
+stock_usd_per_shot = 0.0
+
+# Charts, maps and diagrams built from real data in Remotion (build spec, stage 5): no cost.
+graphic_usd_per_shot = 0.0

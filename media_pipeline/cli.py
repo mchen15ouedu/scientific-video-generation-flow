@@ -11,7 +11,7 @@ import json
 import re
 import sys
 
-from media_pipeline import full_text, pickup, research, scholarly
+from media_pipeline import full_text, pickup, research, scholarly, script, style_guide
 from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
 from media_pipeline.paths import load_paths
@@ -51,6 +51,8 @@ def _parser() -> argparse.ArgumentParser:
     status.set_defaults(handler=_status)
 
     _add_research_commands(commands)
+    _add_style_guide_commands(commands)
+    _add_script_commands(commands)
     return parser
 
 
@@ -97,6 +99,71 @@ def _add_research_commands(commands) -> None:
     park.add_argument("code", help="Production code, such as P001")
     park.add_argument("reason", help="One line the creator can act on")
     park.set_defaults(handler=_research_park)
+
+
+def _add_style_guide_commands(commands) -> None:
+    guide = commands.add_parser("style-guide", help="Draft the Style Guide and check whether it is approved")
+    steps = guide.add_subparsers(required=True, metavar="step")
+
+    draft = steps.add_parser("draft", help="Check Claude's Style Guide draft and write it, once, for the creator to edit")
+    draft.add_argument("draft", help="Path to the draft Markdown file, or - for stdin")
+    draft.set_defaults(handler=_style_guide_draft)
+
+    check = steps.add_parser("check", help="Print as JSON whether the Style Guide exists and has the creator's approval")
+    check.set_defaults(handler=_style_guide_check)
+
+    approve = commands.add_parser(
+        "approve-style-guide",
+        help="Record the creator's approval of the Style Guide. Run only by the creator's /approve-style-guide (ADR 0003)",
+    )
+    approve.set_defaults(handler=_approve_style_guide)
+
+
+def _add_script_commands(commands) -> None:
+    """`script <step>`, in the order the /script skill uses them."""
+    script_cmd = commands.add_parser("script", help="Script stage: write the Timed Script into the Production Doc")
+    steps = script_cmd.add_subparsers(required=True, metavar="step")
+
+    prepare = steps.add_parser(
+        "prepare", help="Check a Production is ready for its Timed Script; print its length budgets as JSON"
+    )
+    prepare.add_argument("code", help="Production code, such as P001")
+    prepare.set_defaults(handler=_script_prepare)
+
+    write = steps.add_parser(
+        "write", help="Check a Timed Script JSON, estimate its length and cost, and write it into the Production Doc"
+    )
+    write.add_argument("code", help="Production code, such as P001")
+    write.add_argument("script", help="Path to the Timed Script JSON file, or - for stdin")
+    write.set_defaults(handler=_script_write)
+
+
+def _script_prepare(args) -> int:
+    paths = load_paths()
+    _print_json(script.prepare(paths, _get_production(Registry.load(paths.registry), args.code)))
+    return 0
+
+
+def _script_write(args) -> int:
+    paths = load_paths()
+    production = _get_production(Registry.load(paths.registry), args.code)
+    _print_json(script.write(paths, production, _read_json(args.script)))
+    return 0
+
+
+def _style_guide_draft(args) -> int:
+    _print_json(style_guide.write_draft(load_paths(), _read_text(args.draft)))
+    return 0
+
+
+def _style_guide_check(args) -> int:
+    _print_json(style_guide.gate(load_paths()))
+    return 0
+
+
+def _approve_style_guide(args) -> int:
+    print(style_guide.approve(load_paths(), now()))
+    return 0
 
 
 def _research_own_papers(args) -> int:
@@ -191,6 +258,7 @@ def _describe(paths, production) -> dict:
         "script_approved": production.script_approved,
         "script_approval": production.script_approval,
         "research": production.research,
+        "script": production.script,
     }
 
 
@@ -215,16 +283,20 @@ def _pickup_apply(args) -> int:
     return 0
 
 
-def _read_json(source: str):
+def _read_text(source: str) -> str:
     try:
         if source == "-":
-            raw = sys.stdin.buffer.read().decode("utf-8-sig")
-        else:
-            with open(source, encoding="utf-8-sig") as f:
-                raw = f.read()
-        return json.loads(raw)
+            return sys.stdin.buffer.read().decode("utf-8-sig")
+        with open(source, encoding="utf-8-sig") as f:
+            return f.read()
     except OSError as error:
         raise PipelineError(f"Cannot read {source}: {error}") from error
+
+
+def _read_json(source: str):
+    raw = _read_text(source)
+    try:
+        return json.loads(raw)
     except json.JSONDecodeError as error:
         raise PipelineError(f"{source} is not valid JSON: {error}") from error
 

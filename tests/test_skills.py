@@ -39,6 +39,24 @@ def test_research_skill_cannot_record_script_approval():
     assert "approve-script" not in frontmatter("research")["allowed-tools"]
 
 
+def test_approve_style_guide_skill_can_only_be_run_by_the_creator():
+    assert frontmatter("approve-style-guide")["disable-model-invocation"] == "true"
+
+
+@pytest.mark.parametrize("skill", ["style-guide", "script"])
+def test_script_stage_skills_can_be_run_by_claude_for_the_morning_run(skill):
+    assert frontmatter(skill).get("disable-model-invocation", "false") == "false"
+
+
+@pytest.mark.parametrize("skill", ["style-guide", "script"])
+def test_script_stage_skills_cannot_record_any_approval_even_by_wildcard(skill):
+    text = (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8")
+    allowed = frontmatter(skill)["allowed-tools"]
+    assert "media_pipeline approve-" not in text
+    assert "approve" not in allowed
+    assert "-m media_pipeline *)" not in allowed  # every allowed command is named, so none can be an approval
+
+
 def cli_commands_used_by_skills():
     for skill_md in sorted(SKILLS.glob("*/SKILL.md")):
         text = skill_md.read_text(encoding="utf-8")
