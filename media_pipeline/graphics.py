@@ -197,6 +197,17 @@ def shot_asset(paths: Paths, code: str, shot_id: str, layout_name: str) -> dict 
     return _read(Path(shot["layouts"][layout_name]["asset"]), f"{shot_id}'s {layout_name} graphic")
 
 
+def shot_still(paths: Paths, code: str, shot_id: str, layout_name: str) -> Path | None:
+    """The PNG still of a graphic Shot in one layout (the graphic fully drawn, on its own native
+    canvas), or None when the Shot has no graphic or its still is gone."""
+    record = load(paths, code)
+    shot = next((shot for shot in (record or {}).get("shots", []) if shot["id"] == shot_id), None)
+    if shot is None:
+        return None
+    still = Path(shot["layouts"][layout_name]["still"])
+    return still if still.is_file() else None
+
+
 def shot_assets(paths: Paths, code: str) -> dict[str, dict]:
     """Every graphic Shot's assets by Shot ID, as a timeline carries them:
     {"seg3.shot1": {"landscape": <16:9 asset>, "portrait": <9:16 asset>}}. Empty before graphics are built."""

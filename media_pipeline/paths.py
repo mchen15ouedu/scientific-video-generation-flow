@@ -136,6 +136,16 @@ class Paths:
         Remotion played. A 9:16 layout check goes in a folder of its own."""
         return self.media_dir(code) / ("master" if layout == "16:9" else "master-" + layout.replace(":", "x"))
 
+    def shorts_record(self, code: str) -> Path:
+        """The render stage's record of the Shorts: each one's file, length, Hook, Shots, the sentences
+        cut to fit 60 seconds and what waits for Release Approval. Later stages read it (never the doc)."""
+        return self.content_root / "productions" / code / "shorts.json"
+
+    def shorts_dir(self, code: str) -> Path:
+        """The rendered Shorts (short1.mp4, ...), each with the timeline it was rendered from and
+        the audio Remotion played (short1/, ...)."""
+        return self.media_dir(code) / "shorts"
+
 
 def load_paths(env: Mapping[str, str] | None = None) -> Paths:
     env = os.environ if env is None else env

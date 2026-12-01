@@ -27,6 +27,7 @@ class Production:
     script: dict | None = None  # {"at", "seconds", "flagged"} once a Timed Script is written
     narration: dict | None = None  # {"at", "recordings", "seconds", "unmatched", "words_per_minute"} once made
     master: dict | None = None  # {"at", "seconds", "music", "cuts"} once the Master is rendered
+    shorts: dict | None = None  # {"at", "seconds", "music", "cuts", "flagged"} once the Shorts are rendered
     graphics: dict | None = None  # {"at", "built", "skipped"} once the chart and map Shots are built
 
     @property
@@ -110,6 +111,13 @@ class Registry:
         (each flagged for Release Approval)."""
         self._data["productions"][code]["graphics"] = {"at": at, "built": built, "skipped": skipped}
 
+    def record_shorts(self, code: str, at: str, seconds: list[float], music: dict, cuts: int, flagged: int) -> None:
+        """The 3 Shorts were rendered: their lengths, the music track they used ({"name", "sha256"}), how
+        many sentences were cut to fit 60 seconds, and how many things wait for Release Approval (the
+        cuts, and a Short outside 30 to 60 seconds)."""
+        self._data["productions"][code]["shorts"] = {"at": at, "seconds": seconds, "music": music, "cuts": cuts,
+                                                     "flagged": flagged}
+
     # The Style Guide
 
     def style_guide_approval(self) -> dict | None:
@@ -154,7 +162,8 @@ class Registry:
             record.get("script"),
             record.get("narration"),
             record.get("master"),
-            graphics=record.get("graphics"),
+            record.get("shorts"),
+            record.get("graphics"),
         )
 
     def _next_code(self) -> str:

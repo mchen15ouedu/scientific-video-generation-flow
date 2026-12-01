@@ -65,10 +65,7 @@ def graphic_style(path: Path) -> dict:
     """The colours and fonts chart and map Shots are drawn in, resolved like `title_card`: the
     chosen style's palette, or the plain fallback's until the creator chooses."""
     card = title_card(path)
-    brand = _load(path)
-    key = brand["chosen"].get("style", "")
-    style = brand["styles"][key] if str(key).strip() else brand["fallback_style"]
-    colours = style["colours"]
+    colours = _chosen_style(path)["colours"]
     return {
         "style": card["style"],
         "background": colours["background"],
@@ -80,6 +77,49 @@ def graphic_style(path: Path) -> dict:
         "title_font": card["title_font"],
         "label_font": card["label_font"],
     }
+
+
+def captions(path: Path) -> dict:
+    """The resolved burned-in caption style of the chosen brand, or the plain fallback, for Shorts
+    (laid out on the 9:16 frame; sizes are fractions of its height, widths of its width)."""
+    style = _chosen_style(path)
+    found, colours = style["captions"], style["colours"]
+
+    def colour(value: str) -> str:
+        if value.startswith("#"):
+            return value
+        if value not in colours:
+            raise PipelineError(f"{path}: style {style['label']!r} has no colour {value!r}.")
+        return colours[value]
+
+    font = style["fonts"][found["font"]]
+    return {
+        "font": {key: font[key] for key in ("family", "weight", "case", "line_height", "fallback")},
+        "size": found["size"],
+        "text_colour": colour(found["text_colour"]),
+        "active_word_colour": colour(found["active_word_colour"]),
+        "box_colour": colour(found["box_colour"]),
+        "box_opacity": found["box_opacity"],
+        "center_y": found["center_y"],
+        "max_width": found["max_width"],
+        "max_lines": found["max_lines"],
+        "keep_clear": found["keep_clear"],
+    }
+
+
+def _chosen_style(path: Path) -> dict:
+    """The style the brand file resolves to: `styles[chosen.style]`, or the fallback while nothing is chosen."""
+    brand = _load(path)
+    chosen = brand["chosen"]
+    filled = [field for field in CHOSEN_FIELDS if str(chosen.get(field, "")).strip()]
+    if filled and len(filled) != len(CHOSEN_FIELDS):
+        missing = ", ".join(field for field in CHOSEN_FIELDS if field not in filled)
+        raise PipelineError(f"{path}: 'chosen' is half filled in (missing {missing}); fill every field or none.")
+    if not filled:
+        return brand["fallback_style"]
+    if chosen["style"] not in brand["styles"]:
+        raise PipelineError(f"{path}: the chosen style {chosen['style']!r} is not one of {', '.join(brand['styles'])}.")
+    return brand["styles"][chosen["style"]]
 
 
 def _load(path: Path) -> dict:

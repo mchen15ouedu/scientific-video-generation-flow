@@ -6,6 +6,7 @@ Remotion, ffmpeg and the data services are faked at their doors.
 """
 
 import json
+from pathlib import Path
 
 import pytest
 from fake_narration import Speech
@@ -13,7 +14,7 @@ from graphics_samples import asset, build, graphics_ready_p001, graphics_record
 from master_samples import drop_music, master_record, master_section
 from narration_samples import drop, read_everything
 
-from media_pipeline import graphics
+from media_pipeline import graphics, shorts
 from media_pipeline.paths import load_paths
 
 
@@ -100,6 +101,42 @@ def test_the_plan_and_the_masters_record_say_which_shots_have_graphics(workspace
                                 "title_cards": ["seg6.shot1"]}
     assert master_record(workspace)["graphics"] == ["seg1.shot1", "seg3.shot1", "seg5.shot2"]
     assert "seg6.shot1" in master_section(workspace)
+
+
+# Shorts (ticket 14): a graphic Shot shows its 9:16 graphic, never a crop of the Master's.
+
+
+def test_a_short_shows_a_graphic_shots_9_16_graphic_in_place_of_a_title_card(workspace, ready, render_tools):
+    workspace.run("render", "shorts", "P001").json()
+
+    renders = {Path(render["out"]).stem: render for render in render_tools.renders}
+    short3 = renders["short3"]["timeline"]  # seg5: an AI Shot (no 9:16 layout yet), then the chart seg5.shot2
+    [_, ai, chart] = short3["visuals"]
+    assert chart["shots"] == ["seg5.shot2"]
+    assert chart["graphic"] == {"portrait": asset(workspace, "seg5.shot2", "9:16")}  # drawn natively, animated
+    assert chart["asset"] == "shots/seg5.shot2.png"  # and its 9:16 still, shown whole if it can't be drawn
+    assert "shots/seg5.shot2.png" in renders["short3"]["public"]
+    assert short3["graphic_style"]["style"] == "Plain"
+    assert (ai["shots"], ai["asset"], ai["graphic"]) == (["seg5.shot1"], None, None)  # a 9:16 title card
+    short1 = renders["short1"]["timeline"]  # seg1's map, then seg2's diagram as a title card
+    assert [(v["shots"], v["graphic"] is not None) for v in short1["visuals"][1:]] == [
+        (["seg1.shot1"], True), (["seg2.shot1"], False)]
+    shots = {shot["id"]: shot["layout"] for short in json.loads(
+        (workspace.content / "productions" / "P001" / "shorts.json").read_text(encoding="utf-8"))["shorts"]
+        for shot in short["shots"]}
+    assert (shots["seg5.shot2"], shots["seg1.shot1"], shots["seg4.shot1"]) == ("9:16", "9:16", "title card")
+
+
+def test_the_shorts_seam_hands_over_a_graphic_shots_9_16_still(workspace, ready):
+    paths = load_paths()
+    script = json.loads((workspace.content / "productions" / "P001" / "timed-script.json").read_text(encoding="utf-8"))
+    shots = {shot["id"]: shot for segment in script["segments"] for shot in segment["shots"]}
+
+    still = shorts.vertical_asset(paths, "P001", shots["seg3.shot1"])
+
+    assert still == Path(graphics_record(workspace)["shots"][1]["layouts"]["9:16"]["still"]) and still.is_file()
+    assert shorts.vertical_asset(paths, "P001", shots["seg6.shot1"]) is None  # skipped: a title card
+    assert shorts.vertical_asset(paths, "P001", shots["seg4.shot1"]) is None  # stock footage: ticket 13
 
 
 # The lookup Shorts use (ticket 14).

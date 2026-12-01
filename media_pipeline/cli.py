@@ -22,6 +22,7 @@ from media_pipeline import (
     research,
     scholarly,
     script,
+    shorts,
     style_guide,
     transcriber,
 )
@@ -176,6 +177,44 @@ def _add_render_commands(commands) -> None:
         help="Frames rendered at once (default: %(default)s); lower it if memory runs short",
     )
     master_cmd.set_defaults(handler=_render_master)
+
+    shorts_plan = steps.add_parser(
+        "shorts-plan",
+        help="Check a Production's Shorts are ready to render; print as JSON each Short's Segments, question and "
+        "length, and, past 60 s, how far over it runs and the whole sentences that may be cut",
+    )
+    shorts_plan.add_argument("code", help="Production code, such as P001")
+    shorts_plan.set_defaults(handler=_render_shorts_plan)
+
+    shorts_cmd = steps.add_parser(
+        "shorts",
+        help="Lay out the Production's 3 Shorts natively in 9:16 from their Segments, each opening with its Hook "
+        "and with burned-in captions, render them with Remotion (minutes) and record them",
+    )
+    shorts_cmd.add_argument("code", help="Production code, such as P001")
+    shorts_cmd.add_argument(
+        "--cut", action="append", default=[], metavar="LINE",
+        help="A whole sentence to cut from the Short it is in, by line ID (such as seg4.l3), when that Short runs "
+        "past 60 s; repeat for each. Every cut is flagged for Release Approval",
+    )
+    shorts_cmd.add_argument(
+        "--concurrency", type=int, default=shorts.DEFAULT_CONCURRENCY,
+        help="Frames rendered at once (default: %(default)s); lower it if memory runs short",
+    )
+    shorts_cmd.set_defaults(handler=_render_shorts)
+
+
+def _render_shorts_plan(args) -> int:
+    paths = load_paths()
+    _print_json(shorts.plan(paths, _get_production(Registry.load(paths.registry), args.code)))
+    return 0
+
+
+def _render_shorts(args) -> int:
+    paths = load_paths()
+    production = _get_production(Registry.load(paths.registry), args.code)
+    _print_json(shorts.render(paths, production, cuts=args.cut, concurrency=args.concurrency))
+    return 0
 
 
 def _render_plan(args) -> int:
@@ -441,6 +480,7 @@ def _describe(paths, production) -> dict:
         "narration": production.narration,
         "master": production.master,
         "graphics": production.graphics,
+        "shorts": production.shorts,
     }
 
 
