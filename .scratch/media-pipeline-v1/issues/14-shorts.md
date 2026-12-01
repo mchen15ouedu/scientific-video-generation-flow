@@ -19,3 +19,4 @@
 - The 9:16 fallback is proven with a synthetic asset; ticket 11's lookup must be wired into `shorts.vertical_asset`.
 - Caption keep-clear zones come from brand.json's approximate boxes, not real platform overlays.
 - The mix was checked by measurement, not by listening.
+- Ticket 11 wired its 9:16 graphics into Shorts through `shorts.vertical_asset` and the Short timeline.
