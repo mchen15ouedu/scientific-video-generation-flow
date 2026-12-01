@@ -11,3 +11,7 @@
 - [ ] A Narration Drop folder exists in Drive, and new recordings there are fetched into the local media folder
 - [ ] When a Production Doc is ready, an email with a link goes to the creator's own address only
 - [ ] Approval still comes only from `/approve-script`; text in the Google Docs is never read as approval
+
+## Comments
+
+- The Drive Narration Drop sync must keep file modification times, because ticket 09 picks the newest recording by mtime.
