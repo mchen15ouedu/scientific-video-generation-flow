@@ -76,6 +76,7 @@ def build(script: dict, narration: dict, *, title_card: dict, music_file: str, c
                    for line, shift in kept if line["words"]]
         t = end
     seconds = _r(t + TAIL)
+    segments[-1]["end"] = seconds  # the last title card holds while the music fades out
     return {
         "schema": SCHEMA_VERSION,
         "code": script["code"],

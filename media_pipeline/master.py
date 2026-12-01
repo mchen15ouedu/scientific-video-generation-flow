@@ -89,6 +89,8 @@ def render(paths: Paths, production: Production, *, cuts: list[str] = (), layout
     """Render the Master (or, for layout 9:16, the same timeline in 9:16) without the sentences
     in `cuts`, and record it."""
     code = production.code
+    if concurrency < 1:
+        raise PipelineError("--concurrency must be 1 or more. Nothing written.")
     script, narration = _records(paths, production)
     cuts = list(dict.fromkeys(cuts))
     if cuts:

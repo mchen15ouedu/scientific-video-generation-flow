@@ -58,6 +58,7 @@ const render = async (args) => {
 		codec: 'h264',
 		audioCodec: 'aac',
 		crf: 18,
+		colorSpace: 'bt709', // tagged HD colour (Remotion 5's default); 4.x's default leaves it untagged
 		concurrency: Number(args.concurrency),
 		offthreadVideoCacheSizeInBytes: CACHE_BYTES,
 		mediaCacheSizeInBytes: CACHE_BYTES,

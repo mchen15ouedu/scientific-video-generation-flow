@@ -75,10 +75,18 @@ def two_segments() -> tuple[dict, dict]:
 
 def probe(path: Path) -> dict:
     done = subprocess.run([audio.ffmpeg_path(), "-hide_banner", "-i", str(path)], capture_output=True, text=True)
-    video = re.search(r"Video: (\w+).*?, (\d+)x(\d+)", done.stderr)
+    video = re.search(r"Video: (\w+).*?, (yuv\w+)\(.*?(\d+)x(\d+)", done.stderr)
     hours, minutes, seconds = re.search(r"Duration: (\d+):(\d+):([\d.]+)", done.stderr).groups()
-    return {"codec": video.group(1), "size": (int(video.group(2)), int(video.group(3))),
+    return {"codec": video.group(1), "pixels": video.group(2), "bt709": "bt709" in video.group(0),
+            "size": (int(video.group(3)), int(video.group(4))),
             "seconds": int(hours) * 3600 + int(minutes) * 60 + float(seconds), "audio": "Audio: aac" in done.stderr}
+
+
+def brightest(video: Path, t: float) -> int:
+    """The brightest luma value in the frame at `t` seconds: high where white title text shows."""
+    done = subprocess.run([audio.ffmpeg_path(), "-hide_banner", "-ss", str(t), "-i", str(video), "-frames:v", "1",
+                           "-vf", "signalstats,metadata=print", "-f", "null", "-"], capture_output=True, text=True)
+    return int(float(re.findall(r"lavfi\.signalstats\.YMAX=([\d.]+)", done.stderr)[-1]))
 
 
 def rms_db(wav: Path, start: float, end: float) -> float:
@@ -129,8 +137,11 @@ def test_the_timeline_renders_as_a_1080p_master_and_natively_in_9_16_with_the_mu
 
         found = probe(out)
         assert (found["codec"], found["size"], found["audio"]) == ("h264", size, True)
+        assert (found["pixels"], found["bt709"]) == ("yuv420p", True)
         assert found["seconds"] == pytest.approx(laid_out["seconds"], abs=0.1)
         assert 0 < report["peak_memory_gb"] < remotion.MEMORY_LIMIT_GB
+        for t in (2.0, laid_out["seconds"] - 0.5):  # a title card shows, to the very end
+            assert brightest(out, t) > 200, (layout, t)
 
     heard = tmp_path / "heard.wav"
     subprocess.run([audio.ffmpeg_path(), "-hide_banner", "-y", "-i", str(tmp_path / "16x9" / "master.mp4"), "-vn",
