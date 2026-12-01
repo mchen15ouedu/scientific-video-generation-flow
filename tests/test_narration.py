@@ -93,6 +93,56 @@ def test_a_mumbled_last_take_loses_to_the_clean_one_before_it(approved, narratio
     assert (kept["start"], kept["takes"], kept["clean"]) == (round(first, 3), 2, True)
 
 
+def test_a_word_or_two_the_aligner_was_unsure_of_still_leaves_a_take_clean(approved, narration_tools):
+    speech = Speech()
+    for item in timed_lines(approved):
+        speech.say(item["text"])
+        if item["id"] == "seg2.l1":  # 22 words
+            again = speech.t
+            speech.say(item["text"])
+            speech.words[-15]["score"] = 0.398  # short words such as "of" often align with low scores
+            speech.words[-14]["score"] = 0.007
+    drop(approved, narration_tools, "P001-narration.m4a", speech)
+
+    approved.run("narration", "process", "P001").json()
+
+    kept = narrated_line(narration_record(approved), "seg2.l1")["take"]
+    assert (kept["start"], kept["clean"]) == (round(again, 3), True)
+
+
+def test_whisper_spelling_a_number_or_name_its_own_way_leaves_a_take_clean(approved, narration_tools):
+    speech = Speech()
+    for item in timed_lines(approved):
+        text = item["text"]
+        if item["id"] == "seg5.l6":
+            # "Mapped channel lines show some Mississippi bends moving hundreds of metres in ninety years."
+            text = text.replace("bends", "Bens").replace("metres", "meters").replace("ninety", "90")
+        speech.say(text)
+    drop(approved, narration_tools, "P001-narration.m4a", speech)
+
+    out = approved.run("narration", "process", "P001").json()
+
+    assert out["unclean"] == []
+
+
+def test_a_take_with_words_left_out_is_not_clean(approved, narration_tools):
+    speech = Speech()
+    for item in timed_lines(approved):
+        if item["id"] == "seg2.l1":  # 22 words; the second reading skips 3 of them
+            first = speech.t
+            speech.say(item["text"])
+            words = item["text"].split()
+            speech.say(" ".join(words[:5] + words[8:]))
+        else:
+            speech.say(item["text"])
+    drop(approved, narration_tools, "P001-narration.m4a", speech)
+
+    approved.run("narration", "process", "P001").json()
+
+    kept = narrated_line(narration_record(approved), "seg2.l1")["take"]
+    assert (kept["start"], kept["takes"], kept["clean"]) == (round(first, 3), 2, True)
+
+
 def test_a_false_start_is_not_a_take(approved, narration_tools):
     speech = Speech()
     for item in timed_lines(approved):

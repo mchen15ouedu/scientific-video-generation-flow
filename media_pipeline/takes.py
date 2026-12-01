@@ -6,9 +6,12 @@ over lower-cased words without punctuation). Each stretch of the recording
 belongs to at most one take, the closest match claiming it first, so a false
 start or another line's words never count twice.
 
-- A take is clean when at most one word in ten (at least one per sentence) is
-  missing, extra or misheard, and the aligner placed every word with a score of
-  at least `CLEAN_SCORE`. Whisper mishears some words however well they are read.
+- A take is clean when at most one word in ten (at least one per sentence) was
+  left out or added, at most one in ten was placed by the aligner with a score
+  below `CLEAN_SCORE`, and at most one in four was written differently. Whisper
+  writes names, numbers and spellings its own way however well they are read
+  ("Bens", "90", "meters"), and short words often align with low scores; a
+  stumble, a skip or a repeat changes the number of words.
 - A take takes in words Whisper misheard at the start or end of its sentence, so
   cutting it never clips them.
 - A line read more than once keeps its last clean take: recordings are heard in
@@ -25,8 +28,9 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 
 TAKE_RATIO = 0.75
-MISHEARD_SHARE = 0.1  # a clean take may have one word in ten (at least one) misheard, missing or extra
-CLEAN_SCORE = 0.5
+SLIP_SHARE = 0.1  # a clean take may have one word in ten (at least one) left out, added, or unsure
+MISHEARD_SHARE = 0.25  # ... and one in four (at least one) that Whisper wrote its own way
+CLEAN_SCORE = 0.5  # an aligned word below this score is unsure
 WINDOW = (0.8, 1.25)  # a take may hold this many times the line's words
 RUN_ON_GAP = 0.6  # seconds: a misheard word this close to a take belongs to its sentence
 
@@ -78,17 +82,29 @@ def choose(lines: list[tuple[str, str]], heard: list[Heard]) -> dict[str, Choice
     for i, j, line_id in accepted:
         target = targets[line_id]
         i, j = _whole_sentence(i, j, target, tokens, recording, words_spoken, claimed)
-        matched = sum(block.size for block in _blocks(tokens[i:j], target))
-        allowed = max(1, round(len(target) * MISHEARD_SHARE))
-        words = heard[spoken[i] : spoken[j - 1] + 1]
-        clean = (
-            len(target) - matched <= allowed
-            and (j - i) - matched <= allowed
-            and all(w.score is None or w.score >= CLEAN_SCORE for w in words)
+        matcher = SequenceMatcher(None, tokens[i:j], target, autojunk=False)
+        found[line_id].append(
+            Take(line_id, spoken[i], spoken[j - 1], round(matcher.ratio(), 3),
+                 _clean(matcher, len(target), words_spoken[i:j]))
         )
-        ratio = 2 * matched / (len(target) + j - i)
-        found[line_id].append(Take(line_id, spoken[i], spoken[j - 1], round(ratio, 3), clean))
     return {line_id: _keep(found[line_id]) for line_id, _ in lines}
+
+
+def _clean(matcher: SequenceMatcher, n: int, words: list[Heard]) -> bool:
+    """A take of an n-word line is clean unless the creator left words out or added some
+    (more than one in ten, at least one, allowed: a stumble, a skip, a repeat), Whisper heard
+    more than one in four words differently (more than its own spellings of names and
+    numbers), or the aligner was unsure of more than one word in ten."""
+    allowed = max(1, round(n * SLIP_SHARE))
+    added_or_dropped = substituted = 0
+    for op, a1, a2, b1, b2 in matcher.get_opcodes():
+        if op == "replace":
+            substituted += min(a2 - a1, b2 - b1)
+            added_or_dropped += abs((a2 - a1) - (b2 - b1))
+        elif op in ("insert", "delete"):
+            added_or_dropped += (a2 - a1) + (b2 - b1)
+    unsure = sum(1 for w in words if w.score is not None and w.score < CLEAN_SCORE)
+    return added_or_dropped <= allowed and substituted <= max(1, round(n * MISHEARD_SHARE)) and unsure <= allowed
 
 
 def _whole_sentence(i, j, target, tokens, recording, words, claimed) -> tuple[int, int]:

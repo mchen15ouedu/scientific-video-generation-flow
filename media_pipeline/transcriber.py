@@ -11,9 +11,11 @@ Tests replace `_whisperx`, the single function that runs the models.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import math
 import os
+import sys
 import warnings
 from dataclasses import dataclass
 from pathlib import Path
@@ -83,8 +85,14 @@ def _number(value) -> float | None:
 
 
 def _whisperx(wav: Path, model: str, models_dir: Path) -> list[dict]:
-    """Run WhisperX on a 16 kHz mono WAV: [{"word", "start", "end", "score"}, ...]."""
+    """Run WhisperX on a 16 kHz mono WAV: [{"word", "start", "end", "score"}, ...].
+    WhisperX logs to stdout, where the CLI prints its JSON, so its output goes to stderr."""
     check()
+    with contextlib.redirect_stdout(sys.stderr):
+        return _run_whisperx(wav, model, models_dir)
+
+
+def _run_whisperx(wav: Path, model: str, models_dir: Path) -> list[dict]:
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
     try:
         import truststore  # the OU network needs the Windows certificate store for model downloads
@@ -100,13 +108,18 @@ def _whisperx(wav: Path, model: str, models_dir: Path) -> list[dict]:
 
     models_dir.mkdir(parents=True, exist_ok=True)
     audio = _read_wav(wav)
-    asr = whisperx.load_model(model, "cpu", compute_type="int8", language="en", download_root=str(models_dir / "whisper"))
+    asr = whisperx.load_model(
+        model, "cpu", compute_type="int8", language="en", download_root=str(models_dir / "whisper")
+    )
     result = asr.transcribe(audio, batch_size=BATCH_SIZE, language="en", chunk_size=CHUNK_SECONDS)
     del asr
-    aligner, metadata = whisperx.load_align_model(language_code="en", device="cpu", model_dir=str(models_dir / "align"))
+    aligner, metadata = whisperx.load_align_model(
+        language_code="en", device="cpu", model_dir=str(models_dir / "align")
+    )
     aligned = whisperx.align(result["segments"], aligner, metadata, audio, "cpu", return_char_alignments=False)
-    return [
-        {key: (float(value) if key != "word" else value) for key, value in word.items() if key in ("word", "start", "end", "score")}
+    return [  # numpy floats become plain floats
+        {key: value if key == "word" else float(value) for key, value in word.items()
+         if key in ("word", "start", "end", "score")}
         for word in aligned["word_segments"]
     ]
 
