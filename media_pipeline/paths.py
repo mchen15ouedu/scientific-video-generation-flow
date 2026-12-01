@@ -4,8 +4,10 @@ Two roots, each overridable by an environment variable:
 
 - content root (MEDIA_PIPELINE_CONTENT): text the creator reviews and the
   pipeline's records. Lives in the repo: Idea Inbox, Production registry,
-  Production Docs, the creator's papers list, the Style Guide.
-- data root (MEDIA_PIPELINE_DATA): media files. Lives outside OneDrive.
+  Production Docs, the creator's papers list, the Style Guide, the measured
+  speaking pace.
+- data root (MEDIA_PIPELINE_DATA): media files, the Narration Drop and model
+  weights. Lives outside OneDrive.
 
 Plus one config file, also overridable (MEDIA_PIPELINE_ESTIMATES): the inputs to
 the Timed Script's length and cost estimates, at <repo>/config/estimates.toml.
@@ -71,12 +73,32 @@ class Paths:
         """The checked Timed Script as JSON, which later stages read (never the doc)."""
         return self.content_root / "productions" / code / "timed-script.json"
 
+    def narration_record(self, code: str) -> Path:
+        """The Narration stage's record: each Segment's and Hook's clean Narration, its line
+        timings, and the lines not found. Later stages read it (never the doc)."""
+        return self.content_root / "productions" / code / "narration.json"
+
+    @property
+    def narration_drop(self) -> Path:
+        """Where the creator's recordings arrive, each named after its Production (P001-....m4a).
+        Local for now; the Drive Narration Drop is synced into it later (ticket 06)."""
+        return self.data_root / "narration-drop"
+
+    @property
+    def models_dir(self) -> Path:
+        """Downloaded model weights (Whisper, the word aligner)."""
+        return self.data_root / "models"
+
     def media_dir(self, code: str) -> Path:
         return self.data_root / "productions" / code
 
     def research_dir(self, code: str) -> Path:
         """Full text read for the Research Brief, and the log of copies read."""
         return self.media_dir(code) / "research"
+
+    def narration_dir(self, code: str) -> Path:
+        """Clean Narration: one WAV per Segment (seg1.wav, ...) and per Hook (short1.hook.wav, ...)."""
+        return self.media_dir(code) / "narration"
 
 
 def load_paths(env: Mapping[str, str] | None = None) -> Paths:

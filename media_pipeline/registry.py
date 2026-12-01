@@ -25,6 +25,7 @@ class Production:
     script_approval: dict | None  # {"at": timestamp, "via": "/approve-script"} once recorded
     research: dict | None = None  # {"at", "sources"} once a Research Brief is written, or {"at", "parked"}
     script: dict | None = None  # {"at", "seconds", "flagged"} once a Timed Script is written
+    narration: dict | None = None  # {"at", "recordings", "seconds", "unmatched", "words_per_minute"} once made
 
     @property
     def script_approved(self) -> bool:
@@ -84,6 +85,19 @@ class Registry:
         """A Timed Script was written: its estimated length and how many sentences it flags."""
         self._data["productions"][code]["script"] = {"at": at, "seconds": seconds, "flagged": flagged}
 
+    def record_narration(
+        self, code: str, at: str, recordings: list[dict], seconds: float, unmatched: int, words_per_minute: float
+    ) -> None:
+        """Clean Narration was made from these recordings ({"name", "sha256"} each): its length
+        over all Segments, how many lines were not found, and the speaking pace measured."""
+        self._data["productions"][code]["narration"] = {
+            "at": at,
+            "recordings": recordings,
+            "seconds": seconds,
+            "unmatched": unmatched,
+            "words_per_minute": words_per_minute,
+        }
+
     # The Style Guide
 
     def style_guide_approval(self) -> dict | None:
@@ -126,6 +140,7 @@ class Registry:
             record["script_approval"],
             record.get("research"),
             record.get("script"),
+            record.get("narration"),
         )
 
     def _next_code(self) -> str:

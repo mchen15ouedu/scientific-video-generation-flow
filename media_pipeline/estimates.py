@@ -1,8 +1,8 @@
 """Inputs to the Timed Script's length and cost estimates.
 
 - The speaking pace: the creator's measured pace from <content root>/speaking-pace.json
-  (`{"words_per_minute": 152.4, ...}`, written by the Narration stage), or the
-  default pace from the config until one has been measured.
+  (`{"words_per_minute": 152.4, ...}`, written by the Narration stage through
+  `record_measured_pace`), or the default pace from the config until one has been measured.
 - The cost rates: config/estimates.toml, the one place they live.
 """
 
@@ -13,6 +13,7 @@ import tomllib
 from dataclasses import dataclass
 
 from media_pipeline.errors import ConfigError
+from media_pipeline.files import write_text_atomic
 from media_pipeline.paths import Paths
 
 # The config's keys: section -> {key: JSON-ish type}.
@@ -99,6 +100,37 @@ def _has_type(value, kind) -> bool:
     if kind is bool:
         return isinstance(value, bool)
     return isinstance(value, kind) and not isinstance(value, bool)
+
+
+def record_measured_pace(paths: Paths, code: str, words: int, seconds: float, at: str) -> float | None:
+    """Add one Production's measured Narration to speaking-pace.json and return the pace future
+    Timed Scripts use: all measured Narration pooled (total words over total seconds), so one
+    recording session does not swing the estimates. A re-measured Production replaces its
+    earlier entry. An implausible measurement is left out, and None returned."""
+    wpm = round(words * 60 / seconds, 1) if seconds > 0 else 0.0
+    low, high = PLAUSIBLE_PACE
+    if not low <= wpm <= high:
+        return None
+    current = {}
+    if paths.speaking_pace.exists():
+        try:
+            current = json.loads(paths.speaking_pace.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise ConfigError(f"Cannot read the measured speaking pace {paths.speaking_pace}: {error}") from error
+    productions = dict(current.get("productions") or {})
+    productions[code] = {"words": words, "seconds": round(seconds, 3), "words_per_minute": wpm, "measured": at}
+    total_words = sum(entry["words"] for entry in productions.values())
+    total_seconds = sum(entry["seconds"] for entry in productions.values())
+    pooled = round(total_words * 60 / total_seconds, 1)
+    record = {
+        "words_per_minute": pooled,
+        "measured": at,
+        "words": total_words,
+        "seconds": round(total_seconds, 3),
+        "productions": dict(sorted(productions.items())),
+    }
+    write_text_atomic(paths.speaking_pace, json.dumps(record, indent=2, ensure_ascii=False) + "\n")
+    return pooled
 
 
 def _pace(paths: Paths, default_wpm: float) -> Pace:

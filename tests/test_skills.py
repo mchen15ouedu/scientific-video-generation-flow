@@ -57,6 +57,18 @@ def test_script_stage_skills_cannot_record_any_approval_even_by_wildcard(skill):
     assert "-m media_pipeline *)" not in allowed  # every allowed command is named, so none can be an approval
 
 
+def test_narration_skill_can_be_run_by_claude_for_the_morning_run():
+    assert frontmatter("narration").get("disable-model-invocation", "false") == "false"
+
+
+def test_narration_skill_cannot_record_any_approval_even_by_wildcard():
+    text = (SKILLS / "narration" / "SKILL.md").read_text(encoding="utf-8")
+    allowed = frontmatter("narration")["allowed-tools"]
+    assert "media_pipeline approve-" not in text
+    assert "approve" not in allowed
+    assert "-m media_pipeline *)" not in allowed
+
+
 def cli_commands_used_by_skills():
     for skill_md in sorted(SKILLS.glob("*/SKILL.md")):
         text = skill_md.read_text(encoding="utf-8")

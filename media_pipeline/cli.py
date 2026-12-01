@@ -11,7 +11,7 @@ import json
 import re
 import sys
 
-from media_pipeline import full_text, pickup, research, scholarly, script, style_guide
+from media_pipeline import full_text, narration, pickup, research, scholarly, script, style_guide, transcriber
 from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
 from media_pipeline.paths import load_paths
@@ -53,7 +53,45 @@ def _parser() -> argparse.ArgumentParser:
     _add_research_commands(commands)
     _add_style_guide_commands(commands)
     _add_script_commands(commands)
+    _add_narration_commands(commands)
     return parser
+
+
+def _add_narration_commands(commands) -> None:
+    """`narration <step>`, in the order the /narration skill uses them."""
+    narration_cmd = commands.add_parser(
+        "narration", help="Narration stage: turn the creator's recordings into clean Narration"
+    )
+    steps = narration_cmd.add_subparsers(required=True, metavar="step")
+
+    listing = steps.add_parser(
+        "list", help="Print the Narration Drop's recordings by Production as JSON: which are new, which are ready"
+    )
+    listing.set_defaults(handler=_narration_list)
+
+    process = steps.add_parser(
+        "process",
+        help="Transcribe a Production's recordings, keep the last clean take of each line, cut, clean and level "
+        "each Segment and Hook, and report in the Production Doc (minutes on the CPU)",
+    )
+    process.add_argument("code", help="Production code, such as P001")
+    process.add_argument(
+        "--model", default=transcriber.DEFAULT_MODEL, help="Whisper model (default: %(default)s; about 1 GB of memory)"
+    )
+    process.set_defaults(handler=_narration_process)
+
+
+def _narration_list(args) -> int:
+    paths = load_paths()
+    _print_json(narration.list_drop(paths, Registry.load(paths.registry)))
+    return 0
+
+
+def _narration_process(args) -> int:
+    paths = load_paths()
+    production = _get_production(Registry.load(paths.registry), args.code)
+    _print_json(narration.process(paths, production, model=args.model))
+    return 0
 
 
 def _add_research_commands(commands) -> None:
@@ -259,6 +297,7 @@ def _describe(paths, production) -> dict:
         "script_approval": production.script_approval,
         "research": production.research,
         "script": production.script,
+        "narration": production.narration,
     }
 
 

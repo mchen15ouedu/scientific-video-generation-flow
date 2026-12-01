@@ -70,6 +70,14 @@ _Avoid_: Scene, section, chapter, beat
 The creator's own recorded voice reading a Timed Script. Never synthetic.
 _Avoid_: Voiceover, VO, voice track
 
+**Take**:
+One reading of one line or Hook in a recording. A line read more than once has several; the last clean one is kept.
+_Avoid_: Attempt, version
+
+**Narration Drop**:
+The folder where the creator puts Narration recordings, each named after its Production (`P001-....m4a`).
+_Avoid_: Inbox, upload folder
+
 **Shot**:
 One continuous visual laid under a Segment's Narration: a chart animation, a map, an AI-generated clip, or stock footage.
 _Avoid_: Clip, b-roll (b-roll is one kind of Shot)
