@@ -1,0 +1,381 @@
+"""The Graphics stage: `graphics plan P###` lists the chart and map Shots to build, and
+`graphics build P### <spec>` builds each from a dataset named in the Research Brief, in 16:9
+and 9:16, right after Script Approval.
+
+The data services are faked behind the fake web (tests/fake_data.py); Remotion's still
+renderer is faked at its door (tests/graphics_samples.py).
+"""
+
+import re
+from datetime import date
+from pathlib import Path
+
+import pytest
+from fake_data import USGS
+from graphics_samples import (
+    FLOW,
+    asset,
+    build,
+    graphics_brief,
+    graphics_folder,
+    graphics_ready_p001,
+    graphics_record,
+    graphics_script,
+    graphics_section,
+    graphics_spec,
+)
+from script_samples import approve_style_guide, researched_p001, valid_script, write_script
+
+SIZES = {"16:9": (1920, 1080), "9:16": (1080, 1920)}
+FLOW_DATA = {"provider": "usgs-daily", "site": "07289000", "parameter": "00060", "start": "2015-01-01",
+             "end": "2024-12-31"}
+
+
+def one_chart_script() -> dict:
+    """The graphics script with seg3's chart (S6) as its only chart or map Shot."""
+    script = graphics_script()
+    for segment in script["segments"]:
+        for shot in segment["shots"]:
+            if shot["kind"] in ("chart", "map") and segment["id"] != "seg3":
+                shot["kind"] = "diagram"
+    return script
+
+
+def flow_chart(**chart) -> dict:
+    return {"shot": "seg3.shot1", "title": "Mississippi River flow at Vicksburg",
+            "chart": {"type": "line", "data": dict(FLOW_DATA), "aggregate": "monthly-mean", "y_label": "River flow",
+                      **chart}}
+
+
+def inside(box: dict, x: float, y: float) -> bool:
+    return box["x"] - 0.5 <= x <= box["x"] + box["w"] + 0.5 and box["y"] - 0.5 <= y <= box["y"] + box["h"] + 0.5
+
+
+def text_of(text: dict) -> str:
+    return " ".join(text["lines"])
+
+
+def x_of_year(drawn: dict, year: int) -> float:
+    """Where 1 January of `year` falls, read off the chart's labelled year ticks."""
+    (a, xa), (b, xb) = [(int(tick["label"]), tick["x"]) for tick in drawn["x_ticks"][:2]]
+    return xa + (year - a) * (xb - xa) / (b - a)
+
+
+def test_plan_lists_every_chart_and_map_shot_with_its_source(workspace, openalex):
+    graphics_ready_p001(workspace, openalex)
+
+    plan = workspace.run("graphics", "plan", "P001").json()
+
+    shots = {shot["id"]: shot for shot in plan["shots"]}
+    assert list(shots) == ["seg1.shot1", "seg3.shot1", "seg5.shot2", "seg6.shot1"]
+    assert shots["seg3.shot1"]["kind"] == "chart"
+    assert shots["seg3.shot1"]["direction"] == "Animated chart of channel lines moving outward, 1930 to 2020."
+    assert shots["seg3.shot1"]["source"]["id"] == "S6"
+    assert shots["seg3.shot1"]["source"]["type"] == "agency-dataset"
+    assert shots["seg3.shot1"]["source"]["link"] == "https://waterdata.usgs.gov/monitoring-location/USGS-07289000/"
+    assert shots["seg3.shot1"]["estimated_seconds"] > 0
+    assert shots["seg6.shot1"]["source"]["type"] == "paper"
+    assert {"usgs-daily", "usgs-wbd", "usgs-site", "noaa-coops", "ncei-cag", "nasa-power"} <= set(plan["providers"])
+
+
+def test_basins_are_found_by_name_or_by_a_monitoring_location_in_them(workspace, data_services):
+    by_name = workspace.run("graphics", "basins", "--name", "natchez").json()
+    by_site = workspace.run("graphics", "basins", "--site", "07289000").json()
+
+    assert by_name["basins"] == [{"huc": "08060100", "name": "Lower Mississippi-Natchez", "digits": 8,
+                                  "area_km2": 1793.03}]
+    assert by_site["site"]["huc"] == "08060100"
+    assert by_site["site"]["within"] == ["08", "0806", "080601"]  # the larger units around it, for context
+
+
+def test_graphics_wait_for_script_approval(workspace, openalex):
+    researched_p001(workspace, openalex)
+    approve_style_guide(workspace)
+    assert write_script(workspace, valid_script()).exit_code == 0
+
+    for result in (workspace.run("graphics", "plan", "P001"), build(workspace)):
+        assert result.exit_code == 1
+        assert "Script Approval" in result.err
+
+
+# Charts: built from the Source's dataset, in both layouts, showing the Source.
+
+
+def test_a_line_chart_is_drawn_from_its_sources_dataset_natively_in_16_9_and_9_16(
+    workspace, openalex, data_services, still_tools
+):
+    graphics_ready_p001(workspace, openalex, one_chart_script())
+
+    out = build(workspace, {"graphics": [flow_chart()]}).json()
+
+    [asked] = data_services.requests_to(USGS)
+    assert asked.params["monitoring_location_id"] == "USGS-07289000"
+    assert (asked.params["parameter_code"], asked.params["time"]) == ("00060", "2015-01-01/2024-12-31")
+    assert out["built"] == ["seg3.shot1"]
+    [shot] = graphics_record(workspace)["shots"]
+    assert (shot["id"], shot["kind"], shot["source"]) == ("seg3.shot1", "chart", "S6")
+    for layout, size in SIZES.items():
+        drawn = asset(workspace, "seg3.shot1", layout)
+        assert (drawn["width"], drawn["height"]) == size
+        assert drawn["chart"] == "line"
+        assert len(drawn["line"]) == 120  # ten years of monthly means
+        assert all(inside(drawn["plot"], x, y) for x, y in drawn["line"])
+        top = min(drawn["line"], key=lambda point: point[1])
+        assert x_of_year(drawn, 2019) <= top[0] < x_of_year(drawn, 2020)  # the 2019 flood peaks highest
+        zero = next(tick for tick in drawn["y_ticks"] if tick["label"] == "0")
+        assert zero["y"] == pytest.approx(drawn["plot"]["y"] + drawn["plot"]["h"])  # flows are drawn from zero
+        assert text_of(drawn["title"]) == "Mississippi River flow at Vicksburg"
+        assert text_of(drawn["unit"]) == "River flow (ft³/s)"
+
+
+def test_every_graphic_shows_its_source_and_when_its_data_was_retrieved(workspace, openalex, data_services, still_tools):
+    graphics_ready_p001(workspace, openalex, one_chart_script())
+
+    build(workspace, {"graphics": [flow_chart()]}).json()
+
+    for layout in SIZES:
+        credit = text_of(asset(workspace, "seg3.shot1", layout)["credit"])
+        assert credit.startswith(f"Source: {FLOW['citation']}")
+        assert re.search(r"Data retrieved \d{4}-\d{2}-\d{2}\.", credit)
+    [shot] = graphics_record(workspace)["shots"]
+    [fetched] = shot["data"]
+    assert fetched["provider"] == "usgs-daily" and fetched["url"].startswith("https://api.waterdata.usgs.gov/")
+    assert (fetched["first"], fetched["last"], fetched["values"]) == ("2015-01-01", "2024-12-31", 3653)
+    assert Path(fetched["raw"][0]).is_file()  # the response it was drawn from is kept beside it
+    assert Path(fetched["raw"][0]).is_relative_to(graphics_folder(workspace))
+
+
+def test_provisional_data_is_labelled_on_the_graphic(workspace, openalex, data_services, still_tools):
+    data_services.provisional_from = date(2024, 10, 1)
+    graphics_ready_p001(workspace, openalex, one_chart_script())
+
+    build(workspace, {"graphics": [flow_chart()]}).json()
+
+    assert "provisional" in text_of(asset(workspace, "seg3.shot1", "16:9")["credit"])
+
+
+def test_a_long_record_is_fetched_page_by_page(workspace, openalex, data_services, still_tools):
+    data_services.page_size = 1000
+    graphics_ready_p001(workspace, openalex, one_chart_script())
+
+    build(workspace, {"graphics": [flow_chart(aggregate="none")]}).json()
+
+    assert len(data_services.requests_to(USGS)) == 4
+    [fetched] = graphics_record(workspace)["shots"][0]["data"]
+    assert fetched["values"] == 3653 and len(fetched["raw"]) == 4
+    drawn = asset(workspace, "seg3.shot1", "9:16")
+    assert len(drawn["line"]) <= 2 * (drawn["plot"]["w"] + 1)  # thinned to two points a pixel column
+
+
+def test_each_layout_gets_a_still_for_the_creator_listed_in_the_doc(workspace, openalex, data_services, still_tools):
+    graphics_ready_p001(workspace, openalex, one_chart_script())
+
+    build(workspace, {"graphics": [flow_chart()]}).json()
+
+    assert [still["composition"] for still in still_tools.stills] == ["Graphic", "GraphicVertical"]
+    assert still_tools.stills[0]["props"]["style"]["style"] == "Plain"  # no brand chosen yet
+    assert still_tools.stills[1]["props"]["graphic"] == asset(workspace, "seg3.shot1", "9:16")
+    [shot] = graphics_record(workspace)["shots"]
+    for layout in SIZES:
+        assert Path(shot["layouts"][layout]["still"]).is_file()
+    section = graphics_section(workspace)
+    assert "seg3.shot1" in section and "Mississippi River flow at Vicksburg" in section
+    assert workspace.run("status", "P001").json()["graphics"]["built"] == 1
+
+
+def test_a_bar_chart_summarises_the_data_and_highlights_a_span(workspace, openalex, data_services, still_tools):
+    graphics_ready_p001(workspace, openalex)
+
+    build(workspace).json()
+
+    for layout in SIZES:
+        drawn = asset(workspace, "seg5.shot2", layout)
+        assert drawn["chart"] == "bar" and len(drawn["bars"]) == 10  # the highest flow of each year, 2015-2024
+        tallest = min(drawn["bars"], key=lambda bar: bar["y"])
+        assert [bar["highlight"] for bar in drawn["bars"]] == [bar is tallest for bar in drawn["bars"]]  # 2019
+        assert text_of(drawn["highlight"]["label"]) == "2019 flood"
+        assert all(inside(drawn["plot"], bar["x"], bar["y"]) for bar in drawn["bars"])
+        middles = {round(bar["x"] + bar["w"] / 2): str(year) for bar, year in zip(drawn["bars"], range(2015, 2025))}
+        assert drawn["x_ticks"][0]["label"] == "2015"
+        assert all(middles[round(tick["x"])] == tick["label"] for tick in drawn["x_ticks"])  # labelled under the bar
+
+
+@pytest.mark.parametrize("data, link, expected", [
+    ({"provider": "noaa-coops", "station": "8518750", "start": "2000", "end": "2019"},
+     "https://tidesandcurrents.noaa.gov/sltrends/sltrends_station.shtml?id=8518750",
+     {"first": "2000-01", "last": "2019-12", "values": 240, "unit": "m"}),
+    ({"provider": "ncei-cag", "start": "1900", "end": "2025"},
+     "https://www.ncei.noaa.gov/access/monitoring/climate-at-a-glance/global/time-series",
+     {"first": "1900", "last": "2025", "values": 126, "unit": "°C"}),
+    ({"provider": "nasa-power", "latitude": 35.2, "longitude": -97.4, "parameter": "PRECTOTCORR",
+      "start": "2020-01-01", "end": "2021-12-31"},
+     "https://power.larc.nasa.gov/data-access-viewer/",
+     {"first": "2020-01-01", "last": "2021-12-31", "values": 707, "unit": "mm/day"}),  # 24 missing days left out
+])
+def test_charts_can_be_drawn_from_noaa_and_nasa_datasets(workspace, openalex, data_services, still_tools, data,
+                                                         link, expected):
+    brief = graphics_brief()
+    brief["sources"][5]["link"] = link  # S6 is now that agency's dataset
+    graphics_ready_p001(workspace, openalex, one_chart_script(), brief)
+    aggregate = "none" if data["provider"] == "ncei-cag" else "annual-mean"
+
+    build(workspace, {"graphics": [flow_chart(data=data, aggregate=aggregate)]}).json()
+
+    [fetched] = graphics_record(workspace)["shots"][0]["data"]
+    assert {key: fetched[key] for key in expected} == expected
+    assert asset(workspace, "seg3.shot1", "16:9")["line"]
+
+
+KEEP_CLEAR_9X16 = [  # what a phone puts over a Short (brand captions' keep_clear), and the captions' band
+    {"x": 0.0, "y": 0.0, "w": 1.0, "h": 0.10}, {"x": 0.86, "y": 0.40, "w": 0.14, "h": 0.45},
+    {"x": 0.0, "y": 0.80, "w": 1.0, "h": 0.20}, {"x": 0.0, "y": 0.60, "w": 1.0, "h": 0.12},
+]
+
+
+def text_box(text: dict) -> dict:
+    width = max(len(line) for line in text["lines"]) * text["size"] * (0.62 if text["font"] == "label" else 0.56)
+    left = {"left": text["x"], "center": text["x"] - width / 2, "right": text["x"] - width}[text["align"]]
+    return {"x": left, "y": text["y"], "w": width, "h": text["size"] * text["line_height"] * len(text["lines"])}
+
+
+def overlaps(a: dict, b: dict) -> bool:
+    return a["x"] < b["x"] + b["w"] and b["x"] < a["x"] + a["w"] and a["y"] < b["y"] + b["h"] and b["y"] < a["y"] + a["h"]
+
+
+def test_9_16_graphics_keep_clear_of_what_a_phone_and_the_captions_put_over_a_short(
+    workspace, openalex, data_services, still_tools
+):
+    graphics_ready_p001(workspace, openalex)
+
+    build(workspace).json()
+
+    for shot in ("seg1.shot1", "seg3.shot1", "seg5.shot2"):
+        drawn = asset(workspace, shot, "9:16")
+        zones = [{key: value * (1080 if key in "xw" else 1920) for key, value in zone.items()}
+                 for zone in KEEP_CLEAR_9X16]
+        boxes = [text_box(drawn[key]) for key in ("title", "credit", "unit") if key in drawn]
+        boxes += [drawn.get("plot") or drawn["frame"]]
+        boxes += [text_box({"lines": [tick["label"]], "x": tick["x"], "y": drawn["plot"]["y"] + drawn["plot"]["h"],
+                            "size": drawn["tick_size"], "line_height": 1.75, "font": "label", "align": "center"})
+                  for tick in drawn.get("x_ticks", [])]
+        boxes += [text_box(part["label"]) for part in drawn.get("basins", []) + drawn.get("points", [])]
+        assert not [(box, zone) for box in boxes for zone in zones if overlaps(box, zone)], shot
+
+
+# Maps: basins outlined by their watershed boundaries, fitted to them, never a box.
+
+
+def test_a_map_outlines_its_basin_by_its_watershed_boundary_fitted_to_the_basin(
+    workspace, openalex, data_services, still_tools
+):
+    graphics_ready_p001(workspace, openalex)
+
+    build(workspace).json()
+
+    asked = [sent.params["where"] for sent in data_services.requests_to("hydro.nationalmap.gov")]
+    assert asked == ["huc8='08060100'", "huc4='0806'"]
+    for layout in SIZES:
+        drawn = asset(workspace, "seg1.shot1", layout)
+        assert (drawn["type"], drawn["width"], drawn["height"]) == ("map", *SIZES[layout])
+        [basin] = drawn["basins"]
+        corners = vertices(basin["d"])
+        assert len(corners) >= 8  # the basin's own outline, not a rectangle
+        [context] = drawn["context"]
+        around = vertices(context["d"])
+        assert len(around) >= 6
+        assert all(inside(drawn["frame"], x, y) for x, y in corners + around)  # whole, never cut off by the frame
+        xs, ys = [x for x, _ in corners + around], [y for _, y in corners + around]
+        fill = max((max(xs) - min(xs)) / drawn["frame"]["w"], (max(ys) - min(ys)) / drawn["frame"]["h"])
+        assert fill == pytest.approx(0.84, abs=0.02)  # fitted to what it shows, with a margin
+        label = basin["label"]
+        assert text_of(label) == "Lower Mississippi-Natchez"
+        top, bottom = label["y"], label["y"] + label["size"] * label["line_height"] * len(label["lines"])
+        clear = {"left": label["x"] >= max(x for x, _ in corners), "right": label["x"] <= min(x for x, _ in corners),
+                 "center": bottom <= min(y for _, y in corners) or top >= max(y for _, y in corners)}
+        assert clear[label["align"]]  # its name sits beside the outline, not on it
+        [gauge] = drawn["points"]
+        assert inside(drawn["frame"], gauge["x"], gauge["y"]) and text_of(gauge["label"]) == "Vicksburg gauge"
+        assert text_of(drawn["scale"]["label"]).endswith("km")
+        assert text_of(drawn["credit"]).startswith("Source: U.S. Geological Survey (2025). Watershed Boundary Dataset")
+
+
+def test_a_shot_whose_source_has_no_dataset_is_skipped_and_flagged_for_release_approval(
+    workspace, openalex, data_services, still_tools
+):
+    graphics_ready_p001(workspace, openalex)
+
+    out = build(workspace).json()
+
+    assert out["built"] == ["seg1.shot1", "seg3.shot1", "seg5.shot2"]
+    assert out["skipped"] == ["seg6.shot1"]
+    [skipped] = graphics_record(workspace)["skipped"]
+    assert skipped == {"id": "seg6.shot1", "kind": "map", "source": "S1", "flag": "Release Approval",
+                       "reason": "S1 is a paper; it names no dataset the pipeline can fetch."}
+    section = graphics_section(workspace)
+    assert "Release Approval" in section and "seg6.shot1" in section
+
+
+# A spec is checked whole; nothing is fetched or written until it passes.
+
+
+def test_a_spec_with_problems_is_refused_whole_before_anything_is_fetched(workspace, openalex, data_services, still_tools):
+    graphics_ready_p001(workspace, openalex)
+    spec = graphics_spec_without("seg5.shot2")
+    items = {item["shot"]: item for item in spec["graphics"]}
+    items["seg6.shot1"].update(title="A world map", map={"basins": [{"huc": "08"}]})
+    del items["seg6.shot1"]["skip"]
+    items["seg3.shot1"]["chart"]["data"] = {"provider": "noaa-coops", "station": "8518750", "start": "2000",
+                                            "end": "2019"}
+    items["seg1.shot1"]["map"]["basins"][0]["huc"] = "0806010"
+    spec["graphics"].append({"shot": "seg4.shot1", "skip": "Stock footage."})
+
+    result = build(workspace, spec)
+
+    assert result.exit_code == 1
+    for problem in ("seg5.shot2 (chart) has no entry", "seg6.shot1: its Source S1 is a paper",
+                    "seg3.shot1: noaa-coops serves NOAA data", "huc '0806010'", "shot 'seg4.shot1' is not a chart or map"):
+        assert problem in result.err
+    assert [sent for sent in data_services.web.sent if sent.host != "api.openalex.org"] == []
+    assert not (workspace.content / "productions" / "P001" / "graphics.json").exists()
+    assert not graphics_folder(workspace).exists() and still_tools.stills == []
+
+
+def test_a_failed_fetch_writes_nothing_and_keeps_the_graphics_already_built(
+    workspace, openalex, data_services, still_tools
+):
+    graphics_ready_p001(workspace, openalex)
+    build(workspace).json()
+    before = graphics_record(workspace)
+    data_services.down = {"hydro.nationalmap.gov"}
+
+    result = build(workspace)
+
+    assert result.exit_code == 1
+    assert "seg1.shot1" in result.err and "Nothing written" in result.err
+    assert graphics_record(workspace) == before
+    assert all(Path(part["asset"]).is_file() for shot in before["shots"] for part in shot["layouts"].values())
+
+
+def test_graphics_can_be_built_again_and_replace_the_old_ones(workspace, openalex, data_services, still_tools):
+    graphics_ready_p001(workspace, openalex)
+    build(workspace).json()
+    spec = graphics_spec()
+    spec["graphics"][1]["title"] = "Ten years of the Mississippi at Vicksburg"
+
+    build(workspace, spec).json()
+
+    assert text_of(asset(workspace, "seg3.shot1", "16:9")["title"]) == "Ten years of the Mississippi at Vicksburg"
+    assert sorted(p.name for p in graphics_folder(workspace).glob("*.json")) == sorted(
+        f"{shot}.{tag}.json" for shot in ("seg1.shot1", "seg3.shot1", "seg5.shot2") for tag in ("16x9", "9x16")
+    )
+
+
+def vertices(d: str) -> list[tuple[float, float]]:
+    numbers = [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", d)]
+    return list(zip(numbers[::2], numbers[1::2]))
+
+
+def graphics_spec_without(shot: str) -> dict:
+    spec = graphics_spec()
+    spec["graphics"] = [item for item in spec["graphics"] if item["shot"] != shot]
+    return spec

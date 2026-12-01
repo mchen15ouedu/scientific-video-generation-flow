@@ -3,6 +3,7 @@
 // A third, `Short`, renders one Short natively in 9:16 from its own timeline (shortTimeline.ts).
 import React from 'react';
 import {type CalculateMetadataFunction, Composition} from 'remotion';
+import {GraphicCompositions} from './GraphicCompositions';
 import {Master} from './Master';
 import {SAMPLE} from './sample';
 import {Short} from './Short';
@@ -52,5 +53,6 @@ export const Root: React.FC = () => (
 			defaultProps={SHORT_SAMPLE}
 			calculateMetadata={fromShortTimeline}
 		/>
+		<GraphicCompositions />
 	</>
 );

@@ -18,13 +18,14 @@ import json
 import shutil
 from pathlib import Path
 
-from media_pipeline import audio, brand, captions, master, remotion, short_timeline, timeline
+from media_pipeline import audio, brand, captions, graphics, master, remotion, short_timeline, timeline
 from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import fingerprint, read_text_exact, write_text_atomic
 from media_pipeline.paths import Paths
 from media_pipeline.production_doc import write_section
 from media_pipeline.registry import Production, Registry
+from media_pipeline.timed_script import DATA_KINDS
 
 SECTION = "Shorts"
 AFTER = "Master"
@@ -36,9 +37,13 @@ RELEASE_APPROVAL = master.RELEASE_APPROVAL  # every cut, and a Short outside 30 
 
 def vertical_asset(paths: Paths, code: str, shot: dict) -> Path | None:
     """The 9:16 asset of a Shot (a Timed Script Shot record), if it has one: an image or a video
-    laid out natively in 1080x1920. Chart and map Shots get theirs from ticket 11's lookup; until
-    it is wired in here no Shot has one, and every Shot falls back to a 9:16 title card."""
-    return None
+    laid out natively in 1080x1920. A chart or map Shot's is the 9:16 still of its graphic (the
+    Graphics stage's lookup, `graphics.shot_still`); the Short also carries the graphic itself,
+    which Remotion draws and animates over the Shot's real length, the still standing in only if
+    it can't (`short_timeline.build`'s `graphics`). Other Shots have none yet, so a 9:16 title card."""
+    if shot["kind"] not in DATA_KINDS:
+        return None
+    return graphics.shot_still(paths, code, shot["id"], "9:16")
 
 
 def plan(paths: Paths, production: Production) -> dict:
@@ -93,6 +98,8 @@ def render(paths: Paths, production: Production, *, cuts: list[str] = (),
         )
     card = brand.title_card(paths.brand)
     caption_style = captions.layout(brand.captions(paths.brand), *short_timeline.SIZE)
+    drawn = {shot_id: {"portrait": pair["portrait"]} for shot_id, pair in graphics.shot_assets(paths, code).items()}
+    graphic_style = brand.graphic_style(paths.brand)
 
     folder = paths.shorts_dir(code)
     staging = folder.with_name(folder.name + ".new")
@@ -113,7 +120,7 @@ def render(paths: Paths, production: Production, *, cuts: list[str] = (),
                     shutil.copyfile(source, public / assets[shot["id"]])
             laid_out = short_timeline.build(script, narration, short["id"], title_card=card,
                                             caption_style=caption_style, music_file="music.wav", cuts=set(cuts),
-                                            assets=assets)
+                                            assets=assets, graphics=drawn, graphic_style=graphic_style)
             for playing in laid_out["narration"]:
                 part = parts[playing["id"]]
                 master._cut_wav(paths.narration_dir(code) / part["file"], public / "narration" / part["file"],

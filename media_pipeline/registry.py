@@ -28,6 +28,7 @@ class Production:
     narration: dict | None = None  # {"at", "recordings", "seconds", "unmatched", "words_per_minute"} once made
     master: dict | None = None  # {"at", "seconds", "music", "cuts"} once the Master is rendered
     shorts: dict | None = None  # {"at", "seconds", "music", "cuts", "flagged"} once the Shorts are rendered
+    graphics: dict | None = None  # {"at", "built", "skipped"} once the chart and map Shots are built
 
     @property
     def script_approved(self) -> bool:
@@ -105,6 +106,11 @@ class Registry:
         many sentences were cut to fit 7 minutes (each flagged for Release Approval)."""
         self._data["productions"][code]["master"] = {"at": at, "seconds": seconds, "music": music, "cuts": cuts}
 
+    def record_graphics(self, code: str, at: str, built: int, skipped: int) -> None:
+        """The chart and map Shots were built: how many graphics, and how many Shots were skipped
+        (each flagged for Release Approval)."""
+        self._data["productions"][code]["graphics"] = {"at": at, "built": built, "skipped": skipped}
+
     def record_shorts(self, code: str, at: str, seconds: list[float], music: dict, cuts: int, flagged: int) -> None:
         """The 3 Shorts were rendered: their lengths, the music track they used ({"name", "sha256"}), how
         many sentences were cut to fit 60 seconds, and how many things wait for Release Approval (the
@@ -157,6 +163,7 @@ class Registry:
             record.get("narration"),
             record.get("master"),
             record.get("shorts"),
+            record.get("graphics"),
         )
 
     def _next_code(self) -> str:

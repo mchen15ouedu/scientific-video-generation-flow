@@ -30,7 +30,7 @@ from media_pipeline.paths import REPO_ROOT, Paths
 
 SOURCE = REPO_ROOT / "remotion"
 PACKAGE_FILES = ("package.json", "package-lock.json")
-SOURCE_FILES = (*PACKAGE_FILES, "tsconfig.json", "render.mjs")
+SOURCE_FILES = (*PACKAGE_FILES, "tsconfig.json", "render.mjs", "stills.mjs")
 COMPOSITIONS = {"16:9": "Master", "9:16": "MasterVertical"}  # by layout; see remotion/src/Root.tsx
 SIZES = {"16:9": (1920, 1080), "9:16": (1080, 1920)}
 MEMORY_LIMIT_GB = 8.0  # keep local jobs under about 8 GB (build spec)
@@ -86,6 +86,23 @@ def render(paths: Paths, *, composition: str, timeline: Path, public: Path, out:
          "--public", str(public), "--out", str(out), "--concurrency", str(concurrency), "--report", str(report)],
         cwd=paths.remotion_dir,
         log=out.with_name(out.stem + ".log"),
+        memory_limit_gb=MEMORY_LIMIT_GB,
+    )
+    result = json.loads(report.read_text(encoding="utf-8"))
+    report.unlink()
+    return {**result, "peak_memory_gb": peak}
+
+
+def render_stills(paths: Paths, *, jobs: Path) -> dict:
+    """Render the PNG stills listed in `jobs`, a JSON list of {"composition", "props", "out",
+    "frame"}, from one bundle (`remotion/stills.mjs`). Returns {"stills"} plus `peak_memory_gb`;
+    the log is beside `jobs`."""
+    node = node_path()
+    report = jobs.with_name(jobs.stem + ".report.json")
+    peak = _run(
+        [node, "stills.mjs", "--jobs", str(jobs), "--report", str(report)],
+        cwd=paths.remotion_dir,
+        log=jobs.with_name(jobs.stem + ".log"),
         memory_limit_gb=MEMORY_LIMIT_GB,
     )
     result = json.loads(report.read_text(encoding="utf-8"))

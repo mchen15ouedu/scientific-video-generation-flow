@@ -1,6 +1,7 @@
 // The timeline the Python render stage writes (media_pipeline/master.py) and every
 // composition reads as its props. Times are seconds into the Master; layout numbers are
 // fractions of the canvas, so one timeline serves 16:9 and 9:16 (ADR 0002).
+import type {GraphicStyle, ShotWindow} from './graphicTypes';
 
 export type Box = {x: number; y: number; w: number; h: number};
 
@@ -46,6 +47,7 @@ export type Segment = {
 	end: number; // the cut to the next one
 	narration: {file: string; start: number; seconds: number};
 	lines: Line[];
+	shots?: ShotWindow[]; // when each Shot is on screen; a graphic Shot covers the title card
 };
 
 export type VolumePoint = {t: number; db: number};
@@ -58,6 +60,7 @@ export type Timeline = {
 	title_card: TitleCardStyle;
 	segments: Segment[];
 	music: {file: string; volume: VolumePoint[]; silent_db: number};
+	graphic_style?: GraphicStyle; // how chart and map Shots are drawn (./graphicTypes.ts)
 };
 
 // The music's gain at `t` seconds: straight lines in dB between the volume points,

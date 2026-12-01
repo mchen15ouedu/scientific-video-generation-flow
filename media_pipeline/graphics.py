@@ -1,0 +1,519 @@
+"""Graphics stage: the deterministic half of building a Production's chart and map Shots.
+
+Right after Script Approval, every chart and map Shot of the Timed Script is built from a
+dataset its Source in the Research Brief names, or skipped with a reason (a Source with
+no dataset to fetch) and flagged for Release Approval. Claude reads `plan` and writes the
+spec (each Shot's title, and its chart's data request or its map's basins and points);
+`build` checks the whole spec, fetches the data (`datasets`), lays each graphic out
+natively in 16:9 and 9:16 (`charts`, `maps`), renders a still of each layout for the
+creator (`remotion`), and records it: registry, graphics.json (what later stages read),
+the doc's `## Graphics`. Assets go in `<data>/productions/P###/graphics/`.
+
+A graphic is timeless: it is fitted to its Shot's real length only when a Master or Short
+is laid out from the Narration (`timeline`), where it replaces the Segment's title card.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+from datetime import date
+from pathlib import Path
+
+from media_pipeline import brand, charts, datasets, layout, maps, remotion
+from media_pipeline.clock import now
+from media_pipeline.errors import PipelineError
+from media_pipeline.files import read_text_exact, write_text_atomic
+from media_pipeline.paths import Paths
+from media_pipeline.production_doc import write_section
+from media_pipeline.registry import Production, Registry
+from media_pipeline.timed_script import DATA_KINDS
+
+SECTION = "Graphics"
+AFTER = "Timed Script"  # build-spec order: the Graphics stage comes right after Script Approval
+SCHEMA_VERSION = 1
+RELEASE_APPROVAL = "Release Approval"
+CHART_TYPES = ("line", "bar")
+AGGREGATES = ("none", "monthly-mean", "annual-mean", "annual-max", "annual-total")
+ALLOWED_AGGREGATES = {"day": AGGREGATES, "month": ("none", "annual-mean", "annual-max", "annual-total"),
+                      "year": ("none",)}
+ITEM_FIELDS = ("shot", "title", "chart", "map", "skip")
+CHART_FIELDS = ("type", "data", "aggregate", "y_label", "highlight")
+MAX_TITLE, MAX_LABEL, MAX_HIGHLIGHT = 70, 40, 30
+MAX_BASINS, MAX_CONTEXT, MAX_POINTS, MAX_BARS = 6, 3, 12, 80
+STILL_COMPOSITIONS = {"16:9": "Graphic", "9:16": "GraphicVertical"}  # see remotion/src/Root.tsx
+STILL_SECONDS, STILL_FPS = 6, 30  # each still is the last frame of a 6-second Shot: the graphic fully drawn
+ORIENTATIONS = {"16:9": "landscape", "9:16": "portrait"}  # as a timeline names layouts (remotion/src/timeline.ts)
+
+
+def plan(paths: Paths, production: Production) -> dict:
+    """The chart and map Shots to build, each with its direction, lines and Source, and the
+    data providers a spec may ask."""
+    code = production.code
+    script, brief = _records(paths, production)
+    return {
+        "code": code,
+        "built": paths.graphics_record(code).exists(),
+        "shots": data_shots(script, brief),
+        "providers": datasets.describe(),
+        "chart_types": list(CHART_TYPES),
+        "aggregates": list(AGGREGATES),
+    }
+
+
+def data_shots(script: dict, brief: dict) -> list[dict]:
+    """Every chart and map Shot of a Timed Script, in order, with its Source from the brief."""
+    sources = {source["id"]: source for source in brief["sources"]}
+    texts = {line["id"]: line["text"] for segment in script["segments"] for line in segment["lines"]}
+    found = []
+    for segment in script["segments"]:
+        for shot in segment["shots"]:
+            if shot["kind"] not in DATA_KINDS:
+                continue
+            source = sources[shot["source"]]
+            found.append({
+                "id": shot["id"],
+                "kind": shot["kind"],
+                "segment": segment["id"],
+                "direction": shot["direction"],
+                "source": {key: source[key] for key in ("id", "type", "citation", "link", "doi", "finding")
+                           if key in source},
+                "lines": [texts[line] for line in shot["lines"]],
+                "estimated_seconds": shot["estimated_seconds"],
+            })
+    return found
+
+
+def build(paths: Paths, production: Production, spec) -> dict:
+    """Check the whole spec, fetch every graphic's data, lay each out in 16:9 and 9:16, render
+    their stills, and record them. A spec with any problem, or any failed fetch, writes nothing."""
+    code = production.code
+    script, brief = _records(paths, production)
+    shots = data_shots(script, brief)
+    problems = spec_problems(spec, shots)
+    if problems:
+        raise PipelineError("The Graphics spec can't be built. Nothing fetched or written.\n- " + "\n- ".join(problems))
+    items = {item["shot"]: item for item in spec["graphics"]}
+    fetched, failures = {}, []
+    for shot in shots:
+        item = items[shot["id"]]
+        if "skip" not in item:
+            try:
+                fetched[shot["id"]] = _fetch(item)
+            except PipelineError as error:
+                failures.append(f"{shot['id']}: {error}")
+    if failures:
+        raise PipelineError("Could not fetch the data for every graphic. Nothing written.\n- " + "\n- ".join(failures))
+
+    at = now()
+    style = brand.graphic_style(paths.brand)
+    drawn, failures = {}, []
+    for shot in shots:
+        if shot["id"] in fetched:
+            try:
+                drawn[shot["id"]] = _draw(shot, items[shot["id"]], fetched[shot["id"]], at)
+            except PipelineError as error:
+                failures.append(f"{shot['id']}: {error}")
+    if failures:
+        raise PipelineError("Some graphics can't be drawn from their data. Nothing written.\n- " + "\n- ".join(failures))
+
+    folder = paths.graphics_dir(code)
+    staging = folder.with_name(folder.name + ".new")
+    _remove(staging)
+    (staging / "raw").mkdir(parents=True)
+    built, skipped, stills = [], [], []
+    try:
+        for shot in shots:
+            item = items[shot["id"]]
+            if "skip" in item:
+                skipped.append({"id": shot["id"], "kind": shot["kind"], "source": shot["source"]["id"],
+                                "reason": item["skip"].strip(), "flag": RELEASE_APPROVAL})
+                continue
+            credit, assets = drawn[shot["id"]]
+            data = []
+            for n, found in enumerate(fetched[shot["id"]], 1):
+                raw = []
+                for m, body in enumerate(found.raw, 1):
+                    name = f"{shot['id']}.{n}.{m}.json"
+                    (staging / "raw" / name).write_bytes(body)
+                    raw.append(str(folder / "raw" / name))
+                data.append({**found.record(), "raw": raw})
+            layouts = {}
+            for name, asset in assets.items():
+                stem = f"{shot['id']}.{name.replace(':', 'x')}"
+                write_text_atomic(staging / f"{stem}.json", json.dumps(asset, ensure_ascii=False) + "\n")
+                stills.append({"composition": STILL_COMPOSITIONS[name], "out": str(staging / f"{stem}.png"),
+                               "frame": STILL_SECONDS * STILL_FPS - 1,
+                               "props": {"style": style, "graphic": asset, "seconds": STILL_SECONDS}})
+                layouts[name] = {"asset": str(folder / f"{stem}.json"), "still": str(folder / f"{stem}.png")}
+            spec_part = {key: item[key] for key in ("chart", "map") if key in item}
+            built.append({"id": shot["id"], "kind": shot["kind"], "segment": shot["segment"],
+                          "source": shot["source"]["id"], "title": item["title"].strip(), **spec_part,
+                          "credit": credit, "data": data, "layouts": layouts})
+        peak = None
+        if stills:
+            jobs = staging / "stills.json"
+            write_text_atomic(jobs, json.dumps(stills, ensure_ascii=False) + "\n")
+            remotion.prepare(paths)
+            peak = remotion.render_stills(paths, jobs=jobs)["peak_memory_gb"]
+            jobs.unlink()
+            missing = [Path(still["out"]).name for still in stills if not Path(still["out"]).is_file()]
+            if missing:
+                raise PipelineError(f"Remotion reported success but wrote no {', '.join(missing)}. Nothing recorded.")
+    except BaseException:
+        _remove(staging)
+        raise
+    _swap(staging, folder)
+
+    record = {"schema": SCHEMA_VERSION, "code": code, "built": at, "shots": built, "skipped": skipped,
+              "peak_memory_gb": peak}
+    registry = Registry.load(paths.registry)
+    registry.record_graphics(code, at, len(built), len(skipped))
+    registry.save()
+    write_text_atomic(paths.graphics_record(code), json.dumps(record, indent=2, ensure_ascii=False) + "\n")
+    doc = paths.production_doc(code)
+    write_text_atomic(doc, write_section(read_text_exact(doc), SECTION, render_section(record), after=AFTER))
+    return {"code": code, "built": [shot["id"] for shot in built], "skipped": [shot["id"] for shot in skipped],
+            "folder": str(folder), "peak_memory_gb": peak, "doc": str(doc)}
+
+
+# What later stages read: the Master's timeline, and Shorts (ticket 14).
+
+
+def load(paths: Paths, code: str) -> dict | None:
+    """The Graphics record (graphics.json), or None before graphics are built."""
+    path = paths.graphics_record(code)
+    return _read(path, f"{code}'s Graphics record") if path.exists() else None
+
+
+def shot_asset(paths: Paths, code: str, shot_id: str, layout_name: str) -> dict | None:
+    """The asset a graphic Shot is drawn from in one layout (`16:9` or `9:16`), as the Remotion
+    component `Graphic` takes it; None when the Shot has no graphic (not a chart or map, skipped,
+    or graphics not built yet), so a title card shows instead."""
+    record = load(paths, code)
+    shot = next((shot for shot in (record or {}).get("shots", []) if shot["id"] == shot_id), None)
+    if shot is None:
+        return None
+    return _read(Path(shot["layouts"][layout_name]["asset"]), f"{shot_id}'s {layout_name} graphic")
+
+
+def shot_still(paths: Paths, code: str, shot_id: str, layout_name: str) -> Path | None:
+    """The PNG still of a graphic Shot in one layout (the graphic fully drawn, on its own native
+    canvas), or None when the Shot has no graphic or its still is gone."""
+    record = load(paths, code)
+    shot = next((shot for shot in (record or {}).get("shots", []) if shot["id"] == shot_id), None)
+    if shot is None:
+        return None
+    still = Path(shot["layouts"][layout_name]["still"])
+    return still if still.is_file() else None
+
+
+def shot_assets(paths: Paths, code: str) -> dict[str, dict]:
+    """Every graphic Shot's assets by Shot ID, as a timeline carries them:
+    {"seg3.shot1": {"landscape": <16:9 asset>, "portrait": <9:16 asset>}}. Empty before graphics are built."""
+    record = load(paths, code)
+    return {
+        shot["id"]: {ORIENTATIONS[name]: _read(Path(part["asset"]), f"{shot['id']}'s {name} graphic")
+                     for name, part in shot["layouts"].items()}
+        for shot in (record or {}).get("shots", [])
+    }
+
+
+def coverage(paths: Paths, code: str, script: dict) -> dict:
+    """Which chart and map Shots have a graphic, and which show their Segment's title card."""
+    record = load(paths, code)
+    built = [shot["id"] for shot in (record or {}).get("shots", [])]
+    wanted = [shot["id"] for segment in script["segments"] for shot in segment["shots"] if shot["kind"] in DATA_KINDS]
+    return {"built": record is not None, "shots": [shot for shot in wanted if shot in built],
+            "title_cards": [shot for shot in wanted if shot not in built]}
+
+
+# The spec Claude writes.
+
+
+def spec_problems(spec, shots: list[dict]) -> list[str]:
+    """Every reason the spec can't be built: each chart and map Shot needs exactly one entry,
+    built from its own Source's dataset or skipped with a reason."""
+    if not isinstance(spec, dict) or not isinstance(spec.get("graphics"), list):
+        return ["The spec must be a JSON object with a 'graphics' list: one entry per chart and map Shot."]
+    found = [f"unknown field '{key}' (allowed: graphics)." for key in sorted(set(spec) - {"graphics"})]
+    by_id = {shot["id"]: shot for shot in shots}
+    seen: list[str] = []
+    for n, item in enumerate(spec["graphics"], 1):
+        if not isinstance(item, dict):
+            found.append(f"graphic {n} must be a JSON object.")
+            continue
+        shot_id = item.get("shot")
+        if shot_id not in by_id:
+            found.append(f"graphic {n}: shot {shot_id!r} is not a chart or map Shot of the Timed Script "
+                         f"({', '.join(by_id) or 'it has none'}).")
+            continue
+        if shot_id in seen:
+            found.append(f"{shot_id} has more than one entry; give it one.")
+            continue
+        seen.append(shot_id)
+        found += _item_problems(item, by_id[shot_id])
+    found += [f"{shot_id} ({by_id[shot_id]['kind']}) has no entry: build it, or skip it with a reason."
+              for shot_id in by_id if shot_id not in seen]
+    return found
+
+
+def _item_problems(item: dict, shot: dict) -> list[str]:
+    where, kind, source = shot["id"], shot["kind"], shot["source"]
+    found = [f"{where}: unknown field '{key}' (allowed: {', '.join(ITEM_FIELDS)})."
+             for key in sorted(set(item) - set(ITEM_FIELDS))]
+    if "skip" in item:
+        if not _one_line(item["skip"]):
+            found.append(f"{where}: 'skip' must be a one-line reason the creator can act on.")
+        found += [f"{where}: a skipped Shot has only 'shot' and 'skip'; leave out '{key}'."
+                  for key in ("title", "chart", "map") if key in item]
+        return found
+    if not _one_line(item.get("title")) or len(item["title"].strip()) > MAX_TITLE:
+        found.append(f"{where}: 'title' must be one line of at most {MAX_TITLE} characters.")
+    other = "map" if kind == "chart" else "chart"
+    if other in item:
+        found.append(f"{where} is a {kind} Shot; describe it under '{kind}', not '{other}'.")
+    if not isinstance(item.get(kind), dict):
+        return found + [f"{where}: '{kind}' must be a JSON object (or give 'skip' with a reason)."]
+    if source["type"] != "agency-dataset":
+        found.append(
+            f"{where}: its Source {source['id']} is a {source['type']}, not an agency dataset. A graphic is built only "
+            "from a dataset the Research Brief names; skip it with a reason."
+        )
+    if kind == "chart":
+        found += _chart_problems(item["chart"], where, source)
+    else:
+        found += _map_problems(item["map"], where, source)
+    return found
+
+
+def _chart_problems(chart: dict, where: str, source: dict) -> list[str]:
+    found = [f"{where}: chart has no field '{key}' (fields: {', '.join(CHART_FIELDS)})."
+             for key in sorted(set(chart) - set(CHART_FIELDS))]
+    if chart.get("type") not in CHART_TYPES:
+        found.append(f"{where}: chart type {chart.get('type')!r} must be one of {', '.join(CHART_TYPES)}.")
+    if not _one_line(chart.get("y_label")) or len(chart["y_label"].strip()) > MAX_LABEL:
+        found.append(f"{where}: 'y_label' must name what is measured in one line of at most {MAX_LABEL} characters; "
+                     "the unit is added from the data.")
+    data_problems = datasets.request_problems(chart.get("data"), where)
+    found += data_problems
+    if not data_problems:
+        provider = chart["data"]["provider"]
+        if not datasets.link_is_agencys(source.get("link"), provider):
+            agency = datasets.PROVIDERS[provider].agency
+            found.append(
+                f"{where}: {provider} serves {agency} data, but its Source {source['id']} links to "
+                f"{source.get('link')!r}, not {agency}'s sites ({', '.join(datasets.agency_hosts(provider))}). "
+                "Fetch the dataset the Source names."
+            )
+        step = datasets.PROVIDERS[provider].step
+        how = chart.get("aggregate", "none")
+        if how not in AGGREGATES:
+            found.append(f"{where}: aggregate {how!r} must be one of {', '.join(AGGREGATES)}.")
+        elif how not in ALLOWED_AGGREGATES[step]:
+            found.append(f"{where}: {provider} gives one value a {step}, so aggregate must be one of "
+                         f"{', '.join(ALLOWED_AGGREGATES[step])}.")
+    if "highlight" in chart:
+        found += _highlight_problems(chart["highlight"], where)
+    return found
+
+
+def _highlight_problems(highlight, where: str) -> list[str]:
+    if not isinstance(highlight, dict) or set(highlight) - {"from", "to", "label"}:
+        return [f"{where}: 'highlight' must be an object with 'from', 'to' and 'label'."]
+    found = []
+    bounds = [highlight.get("from"), highlight.get("to")]
+    if not all(isinstance(bound, str) and _is_time(bound) for bound in bounds):
+        found.append(f"{where}: highlight 'from' and 'to' must be YYYY, YYYY-MM or YYYY-MM-DD.")
+    elif bounds[1] < bounds[0]:
+        found.append(f"{where}: highlight 'to' comes before 'from'.")
+    if not _one_line(highlight.get("label")) or len(highlight["label"].strip()) > MAX_HIGHLIGHT:
+        found.append(f"{where}: highlight 'label' must be one line of at most {MAX_HIGHLIGHT} characters.")
+    return found
+
+
+def _map_problems(spec_map: dict, where: str, source: dict) -> list[str]:
+    found = [f"{where}: map has no field '{key}' (fields: basins, context, points)."
+             for key in sorted(set(spec_map) - {"basins", "context", "points"})]
+    if not datasets.link_is_agencys(source.get("link"), "usgs-wbd"):
+        found.append(
+            f"{where}: maps are drawn from USGS basins and monitoring locations, but its Source {source['id']} links "
+            f"to {source.get('link')!r}, not the USGS's sites ({', '.join(datasets.USGS_HOSTS)}). Skip it with a reason."
+        )
+    for key, least, most, fields in (("basins", 1, MAX_BASINS, ("huc", "label")), ("context", 0, MAX_CONTEXT, ("huc",)),
+                                     ("points", 0, MAX_POINTS, ("site", "label"))):
+        layer = spec_map.get(key, [])
+        if not isinstance(layer, list) or not least <= len(layer) <= most:
+            found.append(f"{where}: '{key}' must be a list of {least} to {most} items.")
+            continue
+        for n, part in enumerate(layer, 1):
+            label = f"{where} {key[:-1] if key != 'context' else key} {n}"
+            if not isinstance(part, dict) or set(part) - set(fields):
+                found.append(f"{label} must be an object with {' and optional '.join(fields)}.")
+                continue
+            if key == "points":
+                found += datasets.site_problems(part.get("site"), label)
+            else:
+                found += datasets.huc_problems(part.get("huc"), label)
+            if "label" in part and (not _one_line(part["label"]) or len(part["label"].strip()) > MAX_LABEL):
+                found.append(f"{label}: 'label' must be one line of at most {MAX_LABEL} characters.")
+    return found
+
+
+# Fetching and drawing.
+
+
+def _fetch(item: dict) -> list[datasets.Fetched]:
+    if "chart" in item:
+        return [datasets.fetch_series(item["chart"]["data"])]
+    spec_map = item["map"]
+    return ([datasets.fetch_basin(part["huc"]) for part in spec_map["basins"]]
+            + [datasets.fetch_basin(part["huc"]) for part in spec_map.get("context", [])]
+            + [datasets.fetch_site(part["site"]) for part in spec_map.get("points", [])])
+
+
+def _draw(shot: dict, item: dict, found: list[datasets.Fetched], at: str) -> tuple[str, dict]:
+    """The credit line and each layout's asset for one graphic."""
+    notes = [note for fetch in found if isinstance(fetch.data, datasets.Series) for note in fetch.data.notes]
+    if "map" in item and "watershed boundary" not in shot["source"]["citation"].lower():
+        notes.append("Basin outlines: USGS Watershed Boundary Dataset.")
+    credit = " ".join([f"Source: {_sentence(shot['source']['citation'])}", f"Data retrieved {at[:10]}.", *notes])
+    title = item["title"].strip()
+    assets = {}
+    if "chart" in item:
+        chart = item["chart"]
+        series = charts.aggregate(found[0].data, chart.get("aggregate", "none"))
+        if not series.points:
+            raise PipelineError("no month or year has enough values to show; ask for a longer span.")
+        if chart["type"] == "bar" and len(series.points) > MAX_BARS:
+            raise PipelineError(f"a bar chart of {len(series.points)} bars is too many to read; aggregate it "
+                                f"(at most {MAX_BARS} bars) or draw a line.")
+        for name in layout.LAYOUTS:
+            assets[name] = charts.lay_out(series, chart=chart["type"], title=title, y_label=chart["y_label"].strip(),
+                                          credit=credit, layout_name=name, highlight=chart.get("highlight"))
+    else:
+        spec_map = item["map"]
+        basins = len(spec_map["basins"])
+        context = len(spec_map.get("context", []))
+        for name in layout.LAYOUTS:
+            assets[name] = maps.lay_out(
+                basins=[(fetch.data, part.get("label") or fetch.data.name)
+                        for fetch, part in zip(found[:basins], spec_map["basins"])],
+                context=[fetch.data for fetch in found[basins:basins + context]],
+                points=[(fetch.data, part.get("label") or fetch.data.name.title())
+                        for fetch, part in zip(found[basins + context:], spec_map.get("points", []))],
+                title=title, credit=credit, layout_name=name,
+            )
+    return credit, assets
+
+
+# The record and the doc.
+
+
+def render_section(record: dict) -> str:
+    """The Production Doc's `## Graphics` body."""
+    shots = record["shots"]
+    out = [
+        f"_Built {record['built'][:10]}: {len(shots)} graphic{'s' if len(shots) != 1 else ''} from datasets in the "
+        "Research Brief, each laid out in 16:9 and 9:16. In the Master each replaces its Segment's title card for "
+        "as long as its lines are spoken, timed to the Narration when the Master renders._",
+        "",
+    ]
+    if shots:
+        out += ["| Shot | Kind | Title | Source | Data | Stills |", "|---|---|---|---|---|---|"]
+        for shot in shots:
+            stills = " · ".join(f"[{name}]({Path(part['still']).as_uri()})" for name, part in shot["layouts"].items())
+            out.append(f"| {shot['id']} | {shot['kind'].title()} | {_cell(shot['title'])} | {shot['source']} | "
+                       f"{_cell(_describe_data(shot['data']))} | {stills} |")
+        out.append("")
+    if record["skipped"]:
+        out += [
+            "**Skipped, for Release Approval.** These chart and map Shots show their Segment's title card instead:",
+            "",
+        ]
+        out += [f"- {skip['id']} ({skip['kind']}, {skip['source']}): {skip['reason']}" for skip in record["skipped"]]
+    return "\n".join(out).rstrip("\n") + "\n"
+
+
+def _describe_data(data: list[dict]) -> str:
+    parts = []
+    for found in data:
+        if "values" in found:
+            parts.append(f"{found['provider']}: {found['values']:,} values, {found['first']} to {found['last']}")
+        elif "huc" in found:
+            parts.append(f"{found['provider']}: HUC {found['huc']} ({found['name']})")
+        else:
+            parts.append(f"{found['provider']}: site {found['site']}")
+    return "; ".join(parts)
+
+
+def _cell(text: str) -> str:
+    return text.replace("|", "\\|")
+
+
+def _sentence(text: str) -> str:
+    text = text.strip()
+    return text if text.endswith((".", "!", "?")) else text + "."
+
+
+def _one_line(text) -> bool:
+    return isinstance(text, str) and bool(text.strip()) and len(text.strip().splitlines()) == 1
+
+
+def _is_time(text: str) -> bool:
+    try:
+        if len(text) == 4:
+            return text.isdigit()
+        if len(text) == 7:
+            date.fromisoformat(text + "-01")
+            return True
+        return len(text) == 10 and bool(date.fromisoformat(text))
+    except ValueError:
+        return False
+
+
+def _swap(staging: Path, folder: Path) -> None:
+    """Put the new graphics in place of the old in one step, or leave the old untouched."""
+    old = folder.with_name(folder.name + ".old")
+    _remove(old)
+    try:
+        if folder.exists():
+            folder.rename(old)
+        staging.rename(folder)
+    except OSError as error:
+        if old.exists() and not folder.exists():
+            old.rename(folder)
+        _remove(staging)
+        raise PipelineError(
+            f"Could not replace the graphics in {folder} ({error}). Close any viewer holding one of its files, "
+            "then retry. Nothing recorded."
+        ) from error
+    _remove(old)
+
+
+def _remove(path: Path) -> None:
+    if path.exists():
+        shutil.rmtree(path)
+
+
+def check_ready(paths: Paths, production: Production) -> None:
+    """Refuse a Production without Script Approval (before a spec is even read)."""
+    _records(paths, production)
+
+
+def _records(paths: Paths, production: Production) -> tuple[dict, dict]:
+    """The Timed Script and Research Brief of a Production with Script Approval."""
+    code = production.code
+    if not production.script_approved:
+        raise PipelineError(
+            f"{code} has no Script Approval yet. Graphics are built once the creator approves the Timed Script "
+            f"with /approve-script {code}. Nothing written."
+        )
+    return _read(paths.timed_script(code), f"{code}'s Timed Script"), _read(paths.research_brief(code), f"{code}'s Research Brief")
+
+
+def _read(path: Path, what: str) -> dict:
+    try:
+        return json.loads(read_text_exact(path))
+    except (OSError, json.JSONDecodeError) as error:
+        raise PipelineError(f"Cannot read {what} {path}: {error}. Nothing written.") from error

@@ -34,12 +34,16 @@ SCHEMA_VERSION = 1
 
 
 def build(script: dict, narration: dict, short_id: str, *, title_card: dict, caption_style: dict,
-          music_file: str, cuts=(), assets: Mapping[str, str] = MappingProxyType({})) -> dict:
+          music_file: str, cuts=(), assets: Mapping[str, str] = MappingProxyType({}),
+          graphics: Mapping[str, dict] = MappingProxyType({}), graphic_style: dict | None = None) -> dict:
     """The timeline of Short `short_id` of a Production whose every line and Hook has its Narration,
     leaving out the lines in `cuts` (whole sentences, checked with `cut_problems`), with the brand's
     title cards and captions (`brand.captions` laid out by `captions.layout`) and the music
     (`music_file`, levelled to the Short's length) dipping under the voice as in the Master.
-    `assets` holds the 9:16 asset of each Shot that has one (Shot ID -> its path in the public folder)."""
+    `assets` holds the 9:16 asset of each Shot that has one (Shot ID -> its path in the public folder).
+    `graphics` holds each chart and map Shot's graphic ({"portrait": its 9:16 asset},
+    `graphics.shot_assets`), which Remotion draws in `graphic_style` (`brand.graphic_style`) and
+    animates over the Shot's real length, in place of its still."""
     short = next(s for s in script["shorts"] if s["id"] == short_id)
     planned = {segment["id"]: segment for segment in script["segments"]}
     parts = {part["id"]: part for part in narration["segments"] + narration["hooks"]}
@@ -55,7 +59,7 @@ def build(script: dict, narration: dict, short_id: str, *, title_card: dict, cap
         kept = _kept_lines(part, cuts)
         seconds = _r(part["seconds"] - _cut_seconds(part, cuts))
         played.append({"id": segment_id, "file": f"narration/{part['file']}", "start": _r(t), "seconds": seconds})
-        visuals += _shots(planned[segment_id], kept, t, _r(t + seconds), assets)
+        visuals += _shots(planned[segment_id], kept, t, _r(t + seconds), assets, graphics)
         spoken += [(line, t, shift) for line, shift in kept]
         t = _r(t + seconds)
     seconds = _r(t + TAIL)
@@ -66,7 +70,7 @@ def build(script: dict, narration: dict, short_id: str, *, title_card: dict, cap
         for line, at, shift in spoken
     ]
     speech = [(words[0]["start"], words[-1]["end"]) for words in sentences if words]
-    return {
+    laid_out = {
         "schema": SCHEMA_VERSION,
         "code": script["code"],
         "short": short_id,
@@ -82,6 +86,9 @@ def build(script: dict, narration: dict, short_id: str, *, title_card: dict, cap
         "music": {"file": music_file, "volume": timeline.music_volume(speech, seconds, tail=TAIL),
                   "silent_db": timeline.SILENT_DB},
     }
+    if graphic_style is not None:
+        laid_out["graphic_style"] = graphic_style
+    return laid_out
 
 
 def short_seconds(script: dict, narration: dict, short_id: str, cuts=()) -> float:
@@ -164,32 +171,34 @@ _kept_lines = timeline._kept_lines
 
 
 def _shots(segment: dict, kept: list[tuple[dict, float]], start: float, end: float,
-           assets: Mapping[str, str]) -> list[dict]:
+           assets: Mapping[str, str], graphics: Mapping[str, dict]) -> list[dict]:
     """A Segment's Shots, its Narration playing from `start` to `end` in the Short with the lines
     `kept`: each Shot from its first kept line until the next Shot's, the first from the Segment's
     start and the last to its end; a Shot whose lines were all cut is left out. A Shot with a 9:16
-    asset shows it; one without is a 9:16 title card with the Segment's title, never a crop, one
-    card holding through consecutive ones."""
+    graphic or asset shows it; one without is a 9:16 title card with the Segment's title, never a
+    crop, one card holding through consecutive ones."""
     line_starts = {line["id"]: start + line["start"] - shift for line, shift in kept}
     visuals: list[dict] = []
     for shot in segment["shots"]:
         starts = [line_starts[line] for line in shot["lines"] if line in line_starts]
         if not starts:
             continue
-        asset = assets.get(shot["id"])
+        asset, graphic = assets.get(shot["id"]), graphics.get(shot["id"])
         at = start if not visuals else min(starts)
-        if asset is None and visuals and visuals[-1]["asset"] is None:
+        if asset is None and graphic is None and visuals and visuals[-1]["asset"] is None \
+                and visuals[-1]["graphic"] is None:
             visuals[-1]["shots"].append(shot["id"])
             continue
         if visuals:
             visuals[-1]["end"] = _r(at)
-        visuals.append({**_card(shot["id"], [shot["id"]], segment["title"], at, end), "asset": asset})
+        visuals.append({**_card(shot["id"], [shot["id"]], segment["title"], at, end), "asset": asset,
+                        "graphic": graphic})
     return visuals
 
 
 def _card(visual_id: str, shots: list[str], title: str, start: float, end: float) -> dict:
     return {"id": visual_id, "shots": shots, "start": _r(start), "end": _r(end), "label": "", "title": title,
-            "asset": None}
+            "asset": None, "graphic": None}
 
 
 def _r(seconds: float) -> float:

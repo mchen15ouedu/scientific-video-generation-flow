@@ -61,6 +61,24 @@ def title_card(path: Path) -> dict:
     }
 
 
+def graphic_style(path: Path) -> dict:
+    """The colours and fonts chart and map Shots are drawn in, resolved like `title_card`: the
+    chosen style's palette, or the plain fallback's until the creator chooses."""
+    card = title_card(path)
+    colours = _chosen_style(path)["colours"]
+    return {
+        "style": card["style"],
+        "background": colours["background"],
+        "surface": colours["surface"],
+        "text": colours["text"],
+        "muted": colours["text_muted"],
+        "accent": colours["accent"],
+        "highlight": colours["highlight"],
+        "title_font": card["title_font"],
+        "label_font": card["label_font"],
+    }
+
+
 def captions(path: Path) -> dict:
     """The resolved burned-in caption style of the chosen brand, or the plain fallback, for Shorts
     (laid out on the 9:16 frame; sizes are fractions of its height, widths of its width)."""

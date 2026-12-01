@@ -1,10 +1,12 @@
 // A Short, natively in 9:16 (ADR 0002): the Hook over a card asking the Short's question, then
 // each Segment's Shots under its clean Narration, burned-in captions over everything, and the
-// music under it all, its volume following the curve the Python side computed. A Shot with a 9:16
+// music under it all, its volume following the curve the Python side computed. A chart or map Shot
+// draws its 9:16 graphic, animated over the Shot's length (./Graphic.tsx); another Shot with a 9:16
 // asset shows it whole (scaled to fit, never cropped); one without shows a 9:16 title card.
 import React from 'react';
 import {AbsoluteFill, Html5Audio, Img, OffthreadVideo, Sequence, staticFile, useVideoConfig} from 'remotion';
 import {Captions} from './Captions';
+import {GraphicShot} from './Graphic';
 import type {ShortTimeline} from './shortTimeline';
 import {TitleCard} from './TitleCard';
 import {musicGain} from './timeline';
@@ -34,7 +36,13 @@ export const Short: React.FC<ShortTimeline> = (timeline) => {
 					from={frames(visual.start)}
 					durationInFrames={Math.max(1, frames(visual.end) - frames(visual.start))}
 				>
-					{visual.asset ? (
+					{visual.graphic && timeline.graphic_style ? (
+						<GraphicShot
+							graphic={visual.graphic}
+							style={timeline.graphic_style}
+							seconds={visual.end - visual.start}
+						/>
+					) : visual.asset ? (
 						<Asset file={visual.asset} background={timeline.title_card.background} />
 					) : (
 						<TitleCard style={timeline.title_card} label={visual.label} title={visual.title} />

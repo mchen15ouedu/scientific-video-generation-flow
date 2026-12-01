@@ -110,6 +110,16 @@ class Paths:
         sentences cut to fit 7 minutes. Later stages read it (never the doc)."""
         return self.content_root / "productions" / code / "master.json"
 
+    def graphics_record(self, code: str) -> Path:
+        """The Graphics stage's record: each chart and map Shot built (its data, its Source, its
+        16:9 and 9:16 assets and stills) or skipped. Later stages read it (never the doc)."""
+        return self.content_root / "productions" / code / "graphics.json"
+
+    def graphics_dir(self, code: str) -> Path:
+        """Each graphic Shot's assets (`seg3.shot1.16x9.json`, `seg3.shot1.9x16.json`), their still
+        previews (`.png`), and the raw data responses they were built from (`raw/`)."""
+        return self.media_dir(code) / "graphics"
+
     @property
     def music_drop(self) -> Path:
         """Where the creator puts each Production's music track, named after it (P001-....mp3)."""

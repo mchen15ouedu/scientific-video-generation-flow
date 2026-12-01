@@ -1,6 +1,7 @@
 // The timeline of one Short, which the Python render stage writes (media_pipeline/short_timeline.py)
 // and the `Short` composition reads as its props. Times are seconds into the Short. A Short is laid
 // out natively in 9:16 from its Segments, never cropped from the Master (ADR 0002).
+import type {GraphicStyle, ShotGraphic} from './graphicTypes';
 import type {Font, TitleCardStyle, VolumePoint} from './timeline';
 
 // What shows on screen: the Hook's question card, then each Segment's Shots. A Shot with a 9:16
@@ -13,6 +14,7 @@ export type Visual = {
 	label: string;
 	title: string;
 	asset: string | null; // path in the public folder, such as "shots/seg3.shot1.png"
+	graphic?: ShotGraphic | null; // a chart or map Shot's graphic, drawn and animated in place of its still
 };
 
 export type Playing = {id: string; file: string; start: number; seconds: number};
@@ -50,4 +52,5 @@ export type ShortTimeline = {
 	caption_style: CaptionStyle;
 	captions: CaptionPage[];
 	music: {file: string; volume: VolumePoint[]; silent_db: number};
+	graphic_style?: GraphicStyle; // how chart and map Shots are drawn (./graphicTypes.ts)
 };
