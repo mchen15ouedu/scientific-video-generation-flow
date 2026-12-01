@@ -182,8 +182,9 @@ def _clock(seconds: float) -> str:
 # The music.
 
 
-def music_volume(speech: list[tuple[float, float]], seconds: float) -> list[dict]:
-    """The music's volume points ({"t", "db"}) for a Master of `seconds` with these stretches of speech."""
+def music_volume(speech: list[tuple[float, float]], seconds: float, tail: float = TAIL) -> list[dict]:
+    """The music's volume points ({"t", "db"}) for a video of `seconds` with these stretches of speech,
+    fading out over its last `tail` seconds (a Master's `TAIL`; a Short's is shorter)."""
     stretches: list[list[float]] = []
     for start, end in sorted(speech):
         if stretches and start - stretches[-1][1] < DUCK_ATTACK + DUCK_RELEASE:
@@ -197,7 +198,7 @@ def music_volume(speech: list[tuple[float, float]], seconds: float) -> list[dict
             if t > ducking[-1][0]:
                 ducking.append((t, db))
     ducking.append((max(seconds, ducking[-1][0]), ALONE_DB))
-    fading = [(0.0, SILENT_DB), (FADE_IN, ALONE_DB), (seconds - TAIL, ALONE_DB), (seconds, SILENT_DB)]
+    fading = [(0.0, SILENT_DB), (FADE_IN, ALONE_DB), (seconds - tail, ALONE_DB), (seconds, SILENT_DB)]
 
     times = sorted({t for t, _ in ducking + fading if 0 <= t <= seconds})
     for t0, t1 in zip(times, times[1:]):  # where the two curves cross, the quieter one changes

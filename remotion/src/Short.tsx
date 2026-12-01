@@ -1,0 +1,60 @@
+// A Short, natively in 9:16 (ADR 0002): the Hook over a card asking the Short's question, then
+// each Segment's Shots under its clean Narration, burned-in captions over everything, and the
+// music under it all, its volume following the curve the Python side computed. A Shot with a 9:16
+// asset shows it whole (scaled to fit, never cropped); one without shows a 9:16 title card.
+import React from 'react';
+import {AbsoluteFill, Html5Audio, Img, OffthreadVideo, Sequence, staticFile, useVideoConfig} from 'remotion';
+import {Captions} from './Captions';
+import type {ShortTimeline} from './shortTimeline';
+import {TitleCard} from './TitleCard';
+import {musicGain} from './timeline';
+
+const VIDEO = /\.(mp4|webm|mov|m4v)$/i;
+const WHOLE: React.CSSProperties = {width: '100%', height: '100%', objectFit: 'contain'};
+
+const Asset: React.FC<{file: string; background: string}> = ({file, background}) => (
+	<AbsoluteFill style={{backgroundColor: background}}>
+		{VIDEO.test(file) ? (
+			<OffthreadVideo src={staticFile(file)} muted style={WHOLE} />
+		) : (
+			<Img src={staticFile(file)} style={WHOLE} />
+		)}
+	</AbsoluteFill>
+);
+
+export const Short: React.FC<ShortTimeline> = (timeline) => {
+	const {fps} = useVideoConfig();
+	const frames = (seconds: number) => Math.round(seconds * fps);
+	return (
+		<AbsoluteFill style={{backgroundColor: timeline.title_card.background}}>
+			{timeline.visuals.map((visual) => (
+				<Sequence
+					key={visual.id}
+					name={visual.id}
+					from={frames(visual.start)}
+					durationInFrames={Math.max(1, frames(visual.end) - frames(visual.start))}
+				>
+					{visual.asset ? (
+						<Asset file={visual.asset} background={timeline.title_card.background} />
+					) : (
+						<TitleCard style={timeline.title_card} label={visual.label} title={visual.title} />
+					)}
+				</Sequence>
+			))}
+			{timeline.narration.map((playing) =>
+				playing.file ? (
+					<Sequence key={playing.id} name={`${playing.id} narration`} from={frames(playing.start)}>
+						<Html5Audio src={staticFile(playing.file)} />
+					</Sequence>
+				) : null,
+			)}
+			<Captions style={timeline.caption_style} pages={timeline.captions} />
+			{timeline.music.file ? (
+				<Html5Audio
+					src={staticFile(timeline.music.file)}
+					volume={(frame) => musicGain(timeline.music, frame / fps)}
+				/>
+			) : null}
+		</AbsoluteFill>
+	);
+};
