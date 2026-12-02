@@ -15,7 +15,7 @@ The creator touches it only five times: speaking the Idea, Script Approval, reco
 
 - **One Question per Master.** Wiki-style curiosity questions in Earth and environmental science, with water as the home base.
 - **Master (4–7 min):**
-  1. the Question as the opening hook
+  1. the opening Question
   2. the short answer within 30 s
   3. evidence Segments
   4. "what we don't know yet"

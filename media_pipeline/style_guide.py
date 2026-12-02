@@ -27,7 +27,7 @@ RULES = {
     "Uncertainty": "honest about uncertainty",
     "Closing takeaway": "one closing takeaway",
     "Structure": (
-        "the Question as the opening hook, the short answer within 30 s, evidence Segments, "
+        "the opening Question, the short answer within 30 s, evidence Segments, "
         "\"what we don't know yet\", a tease of the Follow-up Questions"
     ),
 }

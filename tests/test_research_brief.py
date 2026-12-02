@@ -454,7 +454,7 @@ def test_a_question_the_evidence_cant_support_is_parked_with_a_reason_instead_of
     assert p001.run("status", "P001").json()["research"]["parked"] == reason
 
 
-@pytest.mark.parametrize("reason", ["", "Too thin.\nAlso off-topic."], ids=["empty", "two-lines"])
+@pytest.mark.parametrize("reason", ["", "Too thin.\nAlso beside the Question."], ids=["empty", "two-lines"])
 def test_a_park_reason_must_be_one_line(p001, reason):
     result = p001.run("research", "park", "P001", reason)
 

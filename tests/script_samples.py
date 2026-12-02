@@ -41,7 +41,7 @@ End with one takeaway the viewer can repeat to a friend.
 
 ## Structure
 
-The Question as the opening hook, the short answer within 30 seconds, the evidence Segments,
+The opening Question, the short answer within 30 seconds, the evidence Segments,
 what we don't know yet, then a tease of the Follow-up Questions.
 """
 

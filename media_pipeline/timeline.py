@@ -43,7 +43,7 @@ FADE_IN = 1.0  # seconds, from silence at the Master's start
 
 MIN_SECONDS, MAX_SECONDS = MASTER_SECONDS  # 4 to 7 min; longer, and whole sentences are proposed for cutting
 ANSWER_BY = SHORT_ANSWER_BY_SECONDS  # the short answer ends within 30 s
-KEEP_ROLES = ("question", "short-answer")  # Segments never cut: the opening hook and the 30-second answer
+KEEP_ROLES = ("question", "short-answer")  # Segments never cut: the opening Question and the 30-second answer
 ROLE_NAMES = {"question": "the Question", "short-answer": "the short answer"}
 
 

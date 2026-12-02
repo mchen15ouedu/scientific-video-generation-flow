@@ -82,7 +82,7 @@ def segment_ids_out_of_order(script):
     segment(script, "seg4")["id"] = "seg9"
 
 
-def opening_hook_asks_nothing(script):
+def opening_question_asks_nothing(script):
     segment(script, "seg1")["lines"][0]["text"] = "Rivers wander back and forth across the land."
 
 
@@ -238,7 +238,7 @@ def assert_refused_and_nothing_written(workspace, result, *expected_in_error):
         (tease_not_last, ["Segments must run", "follow-up-tease, what-we-dont-know"]),
         (unknown_role, ["'conclusion'", "question, short-answer, evidence, what-we-dont-know, follow-up-tease"]),
         (segment_ids_out_of_order, ["Segment IDs must run seg1 to seg7 in order", "seg9"]),
-        (opening_hook_asks_nothing, ["seg1", "ask the Question"]),
+        (opening_question_asks_nothing, ["seg1", "ask the Question"]),
         (under_four_minutes, ["3:56", "590 words", "4:00 to 7:00", "600 to 1050 words"]),
         (over_seven_minutes, ["7:03", "1058 words", "4:00 to 7:00"]),
         (short_answer_ends_after_30_seconds, ["short answer ends at about 0:32", "0:30", "75 words at most", "80"]),

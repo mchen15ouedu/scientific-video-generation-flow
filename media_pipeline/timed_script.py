@@ -161,7 +161,7 @@ def _segment_problems(segments: list[dict], source_ids: set[str], peg_ids: set[s
         for number, item in enumerate(segment["lines"], 1):
             found += _line_problems(item, f"{where} line {number}", source_ids, peg_ids)
         if segment["role"] == "question" and not any(item["text"].strip().endswith("?") for item in segment["lines"]):
-            found.append(f"{where}: the opening hook must ask the Question; no line ends with '?'.")
+            found.append(f"{where} opens the Master and must ask the Question; no line ends with '?'.")
         found += _shot_problems(segment, source_ids)
     return found
 

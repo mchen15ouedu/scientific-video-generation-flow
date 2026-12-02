@@ -288,7 +288,7 @@ def _add_research_commands(commands) -> None:
         ("semantic-scholar", "Search Semantic Scholar", True, _research_semantic_scholar),
     ):
         search = steps.add_parser(name, help=f"{index_help}; print candidates as JSON")
-        search.add_argument("query", help="Topic words only: never a person's name or email")
+        search.add_argument("query", help="Search words from the Question only: never a person's name or email")
         search.add_argument("--since", type=int, metavar="YEAR", help="Only works published in or after YEAR")
         if open_access:
             search.add_argument("--open-access", action="store_true", help="Only works with an open-access copy")
