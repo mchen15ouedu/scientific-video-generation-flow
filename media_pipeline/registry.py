@@ -105,10 +105,12 @@ class Registry:
             "words_per_minute": words_per_minute,
         }
 
-    def record_master(self, code: str, at: str, seconds: float, music: dict, cuts: int) -> None:
-        """The Master was rendered: its length, the music track it used ({"name", "sha256"}) and how
-        many sentences were cut to fit 7 minutes (each flagged for Release Approval)."""
-        self._data["productions"][code]["master"] = {"at": at, "seconds": seconds, "music": music, "cuts": cuts}
+    def record_master(self, code: str, at: str, seconds: float, music: dict, cuts: int, flagged: int) -> None:
+        """The Master was rendered: its length, the music track it used ({"name", "sha256"}), how many
+        sentences were cut to fit 7 minutes, and how many things wait for Release Approval (the cuts,
+        a Master under 4 minutes, and a short answer ending after 30 s)."""
+        self._data["productions"][code]["master"] = {"at": at, "seconds": seconds, "music": music, "cuts": cuts,
+                                                     "flagged": flagged}
 
     def record_graphics(self, code: str, at: str, built: int, skipped: int) -> None:
         """The chart and map Shots were built: how many graphics, and how many Shots were skipped

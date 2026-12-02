@@ -379,6 +379,56 @@ def test_the_master_is_recorded_with_its_file_length_chapters_music_and_style(wo
     assert out["file"] in section and "0:00" in section and "Why do rivers bend?" in section
 
 
+# The Master's length on the real Narration: 4 to 7 minutes, the short answer within 30 s.
+
+
+def test_a_master_under_4_minutes_is_rendered_and_flagged_for_release_approval(
+    workspace, openalex, narration_tools, render_tools
+):
+    narrated_p001(workspace, openalex, narration_tools, Speech(word=0.12, gap=0.04))  # the creator read fast
+    drop_music(workspace)
+
+    out = workspace.run("render", "master", "P001").json()
+
+    record = master_record(workspace)
+    assert out["seconds"] < 240 and record["cuts"] == []
+    [flag] = record["flags"]
+    assert out["flags"] == [flag]
+    assert "under 4:00" in flag and "Release Approval" in flag
+    assert flag in master_section(workspace)
+    assert workspace.run("status", "P001").json()["master"]["flagged"] == 1
+
+
+def test_a_short_answer_ending_after_30_s_on_the_real_narration_is_flagged_for_release_approval(
+    workspace, narrated, render_tools
+):
+    plan = workspace.run("render", "plan", "P001").json()
+    workspace.run("render", "master", "P001").json()
+
+    # The default reading: the Question's Narration runs 12.8 s and the short answer's last word ends
+    # 17.75 s into its own, each after a second of title card: 32.55 s into the Master.
+    record = master_record(workspace)
+    [flag] = record["flags"]
+    assert "short answer ends 32.5 s into the Master" in flag and "after 30 s" in flag
+    assert "Release Approval" in flag and flag in master_section(workspace)
+    assert plan["flags"] == [flag]
+    assert workspace.run("status", "P001").json()["master"]["flagged"] == 1
+
+
+def test_a_master_of_4_to_7_minutes_with_its_short_answer_by_30_s_has_no_flags(
+    workspace, openalex, narration_tools, render_tools
+):
+    narrated_p001(workspace, openalex, narration_tools, Speech(word=0.25, gap=0.08))
+    drop_music(workspace)
+
+    out = workspace.run("render", "master", "P001").json()
+
+    assert 240 <= out["seconds"] <= 420
+    assert master_record(workspace)["flags"] == []
+    assert "Release Approval" not in master_section(workspace)
+    assert workspace.run("status", "P001").json()["master"]["flagged"] == 0
+
+
 def test_the_master_section_goes_after_the_narration_section(workspace, narrated, render_tools):
     workspace.run("render", "master", "P001").json()
 

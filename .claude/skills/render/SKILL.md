@@ -29,7 +29,7 @@ Done when the track is in the Music Drop, or you have asked the creator for it a
 C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline render plan P###
 ```
 
-Exit code 1 means the Production is not ready (no Narration yet, or lines missing from it): report the error and stop. Otherwise it prints the Master's length in `seconds`, its `music` (`null`: no track yet, so go back to step 1), the brand `style` its title cards use, `over_by`, the seconds past 7:00, and `graphics`: the chart and map Shots whose graphics replace their Segments' title cards (`shots`) and those that will show a title card (`title_cards`). If `graphics.built` is `false` while `title_cards` lists Shots, build the graphics first with the /graphics skill, then plan again.
+Exit code 1 means the Production is not ready (no Narration yet, or lines missing from it): report the error and stop. Otherwise it prints the Master's length in `seconds`, its `music` (`null`: no track yet, so go back to step 1), the brand `style` its title cards use, `over_by`, the seconds past 7:00, `flags` (a Master under 4:00, or a short answer ending after 30 s on the real Narration: each rendered anyway and flagged for Release Approval), and `graphics`: the chart and map Shots whose graphics replace their Segments' title cards (`shots`) and those that will show a title card (`title_cards`). If `graphics.built` is `false` while `title_cards` lists Shots, build the graphics first with the /graphics skill, then plan again.
 
 ## 3. Cuts, only when `over_by` is above 0
 
@@ -45,11 +45,11 @@ C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline render master P
 
 Exit code 1 means nothing was recorded: report the error. If the render passed its memory limit, run it again with `--concurrency 2`. If the cuts were refused, the message says why: fix the list and run it again.
 
-Exit code 0 prints JSON: the Master's `file`, its length in `seconds`, the `music`, the `cuts`, `peak_memory_gb`, and the Production `doc`.
+Exit code 0 prints JSON: the Master's `file`, its length in `seconds`, the `music`, the `cuts`, `flags`, `peak_memory_gb`, and the Production `doc`.
 
 ## 5. Report
 
-Tell the creator, per Production, briefly: where the Master is and how long it runs, the title-card style and the music used, which chart and map Shots show a title card instead of a graphic, and every cut sentence, quoted, saying it is flagged for Release Approval (the creator decides there; to keep one, the Master is rendered again with other sentences cut). The full record is in the doc's `## Master` section.
+Tell the creator, per Production, briefly: where the Master is and how long it runs, the title-card style and the music used, which chart and map Shots show a title card instead of a graphic, every cut sentence, quoted, saying it is flagged for Release Approval (the creator decides there; to keep one, the Master is rendered again with other sentences cut), and every flag (a Master under 4:00, a short answer ending after 30 s), also waiting for Release Approval. The full record is in the doc's `## Master` section.
 
 ## 6. Shorts
 

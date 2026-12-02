@@ -13,7 +13,9 @@ A Master longer than `MAX_SECONDS` (7 min) is cut by whole sentences only: a cut
 line leaves its Segment's Narration together with the room tone around it
 (`kept_ranges`), so no word is ever spliced. Claude proposes the cuts from
 `cut_candidates`; `cut_problems` refuses a line that may not go, a cut the
-Master doesn't need, or too few cuts.
+Master doesn't need, or too few cuts. A Master under `MIN_SECONDS` (4 min), or whose
+short answer ends after `ANSWER_BY` (30 s, `short_answer_end`), is rendered and
+flagged for Release Approval.
 
 The music (levelled to the voice's -16 LUFS by `audio.level_music`) plays under
 everything, its volume a curve of points in dB with straight lines between them:
@@ -25,7 +27,7 @@ fades in from silence over `FADE_IN` and out to silence over the `TAIL`.
 
 from __future__ import annotations
 
-from media_pipeline.timed_script import MASTER_SECONDS
+from media_pipeline.timed_script import MASTER_SECONDS, SHORT_ANSWER_BY_SECONDS
 
 FPS = 30
 LEAD = 1.0  # seconds of title card before a Segment's Narration starts
@@ -39,7 +41,8 @@ DUCK_ATTACK = 0.3  # seconds: the music is down this long before the first word
 DUCK_RELEASE = 0.6  # seconds: it comes back up over this long after the last word
 FADE_IN = 1.0  # seconds, from silence at the Master's start
 
-MAX_SECONDS = MASTER_SECONDS[1]  # 7 min; longer, and whole sentences are proposed for cutting
+MIN_SECONDS, MAX_SECONDS = MASTER_SECONDS  # 4 to 7 min; longer, and whole sentences are proposed for cutting
+ANSWER_BY = SHORT_ANSWER_BY_SECONDS  # the short answer ends within 30 s
 KEEP_ROLES = ("question", "short-answer")  # Segments never cut: the opening hook and the 30-second answer
 ROLE_NAMES = {"question": "the Question", "short-answer": "the short answer"}
 
@@ -122,6 +125,20 @@ def master_seconds(narration: dict, cuts=()) -> float:
     for part in narration["segments"]:
         t = _r(_r(t + LEAD) + _r(part["seconds"] - _cut_seconds(part, cuts)))
     return _r(t + TAIL)
+
+
+def short_answer_end(script: dict, narration: dict) -> float | None:
+    """When the short answer's last word ends, in seconds into the Master, on the Narration's real
+    timings (laid out as `build` does; the Segments before it are never cut). None without one."""
+    roles = {segment["id"]: segment["role"] for segment in script["segments"]}
+    t = 0.0
+    for part in narration["segments"]:
+        voice = _r(t + LEAD)
+        if roles[part["id"]] == "short-answer":
+            spoken = [line for line in part["lines"] if line["words"]]
+            return _r(voice + (spoken[-1]["words"][-1]["end"] if spoken else part["seconds"]))
+        t = _r(voice + part["seconds"])
+    return None
 
 
 def kept_ranges(part: dict, cuts) -> list[tuple[float, float]]:

@@ -81,8 +81,24 @@ def plan(paths: Paths, production: Production) -> dict:
         "segments": [{"id": part["id"], "title": part["title"], "seconds": part["seconds"]}
                      for part in narration["segments"]],
         "cut_candidates": timeline.cut_candidates(script, narration) if over else [],
+        "flags": length_flags(script, narration),
         "graphics": graphics.coverage(paths, code, script),
     }
+
+
+def length_flags(script: dict, narration: dict, cuts=()) -> list[str]:
+    """What waits for Release Approval about the Master's length on the real Narration: a Master
+    under 4 minutes, and a short answer ending after 30 s."""
+    found = []
+    seconds = timeline.master_seconds(narration, cuts)
+    if seconds < timeline.MIN_SECONDS:
+        found.append(f"The Master runs {_clock(seconds)} ({seconds:.1f} s), under {_clock(timeline.MIN_SECONDS)}: "
+                     f"for {RELEASE_APPROVAL}.")
+    answer = timeline.short_answer_end(script, narration)
+    if answer is not None and answer > timeline.ANSWER_BY:
+        found.append(f"The short answer ends {answer:.1f} s into the Master, after {timeline.ANSWER_BY} s: "
+                     f"for {RELEASE_APPROVAL}.")
+    return found
 
 
 def render(paths: Paths, production: Production, *, cuts: list[str] = (), layout: str = "16:9",
@@ -166,18 +182,19 @@ def render(paths: Paths, production: Production, *, cuts: list[str] = (), layout
         "music": fingerprint(music),
         "chapters": [{"id": s["id"], "title": s["title"], "start": s["start"]} for s in laid_out["segments"]],
         "cuts": [{**texts[line], "flag": RELEASE_APPROVAL} for line in cuts],
+        "flags": length_flags(script, narration, set(cuts)),
         "concurrency": concurrency,
         "peak_memory_gb": report["peak_memory_gb"],
         "graphics": [shot["id"] for segment in laid_out["segments"] for shot in segment["shots"] if shot["graphic"]],
         "title_cards": graphics.coverage(paths, code, script)["title_cards"],
     }
     registry = Registry.load(paths.registry)
-    registry.record_master(code, at, record["seconds"], record["music"], len(cuts))
+    registry.record_master(code, at, record["seconds"], record["music"], len(cuts), len(cuts) + len(record["flags"]))
     registry.save()
     write_text_atomic(paths.master_record(code), json.dumps(record, indent=2, ensure_ascii=False) + "\n")
     doc = paths.production_doc(code)
     write_text_atomic(doc, write_section(read_text_exact(doc), SECTION, render_section(record), after=AFTER))
-    return {**result, "doc": str(doc)}
+    return {**result, "flags": record["flags"], "doc": str(doc)}
 
 
 def render_section(record: dict) -> str:
@@ -202,6 +219,10 @@ def render_section(record: dict) -> str:
             "",
         ]
         out += [f"- {_where(cut['line'])} ({cut['seconds']:.1f} s): {cut['text']}" for cut in record["cuts"]]
+        out.append("")
+    if record.get("flags"):
+        out += [f"**For {RELEASE_APPROVAL}.** Check each of these there.", ""]
+        out += [f"- {flag}" for flag in record["flags"]]
         out.append("")
     out += ["### Chapters", "", "| Time | Segment |", "|---|---|"]
     out += [f"| {_clock(c['start'])} | {_cell(c['title'])} |" for c in record["chapters"]]
