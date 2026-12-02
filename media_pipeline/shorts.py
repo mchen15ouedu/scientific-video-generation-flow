@@ -24,7 +24,7 @@ from media_pipeline.errors import PipelineError
 from media_pipeline.files import fingerprint, read_text_exact, remove_folder, swap_folder, write_text_atomic
 from media_pipeline.paths import Paths, staging_dir
 from media_pipeline.production_doc import cell, write_section
-from media_pipeline.registry import Production, Registry
+from media_pipeline.registry import RELEASE_APPROVAL, Production, Registry
 from media_pipeline.timed_script import DATA_KINDS, line_label
 
 SECTION = "Shorts"
@@ -32,7 +32,6 @@ AFTER = "Master"
 SCHEMA_VERSION = 1
 COMPOSITION = "Short"  # see remotion/src/Root.tsx
 DEFAULT_CONCURRENCY = master.DEFAULT_CONCURRENCY
-RELEASE_APPROVAL = master.RELEASE_APPROVAL  # every cut, and a Short outside 30 to 60 s, waits for the creator there
 
 
 def vertical_asset(paths: Paths, code: str, shot: dict) -> Path | None:

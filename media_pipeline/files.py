@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 import time
@@ -25,6 +26,20 @@ def read_text_exact(path: Path) -> str:
     """Read UTF-8 text without translating line endings."""
     with open(path, encoding="utf-8", newline="") as f:
         return f.read()
+
+
+def read_record(path: Path, what: str, *, schema: int | None = None) -> dict:
+    """A JSON record a stage reads, refused by name if it can't be read or (given `schema`) is
+    not that schema."""
+    try:
+        record = json.loads(read_text_exact(path))
+    except (OSError, json.JSONDecodeError) as error:
+        raise PipelineError(f"Cannot read {what} {path}: {error}. Nothing written.") from error
+    if schema is not None and record.get("schema") != schema:
+        raise PipelineError(
+            f"{path} has schema {record.get('schema')!r}; this stage reads schema {schema}. Nothing written."
+        )
+    return record
 
 
 def write_text_atomic(path: Path, text: str) -> None:

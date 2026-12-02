@@ -22,16 +22,15 @@ from pathlib import Path
 from media_pipeline import brand, charts, datasets, layout, maps, remotion
 from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
-from media_pipeline.files import read_text_exact, remove_folder, swap_folder, write_text_atomic
+from media_pipeline.files import read_record, read_text_exact, remove_folder, swap_folder, write_text_atomic
 from media_pipeline.paths import Paths, staging_dir
 from media_pipeline.production_doc import cell, write_section
-from media_pipeline.registry import Production, Registry
+from media_pipeline.registry import RELEASE_APPROVAL, Production, Registry
 from media_pipeline.timed_script import DATA_KINDS
 
 SECTION = "Graphics"
 AFTER = "Timed Script"  # build-spec order: the Graphics stage comes right after Script Approval
 SCHEMA_VERSION = 1
-RELEASE_APPROVAL = "Release Approval"
 CHART_TYPES = ("line", "bar")
 AGGREGATES = ("none", "monthly-mean", "annual-mean", "annual-max", "annual-total")
 ALLOWED_AGGREGATES = {"day": AGGREGATES, "month": ("none", "annual-mean", "annual-max", "annual-total"),
@@ -182,7 +181,7 @@ def build(paths: Paths, production: Production, spec) -> dict:
 def load(paths: Paths, code: str) -> dict | None:
     """The Graphics record (graphics.json), or None before graphics are built."""
     path = paths.graphics_record(code)
-    return _read(path, f"{code}'s Graphics record") if path.exists() else None
+    return read_record(path, f"{code}'s Graphics record") if path.exists() else None
 
 
 def shot_asset(paths: Paths, code: str, shot_id: str, layout_name: str) -> dict | None:
@@ -193,7 +192,7 @@ def shot_asset(paths: Paths, code: str, shot_id: str, layout_name: str) -> dict 
     shot = next((shot for shot in (record or {}).get("shots", []) if shot["id"] == shot_id), None)
     if shot is None:
         return None
-    return _read(Path(shot["layouts"][layout_name]["asset"]), f"{shot_id}'s {layout_name} graphic")
+    return read_record(Path(shot["layouts"][layout_name]["asset"]), f"{shot_id}'s {layout_name} graphic")
 
 
 def shot_still(paths: Paths, code: str, shot_id: str, layout_name: str) -> Path | None:
@@ -212,7 +211,7 @@ def shot_assets(paths: Paths, code: str) -> dict[str, dict]:
     {"seg3.shot1": {"landscape": <16:9 asset>, "portrait": <9:16 asset>}}. Empty before graphics are built."""
     record = load(paths, code)
     return {
-        shot["id"]: {ORIENTATIONS[name]: _read(Path(part["asset"]), f"{shot['id']}'s {name} graphic")
+        shot["id"]: {ORIENTATIONS[name]: read_record(Path(part["asset"]), f"{shot['id']}'s {name} graphic")
                      for name, part in shot["layouts"].items()}
         for shot in (record or {}).get("shots", [])
     }
@@ -506,11 +505,4 @@ def _records(paths: Paths, production: Production) -> tuple[dict, dict]:
             f"{code} has no Script Approval yet. Graphics are built once the creator approves the Timed Script "
             f"with /approve-script {code}. Nothing written."
         )
-    return _read(paths.timed_script(code), f"{code}'s Timed Script"), _read(paths.research_brief(code), f"{code}'s Research Brief")
-
-
-def _read(path: Path, what: str) -> dict:
-    try:
-        return json.loads(read_text_exact(path))
-    except (OSError, json.JSONDecodeError) as error:
-        raise PipelineError(f"Cannot read {what} {path}: {error}. Nothing written.") from error
+    return read_record(paths.timed_script(code), f"{code}'s Timed Script"), read_record(paths.research_brief(code), f"{code}'s Research Brief")

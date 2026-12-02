@@ -13,6 +13,8 @@ from pathlib import Path
 
 from media_pipeline.files import write_text_atomic
 
+RELEASE_APPROVAL = "Release Approval"  # the creator's second Gate: what a stage flags waits for it
+
 SCHEMA_VERSION = 1
 
 

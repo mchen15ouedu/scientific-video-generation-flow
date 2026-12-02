@@ -19,11 +19,11 @@ from pathlib import Path
 from media_pipeline import audio, brand, graphics, remotion, timeline
 from media_pipeline.clock import mmss, now
 from media_pipeline.errors import PipelineError
-from media_pipeline.files import fingerprint, read_text_exact, remove_folder, swap_folder, write_text_atomic
+from media_pipeline.files import fingerprint, read_record, read_text_exact, remove_folder, swap_folder, write_text_atomic
 from media_pipeline.narration import AUDIO_TYPES, RECORDING_NAME
 from media_pipeline.paths import Paths, staging_dir
 from media_pipeline.production_doc import cell, write_section
-from media_pipeline.registry import Production, Registry
+from media_pipeline.registry import RELEASE_APPROVAL, Production, Registry
 from media_pipeline.timed_script import line_label
 
 SECTION = "Master"
@@ -31,7 +31,6 @@ AFTER = "Narration"
 SCHEMA_VERSION = 1
 DEFAULT_CONCURRENCY = 4  # Chrome tabs rendering at once: the main lever on memory
 LAYOUTS = tuple(remotion.COMPOSITIONS)
-RELEASE_APPROVAL = "Release Approval"  # every cut waits for the creator there
 
 
 def music_track(paths: Paths, code: str) -> Path | None:
@@ -238,8 +237,8 @@ def render_inputs(paths: Paths, production: Production) -> tuple[dict, dict]:
             f"{code} has no Narration yet. Record the Timed Script and put the recording in the Narration Drop "
             f"({paths.narration_drop}); /narration makes the clean Narration. Nothing written."
         )
-    script = _read(paths.timed_script(code), f"{code}'s Timed Script")
-    narration = _read(paths.narration_record(code), f"{code}'s Narration record")
+    script = read_record(paths.timed_script(code), f"{code}'s Timed Script", schema=1)
+    narration = read_record(paths.narration_record(code), f"{code}'s Narration record", schema=1)
     if narration["unmatched"]:
         missing = ", ".join(item["line"] for item in narration["unmatched"])
         raise PipelineError(
@@ -248,13 +247,3 @@ def render_inputs(paths: Paths, production: Production) -> tuple[dict, dict]:
             "Nothing written."
         )
     return script, narration
-
-
-def _read(path: Path, what: str) -> dict:
-    try:
-        record = json.loads(read_text_exact(path))
-    except (OSError, json.JSONDecodeError) as error:
-        raise PipelineError(f"Cannot read {what} {path}: {error}. Nothing written.") from error
-    if record.get("schema") != 1:
-        raise PipelineError(f"{path} has schema {record.get('schema')!r}; this stage reads schema 1. Nothing written.")
-    return record
