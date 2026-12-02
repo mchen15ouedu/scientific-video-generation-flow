@@ -11,6 +11,7 @@ import re
 from urllib.parse import urlsplit
 
 from media_pipeline.creator_papers import DOI
+from media_pipeline.full_text import is_agency_url
 from media_pipeline.scholarly import normalize_doi
 
 # The brief's JSON fields: name -> (required, JSON type).
@@ -154,8 +155,15 @@ def _source_problems(source: dict, fetched: list[dict]) -> list[str]:
         if "link" in source:
             found.append(f"{where}: a paper links through its DOI; leave out 'link'.")
     elif kind in TYPE_LABELS:
-        if not _is_web_url(source.get("link")):
+        link = source.get("link")
+        if not _is_web_url(link):
             found.append(f"{where}: an agency Source needs a link (an http or https URL).")
+        elif not is_agency_url(link) and not _news_host(link):
+            found.append(
+                f"{where}: link is on {urlsplit(link).hostname}, which is not an agency site. An agency report or "
+                "dataset links to the government or intergovernmental agency that published it; anything else is "
+                "not an agency Source."
+            )
         if doi is not None and not _is_doi(doi):
             found.append(f"{where}: {doi!r} is not a DOI.")
 

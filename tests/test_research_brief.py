@@ -153,6 +153,14 @@ def source_link_on_social_media(brief):
     brief["sources"][4]["link"] = "https://x.com/someagency/status/123"
 
 
+def agency_report_on_a_site_that_is_not_an_agencys(brief):
+    brief["sources"][3]["link"] = "https://www.riverfacts.org/reports/mississippi-bends"
+
+
+def agency_dataset_on_a_university_site(brief):
+    brief["sources"][4]["link"] = "https://hydro.example.edu/data/mississippi-channels"
+
+
 def duplicate_source_id(brief):
     brief["sources"][2]["id"] = "S2"
 
@@ -274,6 +282,8 @@ def assert_refused_and_nothing_written(workspace, result, *expected_in_error):
         (preprint_type, ["S2", "paper, agency-report, agency-dataset"]),
         (source_link_on_a_news_site, ["S4", "www.nytimes.com", "News Peg"]),
         (source_link_on_social_media, ["S5", "x.com", "News Peg"]),
+        (agency_report_on_a_site_that_is_not_an_agencys, ["S4", "www.riverfacts.org", "agency site"]),
+        (agency_dataset_on_a_university_site, ["S5", "hydro.example.edu", "agency site"]),
         (duplicate_source_id, ["Source IDs must run S1 to S5 in order", "S1, S2, S2, S4, S5"]),
         (source_id_not_in_the_s_number_form, ["Source IDs must run S1 to S5 in order", "Ref-3"]),
         (claim_cites_an_unknown_source, ["claim 2", "S9", "not a Source"]),
