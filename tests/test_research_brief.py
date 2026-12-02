@@ -465,6 +465,50 @@ def test_rewriting_a_brief_before_script_approval_replaces_it(p001):
     assert text.count("### Sources") == 1
 
 
+@pytest.fixture
+def scripted(p001):
+    """P001 has its Research Brief and a Timed Script written from it, not yet approved."""
+    write_brief(p001, valid_brief())
+    approve_style_guide(p001)
+    assert write_script(p001, valid_script()).exit_code == 0
+    return p001
+
+
+@pytest.mark.parametrize(
+    "command, note",
+    [(["research", "write", "P001"], "Research Brief changed"),
+     (["research", "park", "P001", "Too thin after all."], "Parked")],
+    ids=["write", "park"],
+)
+def test_researching_again_before_script_approval_removes_the_timed_script_written_from_the_old_research(
+    scripted, command, note
+):
+    if command[1] == "write":
+        path = scripted.root / "revised.json"
+        path.write_text(json.dumps(valid_brief()), encoding="utf-8")
+        command = [*command, str(path)]
+
+    result = scripted.run(*command)
+
+    assert result.exit_code == 0, result.err
+    assert scripted.run("status", "P001").json()["script"] is None
+    assert not (scripted.content / "productions" / "P001" / "timed-script.json").exists()
+    timed_script = sections(doc_of(scripted, "P001"))["Timed Script"]
+    assert timed_script.startswith("_Placeholder: the script stage writes")
+    assert "### Segments" not in timed_script
+    assert "removed" in timed_script and note in timed_script
+    assert scripted.run("approve-script", "P001").exit_code == 1  # nothing stale left to approve
+
+
+def test_research_without_a_timed_script_leaves_the_timed_script_placeholder_as_it_was(p001):
+    before = sections(doc_of(p001, "P001"))["Timed Script"]
+
+    write_brief(p001, valid_brief())
+    write_brief(p001, valid_brief())
+
+    assert sections(doc_of(p001, "P001"))["Timed Script"] == before
+
+
 @pytest.mark.parametrize(
     "command",
     [["research", "park", "P001", "Not enough evidence."], ["research", "write", "P001"]],

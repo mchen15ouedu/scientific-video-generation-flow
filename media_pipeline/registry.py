@@ -88,6 +88,10 @@ class Registry:
         """A Timed Script was written: its estimated length and how many sentences it flags."""
         self._data["productions"][code]["script"] = {"at": at, "seconds": seconds, "flagged": flagged}
 
+    def clear_script(self, code: str) -> None:
+        """The Timed Script no longer stands: its research changed before Script Approval."""
+        self._data["productions"][code].pop("script", None)
+
     def record_narration(
         self, code: str, at: str, recordings: list[dict], seconds: float, unmatched: int, words_per_minute: float
     ) -> None:

@@ -20,6 +20,10 @@ from pathlib import Path
 from media_pipeline.files import write_text_atomic
 
 PLACEHOLDER = "_Placeholder:"
+RESEARCH_BRIEF_PLACEHOLDER = (
+    f"{PLACEHOLDER} the research stage writes the Sources, the claims table and \"What the evidence doesn't say\" here._"
+)
+TIMED_SCRIPT_PLACEHOLDER = f"{PLACEHOLDER} the script stage writes the Segments, the Hooks and the Follow-up candidates here._"
 
 
 def has_section(text: str, name: str) -> bool:
@@ -81,11 +85,11 @@ Script Approval is recorded only when you run `/approve-script {code}` in Claude
 
 ## Research Brief
 
-{PLACEHOLDER} the research stage writes the Sources, the claims table and "What the evidence doesn't say" here._
+{RESEARCH_BRIEF_PLACEHOLDER}
 
 ## Timed Script
 
-{PLACEHOLDER} the script stage writes the Segments, the Hooks and the Follow-up candidates here._
+{TIMED_SCRIPT_PLACEHOLDER}
 """,
     )
     return True
