@@ -17,7 +17,6 @@ import json
 import logging
 import re
 from html.parser import HTMLParser
-from pathlib import Path
 from urllib.parse import urlsplit
 
 from media_pipeline import scholarly, web
@@ -81,7 +80,7 @@ def is_agency_url(url: str) -> bool:
 
 
 def fetched_copies(paths: Paths, code: str) -> list[dict]:
-    log = _log_path(paths, code)
+    log = paths.research_log(code)
     return json.loads(log.read_text(encoding="utf-8"))["copies"] if log.exists() else []
 
 
@@ -163,9 +162,6 @@ def _save(paths: Paths, code: str, url: str, text: str, *, doi: str | None) -> d
     write_text_atomic(text_file, text + "\n")
     record = {"doi": doi, "url": url, "text_file": str(text_file), "characters": len(text), "at": now()}
     copies = [c for c in fetched_copies(paths, code) if c["text_file"] != record["text_file"]]
-    write_text_atomic(_log_path(paths, code), json.dumps({"copies": [*copies, record]}, indent=2) + "\n")
+    write_text_atomic(paths.research_log(code), json.dumps({"copies": [*copies, record]}, indent=2) + "\n")
     return {"production": code, "url": url, "text_file": str(text_file), "characters": len(text)}
 
-
-def _log_path(paths: Paths, code: str) -> Path:
-    return paths.research_dir(code) / "fetched.json"

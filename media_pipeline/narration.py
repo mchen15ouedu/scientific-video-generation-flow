@@ -34,7 +34,7 @@ from media_pipeline import audio, estimates, takes, transcriber
 from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import fingerprint, read_text_exact, write_text_atomic
-from media_pipeline.paths import Paths
+from media_pipeline.paths import Paths, replaced_dir, staging_dir
 from media_pipeline.production_doc import write_section
 from media_pipeline.registry import Production, Registry
 
@@ -126,7 +126,7 @@ def process(paths: Paths, production: Production, *, model: str = transcriber.DE
     fingerprints = [fingerprint(path) for path in recordings]
 
     folder = paths.narration_dir(code)
-    staging = folder.with_name(folder.name + ".new")
+    staging = staging_dir(folder)
     _remove(staging)
     work = staging / "work"
     work.mkdir(parents=True)
@@ -412,7 +412,7 @@ def _wav_rate(path: Path) -> int:
 
 def _swap(staging: Path, folder: Path) -> None:
     """Put the new Narration in place of the old in one step, or leave the old untouched."""
-    old = folder.with_name(folder.name + ".old")
+    old = replaced_dir(folder)
     _remove(old)
     try:
         if folder.exists():

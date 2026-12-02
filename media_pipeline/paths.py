@@ -24,7 +24,7 @@ from pathlib import Path
 
 from media_pipeline.errors import ConfigError
 
-__all__ = ["ConfigError", "Paths", "load_paths"]
+__all__ = ["ConfigError", "Paths", "load_paths", "replaced_dir", "staging_dir"]
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONTENT_ROOT = REPO_ROOT / "content"
@@ -101,6 +101,10 @@ class Paths:
         """Full text read for the Research Brief, and the log of copies read."""
         return self.media_dir(code) / "research"
 
+    def research_log(self, code: str) -> Path:
+        """The log of every full-text copy `research fetch` saved, which the Research Brief is checked against."""
+        return self.research_dir(code) / "fetched.json"
+
     def narration_dir(self, code: str) -> Path:
         """Clean Narration: one WAV per Segment (seg1.wav, ...) and per Hook (short1.hook.wav, ...)."""
         return self.media_dir(code) / "narration"
@@ -145,6 +149,16 @@ class Paths:
         """The rendered Shorts (short1.mp4, ...), each with the timeline it was rendered from and
         the audio Remotion played (short1/, ...)."""
         return self.media_dir(code) / "shorts"
+
+
+def staging_dir(folder: Path) -> Path:
+    """Where a stage builds a new copy of `folder` (`graphics.new`, ...) before swapping it in."""
+    return folder.with_name(folder.name + ".new")
+
+
+def replaced_dir(folder: Path) -> Path:
+    """Where `folder`'s old copy (`graphics.old`, ...) waits while the new one is swapped in."""
+    return folder.with_name(folder.name + ".old")
 
 
 def load_paths(env: Mapping[str, str] | None = None) -> Paths:

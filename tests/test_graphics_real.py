@@ -24,7 +24,7 @@ import pytest
 from media_pipeline import audio, brand, charts, datasets, maps, remotion, timeline, web
 from media_pipeline.datasets import Basin, Series, Site
 from media_pipeline.errors import PipelineError
-from media_pipeline.paths import DEFAULT_BRAND, DEFAULT_DATA_ROOT, Paths
+from media_pipeline.paths import CONTENT_ENV, DEFAULT_BRAND, Paths, load_paths
 
 pytestmark = pytest.mark.slow
 
@@ -78,7 +78,7 @@ def tools(monkeypatch, tmp_path) -> Paths:
         pytest.skip(str(error))
     monkeypatch.setattr("media_pipeline.remotion._run", REAL_NODE)
     monkeypatch.setattr("media_pipeline.audio._run", REAL_FFMPEG)
-    paths = Paths(content_root=tmp_path / "content", data_root=Path(os.environ.get("MEDIA_PIPELINE_DATA") or DEFAULT_DATA_ROOT))
+    paths = load_paths({**os.environ, CONTENT_ENV: str(tmp_path / "content")})
     remotion.prepare(paths)
     return paths
 

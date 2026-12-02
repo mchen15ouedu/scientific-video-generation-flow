@@ -22,7 +22,7 @@ from media_pipeline import audio, brand, captions, graphics, master, remotion, s
 from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import fingerprint, read_text_exact, write_text_atomic
-from media_pipeline.paths import Paths
+from media_pipeline.paths import Paths, staging_dir
 from media_pipeline.production_doc import write_section
 from media_pipeline.registry import Production, Registry
 from media_pipeline.timed_script import DATA_KINDS
@@ -102,7 +102,7 @@ def render(paths: Paths, production: Production, *, cuts: list[str] = (),
     graphic_style = brand.graphic_style(paths.brand)
 
     folder = paths.shorts_dir(code)
-    staging = folder.with_name(folder.name + ".new")
+    staging = staging_dir(folder)
     master._remove(staging)
     made, peak = [], 0.0
     try:

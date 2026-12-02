@@ -22,7 +22,7 @@ from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import fingerprint, read_text_exact, write_text_atomic
 from media_pipeline.narration import AUDIO_TYPES, RECORDING_NAME
-from media_pipeline.paths import Paths
+from media_pipeline.paths import Paths, replaced_dir, staging_dir
 from media_pipeline.production_doc import write_section
 from media_pipeline.registry import Production, Registry
 
@@ -132,7 +132,7 @@ def render(paths: Paths, production: Production, *, cuts: list[str] = (), layout
                               graphics=drawn, graphic_style=brand.graphic_style(paths.brand))
 
     folder = paths.master_dir(code, layout)
-    staging = folder.with_name(folder.name + ".new")
+    staging = staging_dir(folder)
     _remove(staging)
     public = staging / "public"
     (public / "narration").mkdir(parents=True)
@@ -240,7 +240,7 @@ def _where(line_id: str) -> str:
 
 def _swap(staging: Path, folder: Path) -> None:
     """Put the new render in place of the old in one step, or leave the old untouched."""
-    old = folder.with_name(folder.name + ".old")
+    old = replaced_dir(folder)
     _remove(old)
     try:
         if folder.exists():

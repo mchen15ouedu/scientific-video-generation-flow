@@ -1,14 +1,15 @@
 """The real renderer and ffmpeg on an 11-second, two-Segment timeline. Slow: deselected by
 default; run with `pytest -m slow`. Skipped when Node or ffmpeg is missing.
 
-Remotion runs from the installed working copy under the real data root
-(`C:\\media_pipeline_data\\remotion`, set up by `render master` or `remotion.prepare`);
-everything it writes goes to a temp folder.
+Remotion runs from the installed working copy under the data root: `MEDIA_PIPELINE_DATA`'s
+`remotion/` when that is set, else `C:\\media_pipeline_data\\remotion` (set up by `render master`
+or `remotion.prepare`); everything it writes goes to a temp folder.
 """
 
 from __future__ import annotations
 
 import math
+import os
 import re
 import subprocess
 import wave
@@ -19,7 +20,7 @@ import pytest
 
 from media_pipeline import audio, brand, remotion, timeline
 from media_pipeline.errors import PipelineError
-from media_pipeline.paths import DEFAULT_BRAND, DEFAULT_DATA_ROOT, Paths
+from media_pipeline.paths import CONTENT_ENV, DEFAULT_BRAND, Paths, load_paths
 
 pytestmark = pytest.mark.slow
 
@@ -37,7 +38,7 @@ def tools(monkeypatch, tmp_path) -> Paths:
         pytest.skip(str(error))
     monkeypatch.setattr("media_pipeline.audio._run", REAL_FFMPEG)
     monkeypatch.setattr("media_pipeline.remotion._run", REAL_NODE)
-    paths = Paths(content_root=tmp_path / "content", data_root=DEFAULT_DATA_ROOT)
+    paths = load_paths({**os.environ, CONTENT_ENV: str(tmp_path / "content")})
     remotion.prepare(paths)
     return paths
 

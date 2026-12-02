@@ -24,7 +24,7 @@ from media_pipeline import brand, charts, datasets, layout, maps, remotion
 from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import read_text_exact, write_text_atomic
-from media_pipeline.paths import Paths
+from media_pipeline.paths import Paths, replaced_dir, staging_dir
 from media_pipeline.production_doc import write_section
 from media_pipeline.registry import Production, Registry
 from media_pipeline.timed_script import DATA_KINDS
@@ -118,7 +118,7 @@ def build(paths: Paths, production: Production, spec) -> dict:
         raise PipelineError("Some graphics can't be drawn from their data. Nothing written.\n- " + "\n- ".join(failures))
 
     folder = paths.graphics_dir(code)
-    staging = folder.with_name(folder.name + ".new")
+    staging = staging_dir(folder)
     _remove(staging)
     (staging / "raw").mkdir(parents=True)
     built, skipped, stills = [], [], []
@@ -500,7 +500,7 @@ def _is_time(text: str) -> bool:
 
 def _swap(staging: Path, folder: Path) -> None:
     """Put the new graphics in place of the old in one step, or leave the old untouched."""
-    old = folder.with_name(folder.name + ".old")
+    old = replaced_dir(folder)
     _remove(old)
     try:
         if folder.exists():
