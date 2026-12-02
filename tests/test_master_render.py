@@ -20,6 +20,7 @@ import pytest
 
 from media_pipeline import audio, brand, remotion, timeline
 from media_pipeline.errors import PipelineError
+from media_pipeline.layout import LAYOUTS
 from media_pipeline.paths import CONTENT_ENV, DEFAULT_BRAND, Paths, load_paths
 
 pytestmark = pytest.mark.slow
@@ -131,9 +132,9 @@ def test_the_timeline_renders_as_a_1080p_master_and_natively_in_9_16_with_the_mu
     props.write_text(__import__("json").dumps(laid_out), encoding="utf-8")
 
     for layout, size in (("16:9", (1920, 1080)), ("9:16", (1080, 1920))):
-        out = tmp_path / layout.replace(":", "x") / "master.mp4"
+        out = tmp_path / LAYOUTS[layout].slug / "master.mp4"
         out.parent.mkdir()
-        report = remotion.render(tools, composition=remotion.COMPOSITIONS[layout], timeline=props, public=public,
+        report = remotion.render(tools, composition=LAYOUTS[layout].composition, timeline=props, public=public,
                                  out=out, concurrency=2)
 
         found = probe(out)

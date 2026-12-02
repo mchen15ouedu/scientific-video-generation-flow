@@ -18,13 +18,14 @@ from test_master_render import probe, write_wav
 
 from media_pipeline import audio, brand, captions, remotion, short_timeline
 from media_pipeline.errors import PipelineError
+from media_pipeline.layout import PORTRAIT
 from media_pipeline.paths import CONTENT_ENV, DEFAULT_BRAND, Paths, load_paths
 
 pytestmark = pytest.mark.slow
 
 REAL_FFMPEG = audio._run  # captured before the autouse `no_media_tools` fixture blocks them
 REAL_NODE = remotion._run
-WIDTH, HEIGHT = short_timeline.SIZE
+WIDTH, HEIGHT = PORTRAIT.size
 
 
 @pytest.fixture

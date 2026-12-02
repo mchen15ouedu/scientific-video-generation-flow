@@ -24,7 +24,6 @@ from media_pipeline.datasets import Series
 
 COVERAGE = 0.8  # share of a month's or year's values needed to show it
 MAX_POINTS_PER_PIXEL = 2  # a line with more points than this per pixel column keeps each column's low and high
-MAX_X_TICKS = {"16:9": 11, "9:16": 6}
 YEAR_STEPS = (1, 2, 5, 10, 20, 25, 50, 100)
 MONTH_STEPS = (1, 2, 3, 6)
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -67,8 +66,9 @@ def _expected(key: str, step: str) -> int:
 def lay_out(series: Series, *, chart: str, title: str, y_label: str, credit: str, layout_name: str,
             highlight: dict | None = None) -> dict:
     """The chart asset for one canvas (`layout_name` 16:9 or 9:16)."""
-    width, height = layout.CANVASES[layout_name]
-    frame = layout.FRAMES[layout_name]
+    canvas = layout.LAYOUTS[layout_name]
+    width, height = canvas.size
+    frame = canvas.frame
     plot = frame.body.px(width, height)
     tick_size = round(frame.tick_size * height, 1)
     values = [value for _, value in series.points]
@@ -97,7 +97,7 @@ def lay_out(series: Series, *, chart: str, title: str, y_label: str, credit: str
         "tick_size": tick_size,
         "y_ticks": [{"y": y_of(value), "label": label} for value, label in y_ticks],
         "x_ticks": [{"x": x_of(t), "label": label}
-                    for t, label in _time_ticks(start, end, series.step, MAX_X_TICKS[layout_name])],
+                    for t, label in _time_ticks(start, end, series.step, canvas.max_x_ticks)],
         "baseline": y_of(0.0) if low <= 0 <= high else None,
         "line": [],
         "bars": [],
@@ -114,7 +114,7 @@ def lay_out(series: Series, *, chart: str, title: str, y_label: str, credit: str
             top = y_of(value)
             asset["bars"].append({"x": round(x_of(a) + slot * 0.15, 1), "w": round(slot * 0.7, 1),
                                   "y": min(top, base), "h": round(abs(base - top), 1), "highlight": on})
-        every = math.ceil(len(spans) / MAX_X_TICKS[layout_name])  # bars are labelled under their middles
+        every = math.ceil(len(spans) / canvas.max_x_ticks)  # bars are labelled under their middles
         asset["x_ticks"] = [{"x": x_of((a + b) / 2), "label": _period(t)}
                             for n, ((a, b), (t, _)) in enumerate(zip(spans, series.points)) if n % every == 0]
     if highlight:

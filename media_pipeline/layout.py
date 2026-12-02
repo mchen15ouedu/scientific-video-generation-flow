@@ -15,8 +15,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-CANVASES = {"16:9": (1920, 1080), "9:16": (1080, 1920)}
-LAYOUTS = tuple(CANVASES)
 CHAR_WIDTH = {"title": 0.56, "label": 0.62}  # average glyph width, as a fraction of the font size
 LINE_HEIGHT = 1.2
 MIN_SHRINK = 0.6  # text shrinks to at most this fraction of its size before it may take more lines
@@ -52,19 +50,51 @@ class Frame:
     credit_lines: int
 
 
-FRAMES = {
-    "16:9": Frame(
+@dataclass(frozen=True)
+class Layout:
+    """One of the two native layouts (ADR 0002). `name` ("16:9", "9:16") is how records, assets
+    and the CLI name it; everything else that differs by layout is here."""
+
+    name: str
+    width: int
+    height: int
+    orientation: str  # how a Remotion timeline names the layout (remotion/src/timeline.ts)
+    composition: str  # the Remotion composition a Master renders in (remotion/src/Root.tsx)
+    still_composition: str  # the Remotion composition a graphic's still renders in
+    max_x_ticks: int  # labelled ticks a chart's time axis has room for
+    frame: Frame  # where a graphic's parts go
+    map_body: Box  # a map's frame, in place of the chart's plot area
+
+    @property
+    def size(self) -> tuple[int, int]:
+        return self.width, self.height
+
+    @property
+    def slug(self) -> str:
+        """The name as it goes in file and folder names: "16x9"."""
+        return self.name.replace(":", "x")
+
+
+LANDSCAPE = Layout(
+    "16:9", 1920, 1080, orientation="landscape", composition="Master", still_composition="Graphic", max_x_ticks=11,
+    frame=Frame(
         title=Box(0.07, 0.075, 0.86, 0.11), title_size=0.052, title_lines=2, unit_y=0.205,
         body=Box(0.13, 0.26, 0.80, 0.54), tick_size=0.024, label_size=0.026,
         credit=Box(0.07, 0.885, 0.86, 0.085), credit_size=0.019, credit_lines=3,
     ),
-    "9:16": Frame(  # clear of the platform header (top 10%), buttons (right 14%), captions (60-72%), bottom 20%
+    map_body=Box(0.07, 0.21, 0.86, 0.64),
+)
+PORTRAIT = Layout(
+    "9:16", 1080, 1920, orientation="portrait", composition="MasterVertical", still_composition="GraphicVertical",
+    max_x_ticks=6,
+    frame=Frame(  # clear of the platform header (top 10%), buttons (right 14%), captions (60-72%), bottom 20%
         title=Box(0.08, 0.11, 0.78, 0.09), title_size=0.030, title_lines=3, unit_y=0.215,
         body=Box(0.19, 0.25, 0.62, 0.30), tick_size=0.0135, label_size=0.0145,  # a tick label at the right edge stays clear
         credit=Box(0.08, 0.735, 0.76, 0.06), credit_size=0.0115, credit_lines=4,
     ),
-}
-MAP_BODY = {"16:9": Box(0.07, 0.21, 0.86, 0.64), "9:16": Box(0.08, 0.215, 0.76, 0.365)}
+    map_body=Box(0.08, 0.215, 0.76, 0.365),
+)
+LAYOUTS = {layout.name: layout for layout in (LANDSCAPE, PORTRAIT)}  # by name, 16:9 first
 
 
 def text(words: str, *, x: float, y: float, w: float, size: float, font: str, role: str, align: str = "left",

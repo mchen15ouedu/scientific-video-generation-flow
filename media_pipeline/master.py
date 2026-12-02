@@ -20,6 +20,7 @@ from media_pipeline import audio, brand, drops, graphics, remotion, timeline
 from media_pipeline.clock import mmss, now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import fingerprint, read_record, read_text_exact, remove_folder, swap_folder, write_text_atomic
+from media_pipeline.layout import LANDSCAPE, LAYOUTS
 from media_pipeline.paths import Paths, staging_dir
 from media_pipeline.production_doc import cell, write_section
 from media_pipeline.registry import RELEASE_APPROVAL, Production, Registry
@@ -29,7 +30,6 @@ SECTION = "Master"
 AFTER = "Narration"
 SCHEMA_VERSION = 1
 DEFAULT_CONCURRENCY = 4  # Chrome tabs rendering at once: the main lever on memory
-LAYOUTS = tuple(remotion.COMPOSITIONS)
 
 
 def music_track(paths: Paths, code: str) -> Path | None:
@@ -92,7 +92,7 @@ def length_flags(script: dict, narration: dict, cuts=()) -> list[str]:
     return found
 
 
-def render(paths: Paths, production: Production, *, cuts: list[str] = (), layout: str = "16:9",
+def render(paths: Paths, production: Production, *, cuts: list[str] = (), layout: str = LANDSCAPE.name,
            concurrency: int = DEFAULT_CONCURRENCY) -> dict:
     """Render the Master (or, for layout 9:16, the same timeline in 9:16) without the sentences
     in `cuts`, and record it."""
@@ -136,7 +136,7 @@ def render(paths: Paths, production: Production, *, cuts: list[str] = (), layout
         write_text_atomic(props, json.dumps(laid_out, indent=1, ensure_ascii=False) + "\n")
         out = staging / "master.mp4"
         remotion.prepare(paths)
-        report = remotion.render(paths, composition=remotion.COMPOSITIONS[layout], timeline=props, public=public,
+        report = remotion.render(paths, composition=LAYOUTS[layout].composition, timeline=props, public=public,
                                  out=out, concurrency=concurrency)
         if not out.is_file():
             raise PipelineError(f"Remotion reported success but wrote no {out.name}. Nothing recorded.")
@@ -154,11 +154,11 @@ def render(paths: Paths, production: Production, *, cuts: list[str] = (), layout
         "cuts": cuts,
         "peak_memory_gb": report["peak_memory_gb"],
     }
-    if layout != "16:9":  # a layout check, not the Master
+    if layout != LANDSCAPE.name:  # a layout check, not the Master
         return result
 
     at = now()
-    width, height = remotion.SIZES[layout]
+    width, height = LAYOUTS[layout].size
     texts = {c["line"]: c for c in timeline.cut_candidates(script, narration)}
     record = {
         "schema": SCHEMA_VERSION,

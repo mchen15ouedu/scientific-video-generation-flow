@@ -27,9 +27,10 @@ NICE = (1, 2, 5)
 def lay_out(*, basins: list[tuple[Basin, str]], context: list[Basin], points: list[tuple[Site, str]], title: str,
             credit: str, layout_name: str) -> dict:
     """The map asset for one canvas (`layout_name` 16:9 or 9:16)."""
-    width, height = layout.CANVASES[layout_name]
-    frame = layout.FRAMES[layout_name]
-    body = layout.MAP_BODY[layout_name].px(width, height)
+    canvas = layout.LAYOUTS[layout_name]
+    width, height = canvas.size
+    frame = canvas.frame
+    body = canvas.map_body.px(width, height)
     label_size = round(frame.label_size * height, 1)
 
     outlines = [basin for basin, _ in basins] + context

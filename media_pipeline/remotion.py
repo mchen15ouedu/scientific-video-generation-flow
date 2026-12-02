@@ -32,8 +32,6 @@ from media_pipeline.paths import REPO_ROOT, Paths
 SOURCE = REPO_ROOT / "remotion"
 PACKAGE_FILES = ("package.json", "package-lock.json")
 SOURCE_FILES = (*PACKAGE_FILES, "tsconfig.json", "render.mjs", "stills.mjs")
-COMPOSITIONS = {"16:9": "Master", "9:16": "MasterVertical"}  # by layout; see remotion/src/Root.tsx
-SIZES = {"16:9": (1920, 1080), "9:16": (1080, 1920)}
 MEMORY_LIMIT_GB = 8.0  # keep local jobs under about 8 GB (build spec)
 SAMPLE_SECONDS = 0.5  # how often the render's memory is measured
 INSTALLED_STAMP = ".media-pipeline-installed"  # in node_modules: the package files it was installed from

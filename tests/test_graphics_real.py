@@ -24,6 +24,7 @@ import pytest
 from media_pipeline import audio, brand, charts, datasets, maps, remotion, timeline, web
 from media_pipeline.datasets import Basin, Series, Site
 from media_pipeline.errors import PipelineError
+from media_pipeline.layout import LAYOUTS
 from media_pipeline.paths import CONTENT_ENV, DEFAULT_BRAND, Paths, load_paths
 
 pytestmark = pytest.mark.slow
@@ -155,9 +156,9 @@ def test_a_graphic_shot_replaces_the_title_card_in_a_rendered_timeline_in_both_l
         write_silence(public / "narration" / part["file"], part["seconds"])
 
     for layout, size in (("16:9", (1920, 1080)), ("9:16", (1080, 1920))):
-        out = tmp_path / layout.replace(":", "x") / "master.mp4"
+        out = tmp_path / LAYOUTS[layout].slug / "master.mp4"
         out.parent.mkdir()
-        remotion.render(tools, composition=remotion.COMPOSITIONS[layout], timeline=props, public=public, out=out,
+        remotion.render(tools, composition=LAYOUTS[layout].composition, timeline=props, public=public, out=out,
                         concurrency=2)
 
         done = subprocess.run([audio.ffmpeg_path(), "-hide_banner", "-i", str(out)], capture_output=True, text=True)

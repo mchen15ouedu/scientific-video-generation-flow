@@ -22,6 +22,7 @@ from media_pipeline import audio, brand, captions, graphics, master, remotion, s
 from media_pipeline.clock import mmss, now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import fingerprint, read_text_exact, remove_folder, swap_folder, write_text_atomic
+from media_pipeline.layout import PORTRAIT
 from media_pipeline.narration import parts_by_id as narration_parts
 from media_pipeline.paths import Paths, staging_dir
 from media_pipeline.production_doc import cell, write_section
@@ -43,7 +44,7 @@ def vertical_asset(paths: Paths, code: str, shot: dict) -> Path | None:
     it can't (`short_timeline.build`'s `graphics`). Other Shots have none yet, so a 9:16 title card."""
     if shot["kind"] not in DATA_KINDS:
         return None
-    return graphics.shot_still(paths, code, shot["id"], "9:16")
+    return graphics.shot_still(paths, code, shot["id"], PORTRAIT.name)
 
 
 def plan(paths: Paths, production: Production) -> dict:
@@ -97,8 +98,9 @@ def render(paths: Paths, production: Production, *, cuts: list[str] = (),
             f"Production, such as {code}-calm-river.mp3. Nothing written."
         )
     card = brand.title_card(paths.brand)
-    caption_style = captions.layout(brand.captions(paths.brand), *short_timeline.SIZE)
-    drawn = {shot_id: {"portrait": pair["portrait"]} for shot_id, pair in graphics.shot_assets(paths, code).items()}
+    caption_style = captions.layout(brand.captions(paths.brand), *PORTRAIT.size)
+    drawn = {shot_id: {PORTRAIT.orientation: pair[PORTRAIT.orientation]}
+             for shot_id, pair in graphics.shot_assets(paths, code).items()}
     graphic_style = brand.graphic_style(paths.brand)
 
     folder = paths.shorts_dir(code)
@@ -141,7 +143,7 @@ def render(paths: Paths, production: Production, *, cuts: list[str] = (),
     swap_folder(staging, folder, "the render")
 
     at = now()
-    width, height = short_timeline.SIZE
+    width, height = PORTRAIT.size
     record = {
         "schema": SCHEMA_VERSION,
         "code": code,
@@ -190,7 +192,7 @@ def _short_record(script: dict, narration: dict, short: dict, laid_out: dict, ou
         "segments": list(short["segments"]),
         "question": short["question"],
         "hook": {"id": short["hook"]["id"], "text": short["hook"]["text"]},
-        "shots": [{"id": shot, "kind": kinds[shot], "layout": "9:16" if visual["asset"] else "title card"}
+        "shots": [{"id": shot, "kind": kinds[shot], "layout": PORTRAIT.name if visual["asset"] else "title card"}
                   for visual in laid_out["visuals"] for shot in visual["shots"]],
         "cuts": [{**texts[line], "flag": RELEASE_APPROVAL} for line in cuts if line in texts],
         "flags": flags,

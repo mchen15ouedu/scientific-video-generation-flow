@@ -28,6 +28,7 @@ from media_pipeline import (
 )
 from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
+from media_pipeline.layout import LANDSCAPE, LAYOUTS
 from media_pipeline.paths import Paths, load_paths
 from media_pipeline.registry import Production, Registry
 
@@ -167,7 +168,7 @@ def _add_render_commands(commands) -> None:
         "repeat for each. Every cut is flagged for Release Approval",
     )
     master_cmd.add_argument(
-        "--layout", choices=master.LAYOUTS, default="16:9",
+        "--layout", choices=tuple(LAYOUTS), default=LANDSCAPE.name,
         help="16:9 renders the Master (default); 9:16 renders the same timeline in 9:16 as a layout check, "
         "into its own folder, and records nothing",
     )

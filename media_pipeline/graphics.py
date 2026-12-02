@@ -39,9 +39,7 @@ ITEM_FIELDS = ("shot", "title", "chart", "map", "skip")
 CHART_FIELDS = ("type", "data", "aggregate", "y_label", "highlight")
 MAX_TITLE, MAX_LABEL, MAX_HIGHLIGHT = 70, 40, 30
 MAX_BASINS, MAX_CONTEXT, MAX_POINTS, MAX_BARS = 6, 3, 12, 80
-STILL_COMPOSITIONS = {"16:9": "Graphic", "9:16": "GraphicVertical"}  # see remotion/src/Root.tsx
 STILL_SECONDS, STILL_FPS = 6, 30  # each still is the last frame of a 6-second Shot: the graphic fully drawn
-ORIENTATIONS = {"16:9": "landscape", "9:16": "portrait"}  # as a timeline names layouts (remotion/src/timeline.ts)
 
 
 def plan(paths: Paths, production: Production) -> dict:
@@ -138,9 +136,9 @@ def build(paths: Paths, production: Production, spec) -> dict:
                 data.append({**found.record(), "raw": raw})
             layouts = {}
             for name, asset in assets.items():
-                stem = f"{shot['id']}.{name.replace(':', 'x')}"
+                stem = f"{shot['id']}.{layout.LAYOUTS[name].slug}"
                 write_text_atomic(staging / f"{stem}.json", json.dumps(asset, ensure_ascii=False) + "\n")
-                stills.append({"composition": STILL_COMPOSITIONS[name], "out": str(staging / f"{stem}.png"),
+                stills.append({"composition": layout.LAYOUTS[name].still_composition, "out": str(staging / f"{stem}.png"),
                                "frame": STILL_SECONDS * STILL_FPS - 1,
                                "props": {"style": style, "graphic": asset, "seconds": STILL_SECONDS}})
                 layouts[name] = {"asset": str(folder / f"{stem}.json"), "still": str(folder / f"{stem}.png")}
@@ -209,7 +207,7 @@ def shot_assets(paths: Paths, code: str) -> dict[str, dict]:
     {"seg3.shot1": {"landscape": <16:9 asset>, "portrait": <9:16 asset>}}. Empty before graphics are built."""
     record = load(paths, code)
     return {
-        shot["id"]: {ORIENTATIONS[name]: read_record(Path(part["asset"]), f"{shot['id']}'s {name} graphic")
+        shot["id"]: {layout.LAYOUTS[name].orientation: read_record(Path(part["asset"]), f"{shot['id']}'s {name} graphic")
                      for name, part in shot["layouts"].items()}
         for shot in _built_shots(record)
     }

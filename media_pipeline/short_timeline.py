@@ -31,7 +31,6 @@ from media_pipeline.timeline import FPS
 
 TAIL = 1.0  # seconds after the last Narration, while the music fades out
 MIN_SECONDS, MAX_SECONDS = SHORT_SECONDS  # a Short runs 30 to 60 s; past 60, whole sentences are proposed for cutting
-SIZE = (1080, 1920)  # width and height: natively 9:16 (ADR 0002)
 SCHEMA_VERSION = 1
 
 

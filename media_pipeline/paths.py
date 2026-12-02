@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from media_pipeline.errors import ConfigError
+from media_pipeline.layout import LANDSCAPE, LAYOUTS
 
 __all__ = ["ConfigError", "Paths", "load_paths", "replaced_dir", "staging_dir"]
 
@@ -135,10 +136,10 @@ class Paths:
         headless Chrome) and rendered from here, outside OneDrive."""
         return self.data_root / "remotion"
 
-    def master_dir(self, code: str, layout: str = "16:9") -> Path:
+    def master_dir(self, code: str, layout: str = LANDSCAPE.name) -> Path:
         """The rendered Master (master.mp4), the timeline it was rendered from, and the audio
         Remotion played. A 9:16 layout check goes in a folder of its own."""
-        return self.media_dir(code) / ("master" if layout == "16:9" else "master-" + layout.replace(":", "x"))
+        return self.media_dir(code) / ("master" if layout == LANDSCAPE.name else "master-" + LAYOUTS[layout].slug)
 
     def shorts_record(self, code: str) -> Path:
         """The render stage's record of the Shorts: each one's file, length, Hook, Shots, the sentences
