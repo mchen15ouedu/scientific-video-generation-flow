@@ -28,8 +28,8 @@ from media_pipeline import (
 )
 from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
-from media_pipeline.paths import load_paths
-from media_pipeline.registry import Registry
+from media_pipeline.paths import Paths, load_paths
+from media_pipeline.registry import Production, Registry
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -108,8 +108,8 @@ def _add_graphics_commands(commands) -> None:
 
 
 def _graphics_plan(args) -> int:
-    paths = load_paths()
-    _print_json(graphics.plan(paths, _get_production(Registry.load(paths.registry), args.code)))
+    paths, production = _production(args.code)
+    _print_json(graphics.plan(paths, production))
     return 0
 
 
@@ -129,8 +129,7 @@ def _graphics_basins(args) -> int:
 
 
 def _graphics_build(args) -> int:
-    paths = load_paths()
-    production = _get_production(Registry.load(paths.registry), args.code)
+    paths, production = _production(args.code)
     graphics.check_ready(paths, production)
     _print_json(graphics.build(paths, production, _read_json(args.spec)))
     return 0
@@ -205,34 +204,31 @@ def _add_render_commands(commands) -> None:
 
 
 def _render_shorts_plan(args) -> int:
-    paths = load_paths()
-    _print_json(shorts.plan(paths, _get_production(Registry.load(paths.registry), args.code)))
+    paths, production = _production(args.code)
+    _print_json(shorts.plan(paths, production))
     return 0
 
 
 def _render_shorts(args) -> int:
-    paths = load_paths()
-    production = _get_production(Registry.load(paths.registry), args.code)
+    paths, production = _production(args.code)
     _print_json(shorts.render(paths, production, cuts=args.cut, concurrency=args.concurrency))
     return 0
 
 
 def _render_plan(args) -> int:
-    paths = load_paths()
-    _print_json(master.plan(paths, _get_production(Registry.load(paths.registry), args.code)))
+    paths, production = _production(args.code)
+    _print_json(master.plan(paths, production))
     return 0
 
 
 def _render_music(args) -> int:
-    paths = load_paths()
-    production = _get_production(Registry.load(paths.registry), args.code)
+    paths, production = _production(args.code)
     _print_json(master.add_music(paths, production, Path(args.file)))
     return 0
 
 
 def _render_master(args) -> int:
-    paths = load_paths()
-    production = _get_production(Registry.load(paths.registry), args.code)
+    paths, production = _production(args.code)
     _print_json(master.render(paths, production, cuts=args.cut, layout=args.layout, concurrency=args.concurrency))
     return 0
 
@@ -268,8 +264,7 @@ def _narration_list(args) -> int:
 
 
 def _narration_process(args) -> int:
-    paths = load_paths()
-    production = _get_production(Registry.load(paths.registry), args.code)
+    paths, production = _production(args.code)
     _print_json(narration.process(paths, production, model=args.model))
     return 0
 
@@ -357,14 +352,13 @@ def _add_script_commands(commands) -> None:
 
 
 def _script_prepare(args) -> int:
-    paths = load_paths()
-    _print_json(script.prepare(paths, _get_production(Registry.load(paths.registry), args.code)))
+    paths, production = _production(args.code)
+    _print_json(script.prepare(paths, production))
     return 0
 
 
 def _script_write(args) -> int:
-    paths = load_paths()
-    production = _get_production(Registry.load(paths.registry), args.code)
+    paths, production = _production(args.code)
     _print_json(script.write(paths, production, _read_json(args.script)))
     return 0
 
@@ -417,8 +411,8 @@ def _research_lookup(args) -> int:
 
 
 def _research_fetch(args) -> int:
-    paths = load_paths()
-    code = _get_production(Registry.load(paths.registry), args.code).code
+    paths, production = _production(args.code)
+    code = production.code
     if args.doi:
         _print_json(full_text.fetch_open_access_paper(paths, code, args.doi))
     else:
@@ -427,15 +421,13 @@ def _research_fetch(args) -> int:
 
 
 def _research_write(args) -> int:
-    paths = load_paths()
-    production = _get_production(Registry.load(paths.registry), args.code)
+    paths, production = _production(args.code)
     _print_json(research.write_brief(paths, production, _read_json(args.brief)))
     return 0
 
 
 def _research_park(args) -> int:
-    paths = load_paths()
-    production = _get_production(Registry.load(paths.registry), args.code)
+    paths, production = _production(args.code)
     _print_json(research.park(paths, production, args.reason))
     return 0
 
@@ -485,7 +477,13 @@ def _describe(paths, production) -> dict:
     }
 
 
-def _get_production(registry: Registry, text: str):
+def _production(text: str) -> tuple[Paths, Production]:
+    """The paths, and the Production a command names (refused if the code is malformed or unknown)."""
+    paths = load_paths()
+    return paths, _get_production(Registry.load(paths.registry), text)
+
+
+def _get_production(registry: Registry, text: str) -> Production:
     code = text.strip().upper()
     if not re.fullmatch(r"P\d{3,}", code):
         raise PipelineError(f"{text!r} is not a Production code like P001")
