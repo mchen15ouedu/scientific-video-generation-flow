@@ -91,9 +91,22 @@ def test_codes_continue_from_the_last_production(workspace):
     assert [p["code"] for p in result.json()["productions"]] == ["P003"]
 
 
-def test_applying_a_decision_for_an_already_handled_idea_is_refused(workspace):
+def test_a_batch_that_leaves_a_new_idea_undecided_is_refused_naming_each_one(workspace):
     workspace.write_inbox(SAMPLE_INBOX)
-    rivers = workspace.new_ideas()[0]["id"]
+    rivers, sinkholes, cat = (idea["id"] for idea in workspace.new_ideas())
+
+    result = workspace.apply({"productions": [{"question": "Why do rivers meander?", "ideas": [rivers]}]})
+
+    assert result.exit_code == 1
+    assert "undecided" in result.err and sinkholes in result.err and cat in result.err
+    assert rivers not in result.err
+    assert workspace.read_inbox() == SAMPLE_INBOX
+    assert workspace.run("status").json() == []
+
+
+def test_applying_a_decision_for_an_already_handled_idea_is_refused(workspace):
+    workspace.write_inbox("Why do rivers meander instead of running straight?\n")
+    (rivers,) = (idea["id"] for idea in workspace.new_ideas())
     decision = {"productions": [{"question": "Why do rivers meander?", "ideas": [rivers]}]}
     workspace.apply(decision)
     inbox_after_first_run = workspace.read_inbox()
@@ -131,8 +144,8 @@ def test_text_under_the_follow_ups_heading_is_not_an_idea(workspace):
 
 
 def test_decisions_can_be_piped_on_stdin(workspace, monkeypatch):
-    workspace.write_inbox(SAMPLE_INBOX)
-    rivers = workspace.new_ideas()[0]["id"]
+    workspace.write_inbox("Why do rivers meander instead of running straight?\n")
+    (rivers,) = (idea["id"] for idea in workspace.new_ideas())
     decisions = json.dumps({"productions": [{"question": "Why do rivers meander?", "ideas": [rivers]}]})
     monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(decisions.encode("utf-8"))))
 

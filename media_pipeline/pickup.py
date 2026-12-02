@@ -109,6 +109,13 @@ def _validate(decisions: dict, new: dict[str, Idea]) -> None:
         if not isinstance(reason, str) or not reason.strip() or len(reason.strip().splitlines()) != 1:
             problems.append(f"{where}: reason must be one non-empty line")
 
+    undecided = [idea_id for idea_id in new if idea_id not in in_productions and idea_id not in parked]
+    if undecided:
+        problems.append(
+            f"undecided: {', '.join(undecided)}. Every new Idea becomes part of a Production or is Parked "
+            "with a reason; decide each of these too"
+        )
+
     if problems:
         raise PipelineError("decisions refused, nothing written:\n  " + "\n  ".join(problems))
 

@@ -85,6 +85,7 @@ The data root is refused if it is inside OneDrive. Per Production: the doc is at
 - A `## Follow-ups` heading is reserved for ticket 20; nothing below it is an Idea.
 - The pipeline only inserts status lines. It keeps every other character, line endings included.
 - An Idea's ID is `I-` plus 8 hex digits of a hash of its words. The registry records every handled ID, so an Idea is never picked up twice, even if its status line is lost.
+- `pickup apply` decides a whole batch: it refuses the batch, writing nothing, if any new Idea is left undecided (neither in a Production nor Parked), naming each one.
 
 ## Production registry
 

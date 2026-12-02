@@ -47,7 +47,7 @@ C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline pickup apply - 
 EOF
 ```
 
-Exit code 0 prints the new codes and Production Doc paths. Exit code 1 means nothing was written: fix every problem it lists and apply again.
+Exit code 0 prints the new codes and Production Doc paths. Exit code 1 means nothing was written: fix every problem it lists and apply again. A batch that leaves any new Idea undecided is refused, naming those Idea IDs.
 
 ## 4. Report
 
