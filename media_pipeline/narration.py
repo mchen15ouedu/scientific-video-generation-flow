@@ -24,7 +24,6 @@ from __future__ import annotations
 import json
 import math
 import re
-import shutil
 import wave
 from array import array
 from dataclasses import dataclass
@@ -33,8 +32,8 @@ from pathlib import Path
 from media_pipeline import audio, estimates, takes, transcriber
 from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
-from media_pipeline.files import fingerprint, read_text_exact, write_text_atomic
-from media_pipeline.paths import Paths, replaced_dir, staging_dir
+from media_pipeline.files import fingerprint, read_text_exact, remove_folder, swap_folder, write_text_atomic
+from media_pipeline.paths import Paths, staging_dir
 from media_pipeline.production_doc import write_section
 from media_pipeline.registry import Production, Registry
 
@@ -127,15 +126,15 @@ def process(paths: Paths, production: Production, *, model: str = transcriber.DE
 
     folder = paths.narration_dir(code)
     staging = staging_dir(folder)
-    _remove(staging)
+    remove_folder(staging)
     work = staging / "work"
     work.mkdir(parents=True)
     try:
         record = _make(paths, code, script, recordings, model, staging, work)
     except BaseException:
-        _remove(staging)
+        remove_folder(staging)
         raise
-    _swap(staging, folder)
+    swap_folder(staging, folder, "the Narration", nothing="Nothing written.")
 
     at = now()
     record = {"schema": SCHEMA_VERSION, "code": code, "processed": at, "model": model, "folder": str(folder), **record}
@@ -223,7 +222,7 @@ def _make(paths, code, script, recordings, model, staging: Path, work: Path) -> 
     made = {"segments": [], "hooks": []}
     for part in parts:
         made[part["kind"]].append(_cut_part(part, chosen, heard, staging, work))
-    _remove(work)
+    remove_folder(work)
     write_text_atomic(
         staging / "transcript.json",
         json.dumps(
@@ -408,30 +407,6 @@ def _wav_seconds(path: Path) -> float:
 def _wav_rate(path: Path) -> int:
     with wave.open(str(path), "rb") as f:
         return f.getframerate()
-
-
-def _swap(staging: Path, folder: Path) -> None:
-    """Put the new Narration in place of the old in one step, or leave the old untouched."""
-    old = replaced_dir(folder)
-    _remove(old)
-    try:
-        if folder.exists():
-            folder.rename(old)
-        staging.rename(folder)
-    except OSError as error:
-        if old.exists() and not folder.exists():
-            old.rename(folder)
-        _remove(staging)
-        raise PipelineError(
-            f"Could not replace the Narration in {folder} ({error}). Close any player holding one of its files, "
-            "then retry. Nothing written."
-        ) from error
-    _remove(old)
-
-
-def _remove(path: Path) -> None:
-    if path.exists():
-        shutil.rmtree(path)
 
 
 # The report in the Production Doc.

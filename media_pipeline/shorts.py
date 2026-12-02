@@ -21,7 +21,7 @@ from pathlib import Path
 from media_pipeline import audio, brand, captions, graphics, master, remotion, short_timeline, timeline
 from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
-from media_pipeline.files import fingerprint, read_text_exact, write_text_atomic
+from media_pipeline.files import fingerprint, read_text_exact, remove_folder, swap_folder, write_text_atomic
 from media_pipeline.paths import Paths, staging_dir
 from media_pipeline.production_doc import write_section
 from media_pipeline.registry import Production, Registry
@@ -103,7 +103,7 @@ def render(paths: Paths, production: Production, *, cuts: list[str] = (),
 
     folder = paths.shorts_dir(code)
     staging = staging_dir(folder)
-    master._remove(staging)
+    remove_folder(staging)
     made, peak = [], 0.0
     try:
         remotion.prepare(paths)
@@ -136,9 +136,9 @@ def render(paths: Paths, production: Production, *, cuts: list[str] = (),
             peak = max(peak, report["peak_memory_gb"])
             made.append(_short_record(script, narration, short, laid_out, folder / out.name, cuts))
     except BaseException:
-        master._remove(staging)
+        remove_folder(staging)
         raise
-    master._swap(staging, folder)
+    swap_folder(staging, folder, "the render")
 
     at = now()
     width, height = short_timeline.SIZE

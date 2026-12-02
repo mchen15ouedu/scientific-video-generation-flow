@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 import time
 from pathlib import Path
+
+from media_pipeline.errors import PipelineError
+from media_pipeline.paths import replaced_dir
 
 
 def fingerprint(path: Path) -> dict:
@@ -40,3 +44,29 @@ def write_text_atomic(path: Path, text: str) -> None:
             if attempt == 4:
                 raise
             time.sleep(0.2)
+
+
+def swap_folder(staging: Path, folder: Path, what: str, *, holder: str = "player", nothing: str = "Nothing recorded.") -> None:
+    """Put `staging` in place of `folder` in one step, or leave `folder` untouched and remove
+    `staging`. A failure names `what` was being replaced and the program likely holding a file."""
+    old = replaced_dir(folder)
+    remove_folder(old)
+    try:
+        if folder.exists():
+            folder.rename(old)
+        staging.rename(folder)
+    except OSError as error:
+        if old.exists() and not folder.exists():
+            old.rename(folder)
+        remove_folder(staging)
+        raise PipelineError(
+            f"Could not replace {what} in {folder} ({error}). Close any {holder} holding one of its files, "
+            f"then retry. {nothing}"
+        ) from error
+    remove_folder(old)
+
+
+def remove_folder(path: Path) -> None:
+    """Delete a folder and everything in it, if it is there."""
+    if path.exists():
+        shutil.rmtree(path)

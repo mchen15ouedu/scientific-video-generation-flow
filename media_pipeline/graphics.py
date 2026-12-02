@@ -16,15 +16,14 @@ is laid out from the Narration (`timeline`), where it replaces the Segment's tit
 from __future__ import annotations
 
 import json
-import shutil
 from datetime import date
 from pathlib import Path
 
 from media_pipeline import brand, charts, datasets, layout, maps, remotion
 from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
-from media_pipeline.files import read_text_exact, write_text_atomic
-from media_pipeline.paths import Paths, replaced_dir, staging_dir
+from media_pipeline.files import read_text_exact, remove_folder, swap_folder, write_text_atomic
+from media_pipeline.paths import Paths, staging_dir
 from media_pipeline.production_doc import write_section
 from media_pipeline.registry import Production, Registry
 from media_pipeline.timed_script import DATA_KINDS
@@ -119,7 +118,7 @@ def build(paths: Paths, production: Production, spec) -> dict:
 
     folder = paths.graphics_dir(code)
     staging = staging_dir(folder)
-    _remove(staging)
+    remove_folder(staging)
     (staging / "raw").mkdir(parents=True)
     built, skipped, stills = [], [], []
     try:
@@ -161,9 +160,9 @@ def build(paths: Paths, production: Production, spec) -> dict:
             if missing:
                 raise PipelineError(f"Remotion reported success but wrote no {', '.join(missing)}. Nothing recorded.")
     except BaseException:
-        _remove(staging)
+        remove_folder(staging)
         raise
-    _swap(staging, folder)
+    swap_folder(staging, folder, "the graphics", holder="viewer")
 
     record = {"schema": SCHEMA_VERSION, "code": code, "built": at, "shots": built, "skipped": skipped,
               "peak_memory_gb": peak}
@@ -496,30 +495,6 @@ def _is_time(text: str) -> bool:
         return len(text) == 10 and bool(date.fromisoformat(text))
     except ValueError:
         return False
-
-
-def _swap(staging: Path, folder: Path) -> None:
-    """Put the new graphics in place of the old in one step, or leave the old untouched."""
-    old = replaced_dir(folder)
-    _remove(old)
-    try:
-        if folder.exists():
-            folder.rename(old)
-        staging.rename(folder)
-    except OSError as error:
-        if old.exists() and not folder.exists():
-            old.rename(folder)
-        _remove(staging)
-        raise PipelineError(
-            f"Could not replace the graphics in {folder} ({error}). Close any viewer holding one of its files, "
-            "then retry. Nothing recorded."
-        ) from error
-    _remove(old)
-
-
-def _remove(path: Path) -> None:
-    if path.exists():
-        shutil.rmtree(path)
 
 
 def check_ready(paths: Paths, production: Production) -> None:

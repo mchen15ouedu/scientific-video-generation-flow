@@ -20,9 +20,9 @@ from pathlib import Path
 from media_pipeline import audio, brand, graphics, remotion, timeline
 from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
-from media_pipeline.files import fingerprint, read_text_exact, write_text_atomic
+from media_pipeline.files import fingerprint, read_text_exact, remove_folder, swap_folder, write_text_atomic
 from media_pipeline.narration import AUDIO_TYPES, RECORDING_NAME
-from media_pipeline.paths import Paths, replaced_dir, staging_dir
+from media_pipeline.paths import Paths, staging_dir
 from media_pipeline.production_doc import write_section
 from media_pipeline.registry import Production, Registry
 
@@ -133,7 +133,7 @@ def render(paths: Paths, production: Production, *, cuts: list[str] = (), layout
 
     folder = paths.master_dir(code, layout)
     staging = staging_dir(folder)
-    _remove(staging)
+    remove_folder(staging)
     public = staging / "public"
     (public / "narration").mkdir(parents=True)
     try:
@@ -150,9 +150,9 @@ def render(paths: Paths, production: Production, *, cuts: list[str] = (), layout
         if not out.is_file():
             raise PipelineError(f"Remotion reported success but wrote no {out.name}. Nothing recorded.")
     except BaseException:
-        _remove(staging)
+        remove_folder(staging)
         raise
-    _swap(staging, folder)
+    swap_folder(staging, folder, "the render")
     out = folder / "master.mp4"
     result = {
         "code": code,
@@ -238,25 +238,6 @@ def _where(line_id: str) -> str:
     return f"Segment {segment.removeprefix('seg')}, line {line.removeprefix('l')}"
 
 
-def _swap(staging: Path, folder: Path) -> None:
-    """Put the new render in place of the old in one step, or leave the old untouched."""
-    old = replaced_dir(folder)
-    _remove(old)
-    try:
-        if folder.exists():
-            folder.rename(old)
-        staging.rename(folder)
-    except OSError as error:
-        if old.exists() and not folder.exists():
-            old.rename(folder)
-        _remove(staging)
-        raise PipelineError(
-            f"Could not replace the render in {folder} ({error}). Close any player holding one of its files, "
-            "then retry. Nothing recorded."
-        ) from error
-    _remove(old)
-
-
 def _cut_wav(source: Path, out: Path, kept: list[tuple[float, float]]) -> None:
     """Copy the stretches `kept` (seconds) of a WAV into a new one, sample-exact."""
     with wave.open(str(source), "rb") as reader, wave.open(str(out), "wb") as writer:
@@ -303,7 +284,3 @@ def _read(path: Path, what: str) -> dict:
         raise PipelineError(f"{path} has schema {record.get('schema')!r}; this stage reads schema 1. Nothing written.")
     return record
 
-
-def _remove(path: Path) -> None:
-    if path.exists():
-        shutil.rmtree(path)
