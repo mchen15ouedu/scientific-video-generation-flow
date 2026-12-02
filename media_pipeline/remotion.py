@@ -26,6 +26,7 @@ import time
 from pathlib import Path
 
 from media_pipeline.errors import PipelineError
+from media_pipeline.files import write_text_atomic
 from media_pipeline.paths import REPO_ROOT, Paths
 
 SOURCE = REPO_ROOT / "remotion"
@@ -70,8 +71,7 @@ def prepare(paths: Paths) -> Path:
     if not stamp.is_file() or stamp.read_text(encoding="utf-8") != installed:
         npm = Path(node).parent / "node_modules" / "npm" / "bin" / "npm-cli.js"
         _run([node, str(npm), "ci", "--no-fund", "--no-audit"], cwd=work, log=work / "install.log")
-        stamp.parent.mkdir(exist_ok=True)
-        stamp.write_text(installed, encoding="utf-8")
+        write_text_atomic(stamp, installed)
     _run([node, "render.mjs", "browser"], cwd=work, log=work / "browser.log")
     return work
 

@@ -224,7 +224,8 @@ def _make(paths, code, script, recordings, model, staging: Path, work: Path) -> 
     for part in parts:
         made[part["kind"]].append(_cut_part(part, chosen, heard, staging, work))
     _remove(work)
-    (staging / "transcript.json").write_text(
+    write_text_atomic(
+        staging / "transcript.json",
         json.dumps(
             [
                 {"recording": recording.name,
@@ -233,8 +234,7 @@ def _make(paths, code, script, recordings, model, staging: Path, work: Path) -> 
                 for n, recording in enumerate(recordings)
             ],
             indent=1, ensure_ascii=False,
-        ),
-        encoding="utf-8",
+        ) + "\n",
     )
 
     words_of = {line["id"]: line for part in parts for line in part["lines"]}
