@@ -23,13 +23,12 @@ from __future__ import annotations
 
 import json
 import math
-import re
 import wave
 from array import array
 from dataclasses import dataclass
 from pathlib import Path
 
-from media_pipeline import audio, estimates, takes, transcriber
+from media_pipeline import audio, drops, estimates, takes, transcriber
 from media_pipeline.clock import mmss, now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import fingerprint, read_text_exact, remove_folder, swap_folder, write_text_atomic
@@ -41,8 +40,6 @@ from media_pipeline.timed_script import line_label
 SECTION = "Narration"
 AFTER = "Timed Script"
 SCHEMA_VERSION = 1
-AUDIO_TYPES = (".m4a", ".mp3", ".wav", ".aac", ".flac", ".ogg", ".opus", ".mp4", ".3gp", ".amr", ".webm", ".wma")
-RECORDING_NAME = re.compile(r"(P\d{3,})(?!\d)", re.IGNORECASE)
 CUT_RATE = 48_000  # recordings are decoded to this rate before cutting
 
 LINE_PAD = 0.25  # seconds of room tone kept before and after each sentence
@@ -64,16 +61,7 @@ class Piece:
 
 def recordings_by_production(paths: Paths) -> dict[str, list[Path]]:
     """Audio files in the Narration Drop whose names start with a Production code, oldest first."""
-    found: dict[str, list[Path]] = {}
-    if paths.narration_drop.is_dir():
-        for path in paths.narration_drop.iterdir():
-            match = RECORDING_NAME.match(path.name)
-            if match and path.is_file() and path.suffix.lower() in AUDIO_TYPES:
-                found.setdefault(match.group(1).upper(), []).append(path)
-    return {
-        code: sorted(files, key=lambda path: (path.stat().st_mtime, path.name.lower()))
-        for code, files in sorted(found.items())
-    }
+    return drops.by_production(paths.narration_drop)
 
 
 def list_drop(paths: Paths, registry: Registry) -> dict:

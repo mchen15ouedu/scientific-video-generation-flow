@@ -16,11 +16,10 @@ import json
 import shutil
 from pathlib import Path
 
-from media_pipeline import audio, brand, graphics, remotion, timeline
+from media_pipeline import audio, brand, drops, graphics, remotion, timeline
 from media_pipeline.clock import mmss, now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import fingerprint, read_record, read_text_exact, remove_folder, swap_folder, write_text_atomic
-from media_pipeline.narration import AUDIO_TYPES, RECORDING_NAME
 from media_pipeline.paths import Paths, staging_dir
 from media_pipeline.production_doc import cell, write_section
 from media_pipeline.registry import RELEASE_APPROVAL, Production, Registry
@@ -35,14 +34,8 @@ LAYOUTS = tuple(remotion.COMPOSITIONS)
 
 def music_track(paths: Paths, code: str) -> Path | None:
     """The newest audio file in the Music Drop named after the Production, if any."""
-    if not paths.music_drop.is_dir():
-        return None
-    found = [
-        path for path in paths.music_drop.iterdir()
-        if path.is_file() and path.suffix.lower() in AUDIO_TYPES
-        and (match := RECORDING_NAME.match(path.name)) and match.group(1).upper() == code
-    ]
-    return max(found, key=lambda path: (path.stat().st_mtime, path.name.lower()), default=None)
+    tracks = drops.by_production(paths.music_drop).get(code)
+    return tracks[-1] if tracks else None
 
 
 def add_music(paths: Paths, production: Production, source: Path) -> dict:
@@ -51,10 +44,9 @@ def add_music(paths: Paths, production: Production, source: Path) -> dict:
     code = production.code
     if not source.is_file():
         raise PipelineError(f"No file at {source}. Nothing written.")
-    if source.suffix.lower() not in AUDIO_TYPES:
-        raise PipelineError(f"{source.name} is not an audio file ({', '.join(AUDIO_TYPES)}). Nothing written.")
-    match = RECORDING_NAME.match(source.name)
-    name = source.name if match and match.group(1).upper() == code else f"{code}-{source.name}"
+    if source.suffix.lower() not in drops.AUDIO_TYPES:
+        raise PipelineError(f"{source.name} is not an audio file ({', '.join(drops.AUDIO_TYPES)}). Nothing written.")
+    name = source.name if drops.production_code(source) == code else f"{code}-{source.name}"
     paths.music_drop.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, paths.music_drop / name)
     return {"code": code, "music": name, "drop": str(paths.music_drop)}

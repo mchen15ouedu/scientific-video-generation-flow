@@ -30,6 +30,7 @@ media_pipeline/            Python package, one module per concept
   transcriber.py           the one door to speech recognition (WhisperX, CPU)
   audio.py                 the one door to ffmpeg: decode, noise reduction, loudness
   takes.py                 finding each line's takes in a transcript; keeping the last clean one
+  drops.py                 the Narration and Music Drops: audio files by the Production they are named after
   narration.py             Narration stage, deterministic half: cut, clean, record, report
   brand.py                 the channel brand as renders read it: the chosen style, or the plain fallback
   timeline.py              the Master's timeline: cuts on real Segment timings, sentence cuts, music volume
