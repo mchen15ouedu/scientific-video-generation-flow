@@ -306,6 +306,12 @@ def _chart_problems(chart: dict, where: str, source: dict) -> list[str]:
                 f"{source.get('link')!r}, not {agency}'s sites ({', '.join(datasets.agency_hosts(provider))}). "
                 "Fetch the dataset the Source names."
             )
+        elif not datasets.names_dataset(source, provider, chart["data"]):
+            named = datasets.dataset_name(provider, chart["data"])
+            found.append(
+                f"{where}: the chart fetches {provider} data for {named}, but its Source {source['id']} names no "
+                f"{named} in its citation or link. Fetch the dataset the Source names, or skip it with a reason."
+            )
         step = datasets.PROVIDERS[provider].step
         how = chart.get("aggregate", "none")
         if how not in AGGREGATES:
@@ -335,11 +341,13 @@ def _highlight_problems(highlight, where: str) -> list[str]:
 def _map_problems(spec_map: dict, where: str, source: dict) -> list[str]:
     found = [f"{where}: map has no field '{key}' (fields: basins, context, points)."
              for key in sorted(set(spec_map) - {"basins", "context", "points"})]
-    if not datasets.link_is_agencys(source.get("link"), "usgs-wbd"):
+    usgs = datasets.link_is_agencys(source.get("link"), "usgs-wbd")
+    if not usgs:
         found.append(
             f"{where}: maps are drawn from USGS basins and monitoring locations, but its Source {source['id']} links "
             f"to {source.get('link')!r}, not the USGS's sites ({', '.join(datasets.USGS_HOSTS)}). Skip it with a reason."
         )
+    layers_from = len(found)
     for key, least, most, fields in (("basins", 1, MAX_BASINS, ("huc", "label")), ("context", 0, MAX_CONTEXT, ("huc",)),
                                      ("points", 0, MAX_POINTS, ("site", "label"))):
         layer = spec_map.get(key, [])
@@ -357,7 +365,25 @@ def _map_problems(spec_map: dict, where: str, source: dict) -> list[str]:
                 found += datasets.huc_problems(part.get("huc"), label)
             if "label" in part and (not _one_line(part["label"]) or len(part["label"].strip()) > MAX_LABEL):
                 found.append(f"{label}: 'label' must be one line of at most {MAX_LABEL} characters.")
+    if usgs and len(found) == layers_from:
+        found += _map_naming_problems(spec_map, where, source)
     return found
+
+
+def _map_naming_problems(spec_map: dict, where: str, source: dict) -> list[str]:
+    """A map draws from the dataset its Source names: the Watershed Boundary Dataset (by name, or
+    by one of the map's HUCs) or one of the monitoring locations it marks."""
+    hucs = [part["huc"] for key in ("basins", "context") for part in spec_map.get(key, [])]
+    sites = [part["site"] for part in spec_map.get("points", [])]
+    if (any(datasets.names_dataset(source, "usgs-wbd", {"huc": huc}) for huc in hucs)
+            or any(datasets.names_dataset(source, "usgs-site", {"site": site}) for site in sites)):
+        return []
+    marks = f", nor one of the monitoring locations it marks ({', '.join(sites)})" if sites else ""
+    return [
+        f"{where}: its Source {source['id']} names none of the data the map draws: not the Watershed Boundary "
+        f"Dataset or one of the map's HUCs ({', '.join(hucs)}){marks}. Draw the dataset the Source names, or "
+        "skip it with a reason."
+    ]
 
 
 # Fetching and drawing.

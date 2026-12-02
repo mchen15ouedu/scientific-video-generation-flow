@@ -340,6 +340,65 @@ def test_a_spec_with_problems_is_refused_whole_before_anything_is_fetched(worksp
     assert not graphics_folder(workspace).exists() and still_tools.stills == []
 
 
+def other_gauge_than_the_source_names(brief, spec):
+    """S6 names the Vicksburg gauge (07289000); the chart asks for Baton Rouge's (07374000)."""
+    for item in spec["graphics"]:
+        if "chart" in item:
+            item["chart"]["data"]["site"] = "07374000"
+
+
+def other_tide_station_than_the_source_names(brief, spec):
+    """S6 is The Battery's tide-gauge record (8518750); the chart asks for Boston's (8443970)."""
+    brief["sources"][5].update(
+        citation="NOAA Tides and Currents (2026). Sea level trends at The Battery, NY (station 8518750).",
+        link="https://tidesandcurrents.noaa.gov/sltrends/sltrends_station.shtml?id=8518750",
+    )
+    for item in spec["graphics"]:
+        if "chart" in item:
+            item["chart"]["data"] = {"provider": "noaa-coops", "station": "8443970", "start": "2000", "end": "2019"}
+
+
+def other_noaa_dataset_than_the_source_names(brief, spec):
+    """S6 is NOAA's tide-gauge record at The Battery; the chart asks for global temperatures."""
+    brief["sources"][5].update(
+        citation="NOAA Tides and Currents (2026). Sea level trends at The Battery, NY (station 8518750).",
+        link="https://tidesandcurrents.noaa.gov/sltrends/sltrends_station.shtml?id=8518750",
+    )
+    for item in spec["graphics"]:
+        if "chart" in item:
+            item["chart"].update(data={"provider": "ncei-cag", "start": "1900", "end": "2025"}, aggregate="none")
+
+
+def map_source_names_no_basin_or_gauge_it_draws(brief, spec):
+    """S7 is a USGS dataset, but not the Watershed Boundary Dataset or any gauge on the map."""
+    brief["sources"][6].update(
+        citation="U.S. Geological Survey (2024). Estimated use of water in the United States.",
+        link="https://www.usgs.gov/mission-areas/water-resources/science/water-use-united-states",
+    )
+
+
+@pytest.mark.parametrize("change, expected", [
+    (other_gauge_than_the_source_names, ["seg3.shot1", "S6", "site 07374000"]),
+    (other_tide_station_than_the_source_names, ["seg3.shot1", "S6", "station 8443970"]),
+    (other_noaa_dataset_than_the_source_names, ["seg3.shot1", "S6", "Climate at a Glance"]),
+    (map_source_names_no_basin_or_gauge_it_draws, ["seg1.shot1", "S7", "Watershed Boundary Dataset"]),
+], ids=lambda value: getattr(value, "__name__", None))
+def test_a_graphic_is_built_only_from_the_dataset_its_source_names_not_just_the_same_agency(
+    workspace, openalex, data_services, still_tools, change, expected
+):
+    brief, spec = graphics_brief(), graphics_spec()
+    change(brief, spec)
+    graphics_ready_p001(workspace, openalex, brief=brief)
+
+    result = build(workspace, spec)
+
+    assert result.exit_code == 1
+    for text in [*expected, "names"]:
+        assert text in result.err
+    assert [sent for sent in data_services.web.sent if sent.host != "api.openalex.org"] == []
+    assert not (workspace.content / "productions" / "P001" / "graphics.json").exists()
+
+
 def test_a_failed_fetch_writes_nothing_and_keeps_the_graphics_already_built(
     workspace, openalex, data_services, still_tools
 ):

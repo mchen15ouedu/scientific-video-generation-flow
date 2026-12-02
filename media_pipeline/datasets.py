@@ -17,7 +17,9 @@ data, what was asked (URL and parameters), when, and the raw responses, which th
 Graphics stage keeps beside the graphic.
 
 Each provider belongs to an agency (`agency_hosts`): a Source whose link is on one of
-those hosts is that agency's, which is how a graphic is tied to its Source.
+those hosts is that agency's. A graphic is tied to its Source more tightly still: the
+Source must name the very dataset a request fetches (`names_dataset`), by the request's
+site, station or HUC, or by the dataset's own name when it has no such ID.
 """
 
 from __future__ import annotations
@@ -63,6 +65,8 @@ class Provider:
     optional: tuple[str, ...] = ()
     what: str = ""
     step: str = ""  # a series' time step: "day", "month" or "year"
+    named_by: str = ""  # the request field whose value a Source's citation or link must carry
+    titles: tuple[str, ...] = ()  # or the names that mark a Source as this dataset; the first is shown
 
 
 PROVIDERS = {
@@ -75,6 +79,7 @@ PROVIDERS = {
         optional=("parameter", "statistic"),
         what="Daily values at a USGS monitoring location (USGS Water Data APIs).",
         step="day",
+        named_by="site",
     ),
     "noaa-coops": Provider(
         "NOAA", NOAA_HOSTS, "series",
@@ -85,6 +90,7 @@ PROVIDERS = {
         optional=("field", "datum"),
         what="Monthly mean water levels at a NOAA tide gauge (CO-OPS), in metres.",
         step="month",
+        named_by="station",
     ),
     "ncei-cag": Provider(
         "NOAA", NOAA_HOSTS, "series",
@@ -92,6 +98,7 @@ PROVIDERS = {
         what="Global land and ocean annual temperature departure from the 1901-2000 average (NOAA NCEI "
              "Climate at a Glance), in degrees Celsius.",
         step="year",
+        titles=("Climate at a Glance", "climate-at-a-glance"),
     ),
     "nasa-power": Provider(
         "NASA", NASA_HOSTS, "series",
@@ -100,16 +107,20 @@ PROVIDERS = {
          "start": "first day, YYYY-MM-DD (from 1981)", "end": "last day, YYYY-MM-DD"},
         what="Daily values at a point from NASA POWER: gridded model estimates, not station measurements.",
         step="day",
+        titles=("NASA POWER", "power.larc.nasa.gov", "POWER Project", "Prediction Of Worldwide Energy Resources"),
     ),
     "usgs-wbd": Provider(
         "U.S. Geological Survey", USGS_HOSTS, "shape",
         {"huc": "hydrologic unit code of 2, 4, 6, 8, 10 or 12 digits"},
         what="A basin's outline from the USGS Watershed Boundary Dataset.",
+        named_by="huc",
+        titles=("Watershed Boundary Dataset", "watershed-boundary-dataset", "WBD"),
     ),
     "usgs-site": Provider(
         "U.S. Geological Survey", USGS_HOSTS, "point",
         {"site": "USGS monitoring location number, such as 07289000"},
         what="Where a USGS monitoring location is, and its name.",
+        named_by="site",
     ),
 }
 SERIES_PROVIDERS = tuple(name for name, provider in PROVIDERS.items() if provider.gives == "series")
@@ -166,9 +177,16 @@ def describe() -> dict:
     """The providers as `graphics plan` prints them for Claude."""
     return {
         name: {"agency": p.agency, "gives": p.gives, "what": p.what, "fields": p.fields,
-               "optional": list(p.optional), "source_link_hosts": list(p.hosts)}
+               "optional": list(p.optional), "source_link_hosts": list(p.hosts),
+               "source_names": _how_named(p)}
         for name, p in PROVIDERS.items()
     }
+
+
+def _how_named(provider: Provider) -> str:
+    ways = [f"its {provider.named_by}"] if provider.named_by else []
+    ways += [f'"{provider.titles[0]}"'] if provider.titles else []
+    return f"the Source's citation or link carries {' or '.join(ways)}"
 
 
 def agency_hosts(provider: str) -> tuple[str, ...]:
@@ -179,6 +197,23 @@ def link_is_agencys(link: str | None, provider: str) -> bool:
     """Whether a Source's link is on one of the provider's agency hosts (or under one)."""
     host = (urlsplit(link or "").hostname or "").lower()
     return any(host == known or host.endswith("." + known) for known in PROVIDERS[provider].hosts)
+
+
+def names_dataset(source: dict, provider: str, request: dict) -> bool:
+    """Whether a Source names the dataset a request fetches: its citation or link carries the
+    request's site, station or HUC as a whole number, or one of the dataset's own names."""
+    known = PROVIDERS[provider]
+    text = f"{source.get('citation') or ''} {source.get('link') or ''}".lower()
+    value = str(request.get(known.named_by) or "") if known.named_by else ""
+    if value and re.search(rf"(?<!\d){re.escape(value)}(?!\d)", text):
+        return True
+    return any(re.search(rf"(?<![a-z0-9]){re.escape(title.lower())}(?![a-z0-9])", text) for title in known.titles)
+
+
+def dataset_name(provider: str, request: dict) -> str:
+    """How a refusal names the dataset a request fetches: "site 07289000", "Climate at a Glance"."""
+    known = PROVIDERS[provider]
+    return f"{known.named_by} {request[known.named_by]}" if known.named_by else known.titles[0]
 
 
 # Checking a request before anything is fetched.
