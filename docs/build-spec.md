@@ -69,8 +69,9 @@ A step-by-step checklist will be provided for each item.
 - Switch Instagram to a Creator account, and create a Meta developer app using "Instagram API with Instagram Login".
 - Create a Google Cloud project:
   - enable the Docs, Drive, Gmail and YouTube Data APIs
-  - set the OAuth consent screen to External and switch it to **In production** (in Testing mode, logins expire after 7 days)
+  - create the app in Google's **Personal mode**, decided 2026-12-02 in place of External + In production. Only the creator's account can sign in, there is no unverified-app screen, and the login doesn't expire after 7 days
   - create a desktop OAuth client
+  - `scripts/setup-google.sh` walks through all of this
 - Open a Higgsfield account, add a prepaid balance and create an API key.
 - Install Node.js LTS and ffmpeg. Neither is on the machine as of 2026-11-30.
 - Install MacroDroid on the phone.

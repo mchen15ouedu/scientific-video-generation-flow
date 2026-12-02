@@ -25,6 +25,11 @@ narration = [
 render = [
     "psutil>=6",  # measures the render's peak memory and stops it past the limit
 ]
+# Google sign-in (ticket 05): the Desktop OAuth client's browser sign-in and the login's refresh.
+google = [
+    "google-auth-oauthlib>=1.2,<2",  # pulls google-auth and requests
+    "truststore>=0.10",  # the OU network needs the Windows certificate store
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

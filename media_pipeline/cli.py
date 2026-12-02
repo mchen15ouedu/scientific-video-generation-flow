@@ -15,6 +15,7 @@ from pathlib import Path
 from media_pipeline import (
     datasets,
     full_text,
+    google_login,
     graphics,
     master,
     narration,
@@ -71,7 +72,31 @@ def _parser() -> argparse.ArgumentParser:
     _add_graphics_commands(commands)
     _add_narration_commands(commands)
     _add_render_commands(commands)
+    _add_google_commands(commands)
     return parser
+
+
+def _add_google_commands(commands) -> None:
+    google = commands.add_parser("google", help="The pipeline's sign-in to the creator's Google account (ticket 05)")
+    steps = google.add_subparsers(required=True, metavar="step")
+    sign_in = steps.add_parser(
+        "login", help="Sign in through the browser with the Desktop OAuth client and save the login under <data>/secrets"
+    )
+    sign_in.set_defaults(handler=_google_login)
+    check = steps.add_parser(
+        "check", help="Refresh the saved login, ask Drive whose it is, and report how long it has lasted"
+    )
+    check.set_defaults(handler=_google_check)
+
+
+def _google_login(args) -> int:
+    _print_json(google_login.login(load_paths()))
+    return 0
+
+
+def _google_check(args) -> int:
+    _print_json(google_login.check(load_paths()))
+    return 0
 
 
 def _add_graphics_commands(commands) -> None:

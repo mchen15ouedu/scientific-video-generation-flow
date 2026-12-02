@@ -53,6 +53,13 @@ content/                   Idea Inbox, registry, Production Docs, creator's pape
 - Tests: `C:\media_pipeline_data\venv\Scripts\python.exe -m pytest` from the repo root. Fast and offline: ffmpeg, WhisperX, Node and the data services are faked. `-m slow` runs the tests that use the real ffmpeg, and Remotion on Node, on short synthetic clips (the Remotion ones render from the installed working copy under `C:\media_pipeline_data\remotion`; `tests/test_shorts_render.py` and `tests/test_graphics_real.py` use `MEDIA_PIPELINE_DATA`'s `remotion/` instead when that is set, so a sample data root whose `remotion/node_modules` is a junction to the installed one leaves the shared working copy alone), and ask each data service a small real question.
 - Narration stage tools: ffmpeg from winget (`winget install --id Gyan.FFmpeg -e --source winget`), and WhisperX with the CPU build of torch in the venv (the `narration` extra in `pyproject.toml` has the exact command). Model weights download on first use into `<data>/models`.
 - Render stage tools: Node.js LTS from winget (`winget install --id OpenJS.NodeJS.LTS -e --source winget`; Node 26 here), ffmpeg, and psutil in the venv (the `render` extra). Remotion's npm packages (pinned in `remotion/package.json` and `package-lock.json`) and its headless Chrome are installed by the first `render master`, under `<data>/remotion`.
+- Google sign-in: google-auth-oauthlib in the venv (the `google` extra). `scripts/setup-google.sh` (run in Git Bash) walks the creator through the one-time setup:
+  - a Google Cloud project in Personal mode, with its Docs, Drive, Gmail and YouTube Data APIs enabled
+  - a Desktop OAuth client, whose file goes to `<data>/secrets/google-oauth-client.json`
+  - `google login`, the browser sign-in, which saves the login to `<data>/secrets/google-login.json`
+  - `google check`, which refreshes the login and asks Drive whose it is
+
+  Personal mode means only the creator's account can sign in, with no unverified-app screen and no 7-day expiry. The login asks for three scopes: `drive.file` (the Docs and folders the pipeline makes), `drive.readonly` (recordings in the Drive Narration Drop) and `gmail.send` (the alert to the creator). YouTube gets its own sign-in once the channel exists.
 - CLI: `C:\media_pipeline_data\venv\Scripts\python.exe -m media_pipeline --help` from the repo root.
 
 ## Paths
@@ -63,6 +70,8 @@ content/                   Idea Inbox, registry, Production Docs, creator's pape
 | data | media files, the Narration Drop, the Music Drop, model weights, the Remotion working copy | `C:\media_pipeline_data` | `MEDIA_PIPELINE_DATA` |
 | estimates | default speaking pace and cost rates (one file) | `<repo>/config/estimates.toml` | `MEDIA_PIPELINE_ESTIMATES` |
 | brand | the channel brand every render reads (one file) | `<repo>/brand/brand.json` | `MEDIA_PIPELINE_BRAND` |
+
+Credentials live in `<data>/secrets/`, outside the repo and OneDrive: the Google OAuth client file and the pipeline's Google login. Never put them in the repo.
 
 The data root is refused if it is inside OneDrive. Per Production: the doc is at `content/productions/P###/production-doc.md`, the checked Research Brief at `content/productions/P###/research-brief.json`, the checked Timed Script at `content/productions/P###/timed-script.json`, the Graphics record at `content/productions/P###/graphics.json`, the Narration record at `content/productions/P###/narration.json`, the Master record at `content/productions/P###/master.json`, the Shorts record at `content/productions/P###/shorts.json`, media in `<data>/productions/P###/`, full text read for research in `<data>/productions/P###/research/`, graphics in `<data>/productions/P###/graphics/`, clean Narration in `<data>/productions/P###/narration/`, the Master in `<data>/productions/P###/master/`, and the Shorts in `<data>/productions/P###/shorts/`. Recordings arrive in the Narration Drop, `<data>/narration-drop/`; music tracks in the Music Drop, `<data>/music-drop/`. The Remotion working copy is `<data>/remotion/`. Get every path from `media_pipeline.paths.load_paths()`; never build one by hand.
 

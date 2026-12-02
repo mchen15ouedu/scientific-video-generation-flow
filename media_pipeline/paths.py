@@ -146,6 +146,21 @@ class Paths:
         cut to fit 60 seconds and what waits for Release Approval. Later stages read it (never the doc)."""
         return self.content_root / "productions" / code / "shorts.json"
 
+    @property
+    def secrets_dir(self) -> Path:
+        """Credentials, outside the repo and OneDrive: the Google OAuth client file and the login."""
+        return self.data_root / "secrets"
+
+    @property
+    def google_client(self) -> Path:
+        """The Desktop OAuth client the creator downloaded from their Personal-mode Google Cloud project."""
+        return self.secrets_dir / "google-oauth-client.json"
+
+    @property
+    def google_login(self) -> Path:
+        """The pipeline's login to the creator's Google account: when it signed in, as whom, and the token."""
+        return self.secrets_dir / "google-login.json"
+
     def shorts_dir(self, code: str) -> Path:
         """The rendered Shorts (short1.mp4, ...), each with the timeline it was rendered from and
         the audio Remotion played (short1/, ...)."""
