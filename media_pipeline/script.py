@@ -83,6 +83,35 @@ def write(paths: Paths, production: Production, script) -> dict:
     }
 
 
+def check_approvable(paths: Paths, production: Production) -> None:
+    """Refuse Script Approval for a Production with nothing to approve: a Parked Question, or no
+    valid Timed Script (none written, or its timed-script.json gone or unreadable)."""
+    code = production.code
+    research = production.research
+    if research is not None and "parked" in research:
+        raise PipelineError(
+            f"{code}'s Question was Parked by the research stage ({research['parked']}), so it has no Timed Script "
+            "to approve. Nothing recorded."
+        )
+    if production.script is None:
+        raise PipelineError(
+            f"{code} has no Timed Script yet, so there is nothing to approve; /script {code} writes it. Nothing recorded."
+        )
+    path = paths.timed_script(code)
+    try:
+        record = json.loads(read_text_exact(path))
+    except (OSError, json.JSONDecodeError) as error:
+        raise PipelineError(
+            f"The registry says {code} has a Timed Script, but {path} cannot be read ({error}); run /script {code} "
+            "again, then approve. Nothing recorded."
+        ) from error
+    if not isinstance(record, dict) or record.get("schema") != timed_script.SCHEMA_VERSION or record.get("code") != code:
+        raise PipelineError(
+            f"{path} is not {code}'s Timed Script (schema {timed_script.SCHEMA_VERSION}); run /script {code} again, "
+            "then approve. Nothing recorded."
+        )
+
+
 def _doc_text(paths: Paths, production: Production) -> str:
     doc = paths.production_doc(production.code)
     if not doc.exists():

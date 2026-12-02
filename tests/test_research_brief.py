@@ -13,6 +13,7 @@ import pytest
 from fake_web import body_response
 from research_samples import brief_works, tiny_pdf, valid_brief
 from samples import doc_of, handle_sample_inbox, sections
+from script_samples import approve_style_guide, valid_script, write_script
 
 
 @pytest.fixture
@@ -471,7 +472,9 @@ def test_rewriting_a_brief_before_script_approval_replaces_it(p001):
 )
 def test_after_script_approval_the_research_brief_cannot_change(p001, command):
     write_brief(p001, valid_brief())
-    p001.run("approve-script", "P001")
+    approve_style_guide(p001)
+    assert write_script(p001, valid_script()).exit_code == 0
+    assert p001.run("approve-script", "P001").exit_code == 0
     approved_doc = doc_of(p001, "P001")
     if command[1] == "write":
         path = p001.root / "revised.json"

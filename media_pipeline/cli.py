@@ -450,6 +450,7 @@ def _approve_script(args) -> int:
             f"(recorded {production.script_approval['at']}): {production.question}"
         )
         return 0
+    script.check_approvable(paths, production)
     registry.record_script_approval(production.code, now())
     registry.save()
     print(f"Script Approval recorded for {production.code}: {production.question}")

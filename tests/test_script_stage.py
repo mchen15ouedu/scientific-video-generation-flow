@@ -8,7 +8,14 @@ creator's approved Style Guide.
 import json
 
 import pytest
-from script_samples import approve_style_guide, draft_style_guide, researched_p001, style_guide_path
+from script_samples import (
+    approve_style_guide,
+    draft_style_guide,
+    researched_p001,
+    style_guide_path,
+    valid_script,
+    write_script,
+)
 
 
 @pytest.fixture
@@ -113,7 +120,8 @@ def test_an_implausible_measured_pace_is_refused_rather_than_used(ready):
 
 
 def test_after_script_approval_the_timed_script_cannot_change(ready):
-    ready.run("approve-script", "P001")
+    assert write_script(ready, valid_script()).exit_code == 0
+    assert ready.run("approve-script", "P001").exit_code == 0
 
     result = ready.run("script", "prepare", "P001")
 
