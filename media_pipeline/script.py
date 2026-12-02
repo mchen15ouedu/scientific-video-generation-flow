@@ -117,7 +117,7 @@ def check_approvable(paths: Paths, production: Production) -> None:
 def _doc_text(paths: Paths, production: Production) -> str:
     doc = paths.production_doc(production.code)
     if not doc.exists():
-        raise PipelineError(f"No Production Doc at {doc}; run `pickup apply` with {{}} to recreate it. Nothing written.")
+        raise PipelineError(f"No Production Doc at {doc}; run `pickup apply` to recreate it (with {{}}, or with decisions for any new Ideas waiting, since every run recreates missing docs). Nothing written.")
     text = read_text_exact(doc)
     if not has_section(text, SECTION):
         raise PipelineError(f"{doc} has no '## {SECTION}' heading; put it back, then retry. Nothing written.")

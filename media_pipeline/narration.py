@@ -106,7 +106,7 @@ def process(paths: Paths, production: Production, *, model: str = transcriber.DE
     script = _timed_script(paths, code)
     doc = paths.production_doc(code)
     if not doc.exists():
-        raise PipelineError(f"No Production Doc at {doc}; run `pickup apply` with {{}} to recreate it. Nothing written.")
+        raise PipelineError(f"No Production Doc at {doc}; run `pickup apply` to recreate it (with {{}}, or with decisions for any new Ideas waiting, since every run recreates missing docs). Nothing written.")
     recordings = recordings_by_production(paths).get(code)
     if not recordings:
         raise PipelineError(
