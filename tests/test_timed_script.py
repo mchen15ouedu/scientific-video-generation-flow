@@ -187,6 +187,15 @@ def hook_on_two_sentences(script):
     script["shorts"][0]["hook"]["text"] = "Rivers bend. Here is why."
 
 
+def short_under_30_seconds(script):
+    segment(script, "seg5")["lines"][4:6] = []  # Short 3: 12 + 62 words, 29.6 s
+    segment(script, "seg5")["shots"][1]["lines"] = [5]
+
+
+def short_over_60_seconds(script):
+    segment(script, "seg4")["lines"] += filler(4)  # Short 2: 8 + 155 words, 65.2 s
+
+
 # Follow-up candidates.
 
 
@@ -252,6 +261,8 @@ def assert_refused_and_nothing_written(workspace, result, *expected_in_error):
         (short_without_its_small_question, ["Short 3", "small question"]),
         (short_question_not_a_question, ["Short 2", "small question"]),
         (hook_on_two_sentences, ["Short 1 hook", "more than one sentence"]),
+        (short_under_30_seconds, ["Short 3", "29.6 s", "74 words", "30 to 60 s", "75 to 150 words"]),
+        (short_over_60_seconds, ["Short 2", "65.2 s", "163 words", "30 to 60 s", "75 to 150 words"]),
         (three_follow_ups, ["3 Follow-up candidates", "4 to 5"]),
         (six_follow_ups, ["6 Follow-up candidates", "4 to 5"]),
         (follow_ups_mostly_new, ["Only 2 of 4", "What the evidence doesn't say"]),
@@ -388,17 +399,6 @@ def test_the_hooks_for_the_three_shorts_come_after_the_segments_with_the_segment
         "· about 0:42\n"
         "   Hook: Sometimes a river takes a shortcut and leaves a whole lake behind. [S2]\n"
     ) in hooks
-
-
-def test_a_short_estimated_outside_30_to_60_seconds_is_marked_for_the_creator(ready):
-    script = valid_script()
-    segment(script, "seg5")["lines"][4:6] = []  # Short 3: 12 + 62 words, 29.6 s
-    segment(script, "seg5")["shots"][1]["lines"] = [5]
-
-    result = write_script(ready, script)
-
-    assert result.exit_code == 0, result.err
-    assert "· about 0:30 (Shorts run 30–60 s)" in timed_script_section(ready)
 
 
 def test_follow_up_candidates_are_listed_for_the_creator_to_keep_rewrite_or_replace(ready):

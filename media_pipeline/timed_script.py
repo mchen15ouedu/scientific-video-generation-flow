@@ -67,7 +67,10 @@ def check(script, *, source_ids: set[str], peg_ids: set[str], pace: Pace) -> lis
     found += _segment_problems(segments, source_ids, peg_ids)
     if not found:
         found += _timing_problems(segments, pace)
-    found += _short_problems(script["shorts"], segments, source_ids, peg_ids)
+    short_found = _short_problems(script["shorts"], segments, source_ids, peg_ids)
+    found += short_found
+    if not short_found:
+        found += _short_length_problems(script["shorts"], segments, pace)
     found += _follow_up_problems(script["follow_ups"])
     return found
 
@@ -300,6 +303,23 @@ def _short_problems(shorts: list[dict], segments: list[dict], source_ids: set[st
     return found
 
 
+def _short_length_problems(shorts: list[dict], segments: list[dict], pace: Pace) -> list[str]:
+    """A Short, its Hook plus its Segments, must be estimated at 30 to 60 s at the pace."""
+    words_of = {segment["id"]: _segment_words(segment) for segment in segments}
+    low, high = SHORT_SECONDS
+    found = []
+    for number, short in enumerate(shorts, 1):
+        words = word_count(short["hook"]["text"]) + sum(words_of[sid] for sid in short["segments"])
+        seconds = pace.seconds(words)
+        if not low <= seconds <= high:
+            found.append(
+                f"Short {number} is estimated at about {seconds:.1f} s ({words} words with its Hook at "
+                f"{pace.words_per_minute:g} words/min); a Short runs {low} to {high} s, which is {pace.words(low)} to "
+                f"{pace.words(high)} words."
+            )
+    return found
+
+
 # Follow-up candidates.
 
 
@@ -522,10 +542,7 @@ def render(record: dict, estimates: Estimates) -> str:
     for number, short in enumerate(record["shorts"], 1):
         covered = ", ".join(f"{titles[sid][0]} ({titles[sid][1]})" for sid in short["segments"])
         plural = "s" if len(short["segments"]) > 1 else ""
-        low, high = SHORT_SECONDS
         length = f"about {_clock(short['estimated_seconds'])}"
-        if not low <= short["estimated_seconds"] <= high:
-            length += f" (Shorts run {low}–{high} s)"
         lines += [
             f"{number}. **Short {number}** · Segment{plural} {covered} · \"{short['question']}\" · {length}",
             f"   Hook: {_spoken(short['hook'])}",

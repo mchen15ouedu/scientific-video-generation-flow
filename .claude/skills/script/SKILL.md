@@ -35,7 +35,7 @@ It prints the Question, the paths of the Research Brief (`brief`) and the Style 
 
 ## 4. Write the script
 
-Write the Master as the Style Guide says, applying every rule to every Segment, then plan its Shots, Shorts and Follow-up candidates. The budgets from `prepare` are hard limits the CLI enforces: the whole narration runs `master_min` to `master_max` words, and the Question and short answer together fit in `question_and_short_answer_max` words.
+Write the Master as the Style Guide says, applying every rule to every Segment, then plan its Shots, Shorts and Follow-up candidates. The budgets from `prepare` are hard limits the CLI enforces: the whole narration runs `master_min` to `master_max` words, the Question and short answer together fit in `question_and_short_answer_max` words, and each Short, its Hook plus its Segments, runs `short_min` to `short_max` words.
 
 ```bash
 C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline script write P### - <<'EOF'

@@ -36,6 +36,8 @@ def prepare(paths: Paths, production: Production) -> dict:
             "master_max": pace.words(timed_script.MASTER_SECONDS[1]),
             "question_and_short_answer_max": pace.words(timed_script.SHORT_ANSWER_BY_SECONDS),
             "ai_shots_max": pace.words(timed_script.AI_SECONDS_MAX),
+            "short_min": pace.words(timed_script.SHORT_SECONDS[0]),
+            "short_max": pace.words(timed_script.SHORT_SECONDS[1]),
         },
     }
 

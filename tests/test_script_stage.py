@@ -36,6 +36,8 @@ def test_prepare_gives_the_word_budgets_at_the_default_pace_until_one_is_measure
         "master_max": 1050,  # 7 min
         "question_and_short_answer_max": 75,  # the short answer ends by 0:30
         "ai_shots_max": 450,  # about 3 min of AI Shots per Production
+        "short_min": 75,  # each Short, Hook plus Segments, runs 30 to 60 s
+        "short_max": 150,
     }
     assert plan["brief"].endswith("research-brief.json")
     assert plan["style_guide"] == str(style_guide_path(ready))
