@@ -56,8 +56,8 @@ def build(script: dict, narration: dict, short_id: str, *, title_card: dict, cap
     t = hook["seconds"]
     for segment_id in short["segments"]:
         part = parts[segment_id]
-        kept = _kept_lines(part, cuts)
-        seconds = _r(part["seconds"] - _cut_seconds(part, cuts))
+        kept = timeline.kept_lines(part, cuts)
+        seconds = _r(part["seconds"] - timeline.cut_seconds(part, cuts))
         played.append({"id": segment_id, "file": f"narration/{part['file']}", "start": _r(t), "seconds": seconds})
         visuals += _shots(planned[segment_id], kept, t, _r(t + seconds), assets, graphics)
         spoken += [(line, t, shift) for line, shift in kept]
@@ -97,7 +97,7 @@ def short_seconds(script: dict, narration: dict, short_id: str, cuts=()) -> floa
     parts = {part["id"]: part for part in narration["segments"] + narration["hooks"]}
     t = parts[short["hook"]["id"]]["seconds"]
     for segment_id in short["segments"]:
-        t = _r(t + _r(parts[segment_id]["seconds"] - _cut_seconds(parts[segment_id], cuts)))
+        t = _r(t + _r(parts[segment_id]["seconds"] - timeline.cut_seconds(parts[segment_id], cuts)))
     return _r(t + TAIL)
 
 
@@ -165,9 +165,6 @@ def _clock(seconds: float) -> str:
     total = round(seconds)
     return f"{total // 60}:{total % 60:02d}"
 
-
-_cut_seconds = timeline._cut_seconds  # a Short is cut by whole sentences exactly as the Master is
-_kept_lines = timeline._kept_lines
 
 
 def _shots(segment: dict, kept: list[tuple[dict, float]], start: float, end: float,

@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import shutil
-import wave
 from pathlib import Path
 
 from media_pipeline import audio, brand, graphics, remotion, timeline
@@ -65,7 +64,7 @@ def plan(paths: Paths, production: Production) -> dict:
     """What `render` would make: the Master's length and Segments, its music and brand style,
     and, past 7 minutes, how far over it runs and the sentences that may be cut."""
     code = production.code
-    script, narration = _records(paths, production)
+    script, narration = render_inputs(paths, production)
     music = music_track(paths, code)
     card = brand.title_card(paths.brand)
     seconds = timeline.master_seconds(narration)
@@ -108,7 +107,7 @@ def render(paths: Paths, production: Production, *, cuts: list[str] = (), layout
     code = production.code
     if concurrency < 1:
         raise PipelineError("--concurrency must be 1 or more. Nothing written.")
-    script, narration = _records(paths, production)
+    script, narration = render_inputs(paths, production)
     cuts = list(dict.fromkeys(cuts))
     if cuts:
         problems = timeline.cut_problems(script, narration, cuts)
@@ -138,7 +137,7 @@ def render(paths: Paths, production: Production, *, cuts: list[str] = (), layout
     (public / "narration").mkdir(parents=True)
     try:
         for part in narration["segments"]:
-            _cut_wav(paths.narration_dir(code) / part["file"], public / "narration" / part["file"],
+            audio.cut_wav(paths.narration_dir(code) / part["file"], public / "narration" / part["file"],
                      timeline.kept_ranges(part, set(cuts)))
         audio.level_music(music, public / "music.wav", laid_out["seconds"])
         props = staging / "timeline.json"
@@ -238,23 +237,12 @@ def _where(line_id: str) -> str:
     return f"Segment {segment.removeprefix('seg')}, line {line.removeprefix('l')}"
 
 
-def _cut_wav(source: Path, out: Path, kept: list[tuple[float, float]]) -> None:
-    """Copy the stretches `kept` (seconds) of a WAV into a new one, sample-exact."""
-    with wave.open(str(source), "rb") as reader, wave.open(str(out), "wb") as writer:
-        writer.setparams(reader.getparams())
-        rate, frames = reader.getframerate(), reader.getnframes()
-        for start, end in kept:
-            first, last = min(round(start * rate), frames), min(round(end * rate), frames)
-            reader.setpos(first)
-            writer.writeframes(reader.readframes(last - first))
-
-
 def _clock(seconds: float) -> str:
     total = round(seconds)
     return f"{total // 60}:{total % 60:02d}"
 
 
-def _records(paths: Paths, production: Production) -> tuple[dict, dict]:
+def render_inputs(paths: Paths, production: Production) -> tuple[dict, dict]:
     """The Timed Script and Narration records of a Production ready to render: Narration made
     from its approved Timed Script, with every line in it."""
     code = production.code

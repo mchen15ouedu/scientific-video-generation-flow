@@ -50,7 +50,7 @@ def plan(paths: Paths, production: Production) -> dict:
     """What `render` would make: each Short's Segments, question and length, and for a Short past
     60 seconds, how far over it runs and the whole sentences that may be cut from it."""
     code = production.code
-    script, narration = master._records(paths, production)
+    script, narration = master.render_inputs(paths, production)
     music = master.music_track(paths, code)
     shorts = []
     for short in script["shorts"]:
@@ -81,7 +81,7 @@ def render(paths: Paths, production: Production, *, cuts: list[str] = (),
     code = production.code
     if concurrency < 1:
         raise PipelineError("--concurrency must be 1 or more. Nothing written.")
-    script, narration = master._records(paths, production)
+    script, narration = master.render_inputs(paths, production)
     parts = {part["id"]: part for part in narration["segments"] + narration["hooks"]}
     cuts = list(dict.fromkeys(cuts))
     problems = short_timeline.cut_problems(script, narration, cuts)
@@ -123,7 +123,7 @@ def render(paths: Paths, production: Production, *, cuts: list[str] = (),
                                             assets=assets, graphics=drawn, graphic_style=graphic_style)
             for playing in laid_out["narration"]:
                 part = parts[playing["id"]]
-                master._cut_wav(paths.narration_dir(code) / part["file"], public / "narration" / part["file"],
+                audio.cut_wav(paths.narration_dir(code) / part["file"], public / "narration" / part["file"],
                                 timeline.kept_ranges(part, set(cuts)))
             audio.level_music(music, public / "music.wav", laid_out["seconds"])
             props = work / "timeline.json"

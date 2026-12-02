@@ -60,10 +60,10 @@ def build(script: dict, narration: dict, *, title_card: dict, music_file: str, c
     t = 0.0
     for number, planned in enumerate(script["segments"], 1):
         part = narrated[planned["id"]]
-        kept = _kept_lines(part, cuts)
+        kept = kept_lines(part, cuts)
         start = t
         voice = _r(start + LEAD)
-        seconds = _r(part["seconds"] - _cut_seconds(part, cuts))
+        seconds = _r(part["seconds"] - cut_seconds(part, cuts))
         end = _r(voice + seconds)
         segments.append(
             {
@@ -123,7 +123,7 @@ def master_seconds(narration: dict, cuts=()) -> float:
     """How long the Master runs, leaving out the lines in `cuts` (summed as `build` does)."""
     t = 0.0
     for part in narration["segments"]:
-        t = _r(_r(t + LEAD) + _r(part["seconds"] - _cut_seconds(part, cuts)))
+        t = _r(_r(t + LEAD) + _r(part["seconds"] - cut_seconds(part, cuts)))
     return _r(t + TAIL)
 
 
@@ -204,7 +204,7 @@ def cut_problems(script: dict, narration: dict, cuts) -> list[str]:
             for line in cuts if master_seconds(narration, set(cuts) - {line}) <= MAX_SECONDS]
 
 
-def _kept_lines(part: dict, cuts) -> list[tuple[dict, float]]:
+def kept_lines(part: dict, cuts) -> list[tuple[dict, float]]:
     """The lines left after `cuts`, each with how far earlier it now starts in the file."""
     kept, shift = [], 0.0
     for line in part["lines"]:
@@ -215,7 +215,8 @@ def _kept_lines(part: dict, cuts) -> list[tuple[dict, float]]:
     return kept
 
 
-def _cut_seconds(part: dict, cuts) -> float:
+def cut_seconds(part: dict, cuts) -> float:
+    """How many seconds of a Segment's (or Hook's) Narration the `cuts` take out."""
     return sum(line["end"] - line["start"] for line in part["lines"] if line["id"] in cuts)
 
 
