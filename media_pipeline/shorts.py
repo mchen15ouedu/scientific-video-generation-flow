@@ -22,6 +22,7 @@ from media_pipeline import audio, brand, captions, graphics, master, remotion, s
 from media_pipeline.clock import mmss, now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import fingerprint, read_text_exact, remove_folder, swap_folder, write_text_atomic
+from media_pipeline.narration import parts_by_id as narration_parts
 from media_pipeline.paths import Paths, staging_dir
 from media_pipeline.production_doc import cell, write_section
 from media_pipeline.registry import RELEASE_APPROVAL, Production, Registry
@@ -81,7 +82,7 @@ def render(paths: Paths, production: Production, *, cuts: list[str] = (),
     if concurrency < 1:
         raise PipelineError("--concurrency must be 1 or more. Nothing written.")
     script, narration = master.render_inputs(paths, production)
-    parts = {part["id"]: part for part in narration["segments"] + narration["hooks"]}
+    parts = narration_parts(narration)
     cuts = list(dict.fromkeys(cuts))
     problems = short_timeline.cut_problems(script, narration, cuts)
     if problems:

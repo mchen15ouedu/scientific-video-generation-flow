@@ -25,7 +25,8 @@ from types import MappingProxyType
 
 from media_pipeline import captions, timeline
 from media_pipeline.clock import mmss
-from media_pipeline.timed_script import SHORT_SECONDS
+from media_pipeline.narration import parts_by_id as narration_parts
+from media_pipeline.timed_script import SHORT_SECONDS, find_short, line_texts
 from media_pipeline.timeline import FPS
 
 TAIL = 1.0  # seconds after the last Narration, while the music fades out
@@ -45,11 +46,10 @@ def build(script: dict, narration: dict, short_id: str, *, title_card: dict, cap
     `graphics` holds each chart and map Shot's graphic ({"portrait": its 9:16 asset},
     `graphics.shot_assets`), which Remotion draws in `graphic_style` (`brand.graphic_style`) and
     animates over the Shot's real length, in place of its still."""
-    short = next(s for s in script["shorts"] if s["id"] == short_id)
+    short = find_short(script, short_id)
     planned = {segment["id"]: segment for segment in script["segments"]}
-    parts = {part["id"]: part for part in narration["segments"] + narration["hooks"]}
-    texts = {line["id"]: line["text"] for segment in script["segments"] for line in segment["lines"]}
-    texts[short["hook"]["id"]] = short["hook"]["text"]
+    parts = narration_parts(narration)
+    texts = line_texts(script)
     hook = parts[short["hook"]["id"]]
     played = [{"id": hook["id"], "file": f"narration/{hook['file']}", "start": 0.0, "seconds": hook["seconds"]}]
     visuals = [_card(hook["id"], [], short["question"], 0.0, hook["seconds"])]
@@ -94,8 +94,8 @@ def build(script: dict, narration: dict, short_id: str, *, title_card: dict, cap
 
 def short_seconds(script: dict, narration: dict, short_id: str, cuts=()) -> float:
     """How long Short `short_id` runs, leaving out the lines in `cuts` (summed as `build` does)."""
-    short = next(s for s in script["shorts"] if s["id"] == short_id)
-    parts = {part["id"]: part for part in narration["segments"] + narration["hooks"]}
+    short = find_short(script, short_id)
+    parts = narration_parts(narration)
     t = parts[short["hook"]["id"]]["seconds"]
     for segment_id in short["segments"]:
         t = _r(t + _r(parts[segment_id]["seconds"] - timeline.cut_seconds(parts[segment_id], cuts)))
@@ -109,7 +109,7 @@ def cut_candidates(script: dict, narration: dict, short_id: str) -> list[dict]:
     """The sentences that may be cut from Short `short_id`: any line of its Segments except a
     Segment's first, and except the Question's and the short answer's, which are never cut (as in
     the Master). The Hook is never cut. Each with its Segment, text and length in the Narration."""
-    short = next(s for s in script["shorts"] if s["id"] == short_id)
+    short = find_short(script, short_id)
     return [c for c in timeline.cut_candidates(script, narration) if c["segment"] in short["segments"]]
 
 

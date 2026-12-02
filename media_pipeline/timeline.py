@@ -28,6 +28,7 @@ fades in from silence over `FADE_IN` and out to silence over the `TAIL`.
 from __future__ import annotations
 
 from media_pipeline.clock import mmss
+from media_pipeline import timed_script
 from media_pipeline.timed_script import MASTER_SECONDS, SHORT_ANSWER_BY_SECONDS
 
 FPS = 30
@@ -162,7 +163,7 @@ def kept_ranges(part: dict, cuts) -> list[tuple[float, float]]:
 def cut_candidates(script: dict, narration: dict) -> list[dict]:
     """The sentences that may be cut: any line except a Segment's first, and except the Question's
     and the short answer's. Each with its Segment, text and length in the Narration."""
-    texts = {line["id"]: line["text"] for segment in script["segments"] for line in segment["lines"]}
+    texts = timed_script.line_texts(script)
     roles = {segment["id"]: segment["role"] for segment in script["segments"]}
     found = []
     for part in narration["segments"]:

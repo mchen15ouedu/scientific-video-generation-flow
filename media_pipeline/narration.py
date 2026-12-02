@@ -35,7 +35,7 @@ from media_pipeline.files import fingerprint, read_text_exact, remove_folder, sw
 from media_pipeline.paths import Paths, staging_dir
 from media_pipeline.production_doc import cell, write_section
 from media_pipeline.registry import Production, Registry
-from media_pipeline.timed_script import line_label
+from media_pipeline.timed_script import line_label, line_texts
 
 SECTION = "Narration"
 AFTER = "Timed Script"
@@ -62,6 +62,11 @@ class Piece:
 def recordings_by_production(paths: Paths) -> dict[str, list[Path]]:
     """Audio files in the Narration Drop whose names start with a Production code, oldest first."""
     return drops.by_production(paths.narration_drop)
+
+
+def parts_by_id(record: dict) -> dict[str, dict]:
+    """Each Segment's and Hook's clean Narration in a Narration record, by ID (`seg1`, `short1.hook`)."""
+    return {part["id"]: part for part in record["segments"] + record["hooks"]}
 
 
 def list_drop(paths: Paths, registry: Registry) -> dict:
@@ -437,7 +442,7 @@ def render(record: dict, script: dict, pooled: float | None) -> str:
             f"{len(part['lines'])} of {planned_lines[part['id']]} |"
         )
     out += ["", "### Hooks", "", "| Short | Hook | Narration |", "|---|---|---|"]
-    texts = {short["hook"]["id"]: short["hook"]["text"] for short in script["shorts"]}
+    texts = line_texts(script)
     for part in hooks:
         number = part["short"].removeprefix("short")
         out.append(

@@ -585,6 +585,17 @@ def _render_cost(record: dict, estimates: Estimates) -> list[str]:
     return lines
 
 
+def line_texts(record: dict) -> dict[str, str]:
+    """Every line's text in a Timed Script record by line ID: Segment lines and Hooks alike."""
+    texts = {line["id"]: line["text"] for segment in record["segments"] for line in segment["lines"]}
+    return texts | {short["hook"]["id"]: short["hook"]["text"] for short in record["shorts"]}
+
+
+def find_short(record: dict, short_id: str) -> dict:
+    """One Short of a Timed Script record, by its ID (`short1`)."""
+    return next(short for short in record["shorts"] if short["id"] == short_id)
+
+
 def line_label(line_id: str) -> str:
     """How a line ID reads in the doc: "seg4.l2" -> "Segment 4, line 2"; "short1.hook" -> "Short 1, Hook"."""
     head, tail = line_id.split(".")

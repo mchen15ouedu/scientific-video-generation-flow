@@ -26,7 +26,7 @@ from media_pipeline.files import read_record, read_text_exact, remove_folder, sw
 from media_pipeline.paths import Paths, staging_dir
 from media_pipeline.production_doc import cell, write_section
 from media_pipeline.registry import RELEASE_APPROVAL, Production, Registry
-from media_pipeline.timed_script import DATA_KINDS
+from media_pipeline.timed_script import DATA_KINDS, line_texts
 
 SECTION = "Graphics"
 AFTER = "Timed Script"  # build-spec order: the Graphics stage comes right after Script Approval
@@ -62,7 +62,7 @@ def plan(paths: Paths, production: Production) -> dict:
 def data_shots(script: dict, brief: dict) -> list[dict]:
     """Every chart and map Shot of a Timed Script, in order, with its Source from the brief."""
     sources = {source["id"]: source for source in brief["sources"]}
-    texts = {line["id"]: line["text"] for segment in script["segments"] for line in segment["lines"]}
+    texts = line_texts(script)
     found = []
     for segment in script["segments"]:
         for shot in segment["shots"]:
@@ -188,8 +188,7 @@ def shot_asset(paths: Paths, code: str, shot_id: str, layout_name: str) -> dict 
     """The asset a graphic Shot is drawn from in one layout (`16:9` or `9:16`), as the Remotion
     component `Graphic` takes it; None when the Shot has no graphic (not a chart or map, skipped,
     or graphics not built yet), so a title card shows instead."""
-    record = load(paths, code)
-    shot = next((shot for shot in (record or {}).get("shots", []) if shot["id"] == shot_id), None)
+    shot = _built_shot(load(paths, code), shot_id)
     if shot is None:
         return None
     return read_record(Path(shot["layouts"][layout_name]["asset"]), f"{shot_id}'s {layout_name} graphic")
@@ -198,8 +197,7 @@ def shot_asset(paths: Paths, code: str, shot_id: str, layout_name: str) -> dict 
 def shot_still(paths: Paths, code: str, shot_id: str, layout_name: str) -> Path | None:
     """The PNG still of a graphic Shot in one layout (the graphic fully drawn, on its own native
     canvas), or None when the Shot has no graphic or its still is gone."""
-    record = load(paths, code)
-    shot = next((shot for shot in (record or {}).get("shots", []) if shot["id"] == shot_id), None)
+    shot = _built_shot(load(paths, code), shot_id)
     if shot is None:
         return None
     still = Path(shot["layouts"][layout_name]["still"])
@@ -213,14 +211,23 @@ def shot_assets(paths: Paths, code: str) -> dict[str, dict]:
     return {
         shot["id"]: {ORIENTATIONS[name]: read_record(Path(part["asset"]), f"{shot['id']}'s {name} graphic")
                      for name, part in shot["layouts"].items()}
-        for shot in (record or {}).get("shots", [])
+        for shot in _built_shots(record)
     }
+
+
+def _built_shots(record: dict | None) -> list[dict]:
+    """The graphic Shots a Graphics record holds; none before graphics are built."""
+    return (record or {}).get("shots", [])
+
+
+def _built_shot(record: dict | None, shot_id: str) -> dict | None:
+    return next((shot for shot in _built_shots(record) if shot["id"] == shot_id), None)
 
 
 def coverage(paths: Paths, code: str, script: dict) -> dict:
     """Which chart and map Shots have a graphic, and which show their Segment's title card."""
     record = load(paths, code)
-    built = [shot["id"] for shot in (record or {}).get("shots", [])]
+    built = [shot["id"] for shot in _built_shots(record)]
     wanted = [shot["id"] for segment in script["segments"] for shot in segment["shots"] if shot["kind"] in DATA_KINDS]
     return {"built": record is not None, "shots": [shot for shot in wanted if shot in built],
             "title_cards": [shot for shot in wanted if shot not in built]}
