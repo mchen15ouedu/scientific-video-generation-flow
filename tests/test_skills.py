@@ -1,5 +1,6 @@
 """Guards on the stage skills in .claude/skills/ (ADR 0001, ADR 0003)."""
 
+import fnmatch
 import re
 from pathlib import Path
 
@@ -8,6 +9,7 @@ import pytest
 from media_pipeline.cli import main
 
 SKILLS = Path(__file__).resolve().parent.parent / ".claude" / "skills"
+CLI = "C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline "
 
 
 def frontmatter(skill: str) -> dict[str, str]:
@@ -21,54 +23,55 @@ def frontmatter(skill: str) -> dict[str, str]:
     return fields
 
 
+def all_skills() -> list[str]:
+    return sorted(path.parent.name for path in SKILLS.glob("*/SKILL.md"))
+
+
+def creator_only(skill: str) -> bool:
+    return frontmatter(skill).get("disable-model-invocation", "false") == "true"
+
+
+def cli_patterns(skill: str) -> list[str]:
+    """The CLI commands a skill's allowed-tools pre-approve, as Bash glob patterns after `-m media_pipeline `."""
+    rules = re.findall(r"Bash\(([^)]*)\)", frontmatter(skill).get("allowed-tools", ""))
+    return [rule.removeprefix(CLI) for rule in rules if rule.startswith(CLI)]
+
+
+def approval_commands() -> list[str]:
+    """What each Gate skill (creator-only) runs, made concrete: the commands that record an approval."""
+    return [pattern.replace("*", "P001") for skill in all_skills() if creator_only(skill)
+            for pattern in cli_patterns(skill)]
+
+
 def test_approve_script_skill_can_only_be_run_by_the_creator():
-    assert frontmatter("approve-script")["disable-model-invocation"] == "true"
-
-
-def test_pickup_skill_can_be_run_by_claude_for_the_morning_run():
-    assert frontmatter("pickup").get("disable-model-invocation", "false") == "false"
-
-
-def test_research_skill_can_be_run_by_claude_for_the_morning_run():
-    assert frontmatter("research").get("disable-model-invocation", "false") == "false"
-
-
-def test_research_skill_cannot_record_script_approval():
-    text = (SKILLS / "research" / "SKILL.md").read_text(encoding="utf-8")
-    assert "media_pipeline approve-script" not in text
-    assert "approve-script" not in frontmatter("research")["allowed-tools"]
+    assert creator_only("approve-script")
 
 
 def test_approve_style_guide_skill_can_only_be_run_by_the_creator():
-    assert frontmatter("approve-style-guide")["disable-model-invocation"] == "true"
+    assert creator_only("approve-style-guide")
 
 
-@pytest.mark.parametrize("skill", ["style-guide", "script"])
-def test_script_stage_skills_can_be_run_by_claude_for_the_morning_run(skill):
-    assert frontmatter(skill).get("disable-model-invocation", "false") == "false"
+def test_the_approval_commands_are_the_gate_skills_own():
+    assert sorted(command.split()[0] for command in approval_commands()) == ["approve-script", "approve-style-guide"]
 
 
-@pytest.mark.parametrize("skill", ["style-guide", "script"])
-def test_script_stage_skills_cannot_record_any_approval_even_by_wildcard(skill):
-    text = (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8")
-    allowed = frontmatter(skill)["allowed-tools"]
-    assert "media_pipeline approve-" not in text
-    assert "approve" not in allowed
-    assert "-m media_pipeline *)" not in allowed  # every allowed command is named, so none can be an approval
+@pytest.mark.parametrize("skill", ["pickup", "research", "style-guide", "script", "graphics", "narration", "render"])
+def test_stage_skills_can_be_run_by_claude_for_the_morning_run(skill):
+    assert not creator_only(skill)
 
 
-@pytest.mark.parametrize("skill", ["graphics", "narration", "render"])
-def test_narration_and_render_skills_can_be_run_by_claude_for_the_morning_run(skill):
-    assert frontmatter(skill).get("disable-model-invocation", "false") == "false"
-
-
-@pytest.mark.parametrize("skill", ["graphics", "narration", "render"])
-def test_narration_and_render_skills_cannot_record_any_approval_even_by_wildcard(skill):
-    text = (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8")
-    allowed = frontmatter(skill)["allowed-tools"]
-    assert "media_pipeline approve-" not in text
-    assert "approve" not in allowed
-    assert "-m media_pipeline *)" not in allowed
+@pytest.mark.parametrize("skill", [skill for skill in all_skills() if not creator_only(skill)])
+def test_a_skill_claude_can_run_names_each_cli_command_and_none_records_an_approval(skill):
+    patterns = cli_patterns(skill)
+    assert patterns, f"{skill} pre-approves no CLI command"
+    for pattern in patterns:
+        command = pattern.split(" ")[0]
+        assert "*" not in command.rstrip("*") and command.rstrip("*"), (
+            f"{skill}: {pattern!r} is a wildcard over the CLI; name each command it may run"
+        )
+        allowed = [approval for approval in approval_commands() if fnmatch.fnmatchcase(approval, pattern)]
+        assert not allowed, f"{skill}: {pattern!r} would let Claude run {allowed}"
+    assert "media_pipeline approve-" not in (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8")
 
 
 def cli_commands_used_by_skills():

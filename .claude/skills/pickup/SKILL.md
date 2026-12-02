@@ -1,7 +1,7 @@
 ---
 name: pickup
 description: Pickup stage. Turns new Ideas in the Idea Inbox into Productions, each with a one-sentence Question, or Parks them with a reason. Use when asked to pick up Ideas or process the Idea Inbox, and as the first step of the morning run.
-allowed-tools: Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline *)
+allowed-tools: Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline pickup *), Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline status*)
 ---
 
 # Pickup

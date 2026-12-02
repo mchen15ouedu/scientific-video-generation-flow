@@ -2,7 +2,7 @@
 name: research
 description: Research stage. Researches a Production's Question and writes the Research Brief into its Production Doc (5 to 15 Sources, a claims table, "What the evidence doesn't say"), or Parks the Question. Use when asked to research a Production or write a Research Brief, and as the step after pickup in the morning run.
 argument-hint: "[P###]"
-allowed-tools: Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline *), WebSearch, Read
+allowed-tools: Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline research *), Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline status*), WebSearch, Read
 ---
 
 # Research
