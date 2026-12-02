@@ -24,7 +24,7 @@ from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import read_text_exact, remove_folder, swap_folder, write_text_atomic
 from media_pipeline.paths import Paths, staging_dir
-from media_pipeline.production_doc import write_section
+from media_pipeline.production_doc import cell, write_section
 from media_pipeline.registry import Production, Registry
 from media_pipeline.timed_script import DATA_KINDS
 
@@ -448,8 +448,8 @@ def render_section(record: dict) -> str:
         out += ["| Shot | Kind | Title | Source | Data | Stills |", "|---|---|---|---|---|---|"]
         for shot in shots:
             stills = " · ".join(f"[{name}]({Path(part['still']).as_uri()})" for name, part in shot["layouts"].items())
-            out.append(f"| {shot['id']} | {shot['kind'].title()} | {_cell(shot['title'])} | {shot['source']} | "
-                       f"{_cell(_describe_data(shot['data']))} | {stills} |")
+            out.append(f"| {shot['id']} | {shot['kind'].title()} | {cell(shot['title'])} | {shot['source']} | "
+                       f"{cell(_describe_data(shot['data']))} | {stills} |")
         out.append("")
     if record["skipped"]:
         out += [
@@ -470,10 +470,6 @@ def _describe_data(data: list[dict]) -> str:
         else:
             parts.append(f"{found['provider']}: site {found['site']}")
     return "; ".join(parts)
-
-
-def _cell(text: str) -> str:
-    return text.replace("|", "\\|")
 
 
 def _sentence(text: str) -> str:

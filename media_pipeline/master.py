@@ -17,13 +17,14 @@ import shutil
 from pathlib import Path
 
 from media_pipeline import audio, brand, graphics, remotion, timeline
-from media_pipeline.clock import now
+from media_pipeline.clock import mmss, now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import fingerprint, read_text_exact, remove_folder, swap_folder, write_text_atomic
 from media_pipeline.narration import AUDIO_TYPES, RECORDING_NAME
 from media_pipeline.paths import Paths, staging_dir
-from media_pipeline.production_doc import write_section
+from media_pipeline.production_doc import cell, write_section
 from media_pipeline.registry import Production, Registry
+from media_pipeline.timed_script import line_label
 
 SECTION = "Master"
 AFTER = "Narration"
@@ -91,7 +92,7 @@ def length_flags(script: dict, narration: dict, cuts=()) -> list[str]:
     found = []
     seconds = timeline.master_seconds(narration, cuts)
     if seconds < timeline.MIN_SECONDS:
-        found.append(f"The Master runs {_clock(seconds)} ({seconds:.1f} s), under {_clock(timeline.MIN_SECONDS)}: "
+        found.append(f"The Master runs {mmss(seconds)} ({seconds:.1f} s), under {mmss(timeline.MIN_SECONDS)}: "
                      f"for {RELEASE_APPROVAL}.")
     answer = timeline.short_answer_end(script, narration)
     if answer is not None and answer > timeline.ANSWER_BY:
@@ -115,8 +116,8 @@ def render(paths: Paths, production: Production, *, cuts: list[str] = (), layout
             raise PipelineError("The proposed cuts can't stand. Nothing written.\n- " + "\n- ".join(problems))
     elif (seconds := timeline.master_seconds(narration)) > timeline.MAX_SECONDS:
         raise PipelineError(
-            f"The Master would run {_clock(seconds)}, {seconds - timeline.MAX_SECONDS:.1f} s over "
-            f"{_clock(timeline.MAX_SECONDS)}. Run `render plan {code}` for the sentences that may be cut, and "
+            f"The Master would run {mmss(seconds)}, {seconds - timeline.MAX_SECONDS:.1f} s over "
+            f"{mmss(timeline.MAX_SECONDS)}. Run `render plan {code}` for the sentences that may be cut, and "
             "propose whole sentences with --cut. Nothing written."
         )
     music = music_track(paths, code)
@@ -200,7 +201,7 @@ def render_section(record: dict) -> str:
     """The Production Doc's `## Master` body."""
     width, height = record["width"], record["height"]
     out = [
-        f"_Rendered {record['rendered'][:10]}: {_clock(record['seconds'])} at {width}x{height}, title cards in the "
+        f"_Rendered {record['rendered'][:10]}: {mmss(record['seconds'])} at {width}x{height}, title cards in the "
         f"{record['style']} style, music {record['music']['name']}. File: {record['file']}._",
         "",
     ]
@@ -212,34 +213,20 @@ def render_section(record: dict) -> str:
         out += [line, ""]
     if record["cuts"]:
         out += [
-            f"**Cut to fit {_clock(timeline.MAX_SECONDS)}, for Release Approval.** These whole sentences are not in "
+            f"**Cut to fit {mmss(timeline.MAX_SECONDS)}, for Release Approval.** These whole sentences are not in "
             "the Master. Check each one at Release Approval; to keep one, the Master is rendered again with "
             "other sentences cut instead.",
             "",
         ]
-        out += [f"- {_where(cut['line'])} ({cut['seconds']:.1f} s): {cut['text']}" for cut in record["cuts"]]
+        out += [f"- {line_label(cut['line'])} ({cut['seconds']:.1f} s): {cut['text']}" for cut in record["cuts"]]
         out.append("")
     if record.get("flags"):
         out += [f"**For {RELEASE_APPROVAL}.** Check each of these there.", ""]
         out += [f"- {flag}" for flag in record["flags"]]
         out.append("")
     out += ["### Chapters", "", "| Time | Segment |", "|---|---|"]
-    out += [f"| {_clock(c['start'])} | {_cell(c['title'])} |" for c in record["chapters"]]
+    out += [f"| {mmss(c['start'])} | {cell(c['title'])} |" for c in record["chapters"]]
     return "\n".join(out) + "\n"
-
-
-def _cell(text: str) -> str:
-    return text.replace("|", "\\|")
-
-
-def _where(line_id: str) -> str:
-    segment, line = line_id.split(".")
-    return f"Segment {segment.removeprefix('seg')}, line {line.removeprefix('l')}"
-
-
-def _clock(seconds: float) -> str:
-    total = round(seconds)
-    return f"{total // 60}:{total % 60:02d}"
 
 
 def render_inputs(paths: Paths, production: Production) -> tuple[dict, dict]:
@@ -271,4 +258,3 @@ def _read(path: Path, what: str) -> dict:
     if record.get("schema") != 1:
         raise PipelineError(f"{path} has schema {record.get('schema')!r}; this stage reads schema 1. Nothing written.")
     return record
-

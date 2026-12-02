@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from media_pipeline.creator_papers import DOI
 from media_pipeline.full_text import is_agency_url
+from media_pipeline.production_doc import cell
 from media_pipeline.scholarly import normalize_doi
 
 # The brief's JSON fields: name -> (required, JSON type).
@@ -369,7 +370,7 @@ def render(brief: dict, at: str) -> str:
 
     lines += ["### Claims", "", "| # | Claim | Sources |", "|---|---|---|"]
     for number, claim in enumerate(brief["claims"], 1):
-        lines.append(f"| {number} | {_cell(claim['claim'])} | {', '.join(claim['sources'])} |")
+        lines.append(f"| {number} | {cell(claim['claim'])} | {', '.join(claim['sources'])} |")
     lines.append("")
 
     gaps = brief["evidence_gaps"]
@@ -415,7 +416,3 @@ def _open_access_text(source: dict) -> str:
     if status == "public":
         return f"public agency publication. {read}"
     return f"{status}, open copy at {source['oa_url']}. {read}"
-
-
-def _cell(text: str) -> str:
-    return text.replace("|", "\\|")

@@ -19,13 +19,13 @@ import shutil
 from pathlib import Path
 
 from media_pipeline import audio, brand, captions, graphics, master, remotion, short_timeline, timeline
-from media_pipeline.clock import now
+from media_pipeline.clock import mmss, now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import fingerprint, read_text_exact, remove_folder, swap_folder, write_text_atomic
 from media_pipeline.paths import Paths, staging_dir
-from media_pipeline.production_doc import write_section
+from media_pipeline.production_doc import cell, write_section
 from media_pipeline.registry import Production, Registry
-from media_pipeline.timed_script import DATA_KINDS
+from media_pipeline.timed_script import DATA_KINDS, line_label
 
 SECTION = "Shorts"
 AFTER = "Master"
@@ -178,10 +178,10 @@ def _short_record(script: dict, narration: dict, short: dict, laid_out: dict, ou
     seconds, name = laid_out["seconds"], f"Short {short['id'].removeprefix('short')}"
     flags = []
     if seconds > short_timeline.MAX_SECONDS:  # nothing in it may be cut, or the cuts would have been refused
-        flags.append(f"{name} runs {_clock(seconds)}, past {_clock(short_timeline.MAX_SECONDS)}, and none of its "
+        flags.append(f"{name} runs {mmss(seconds)}, past {mmss(short_timeline.MAX_SECONDS)}, and none of its "
                      f"sentences may be cut: for {RELEASE_APPROVAL}.")
     if seconds < short_timeline.MIN_SECONDS:
-        flags.append(f"{name} runs {_clock(seconds)}, under {_clock(short_timeline.MIN_SECONDS)}: "
+        flags.append(f"{name} runs {mmss(seconds)}, under {mmss(short_timeline.MIN_SECONDS)}: "
                      f"for {RELEASE_APPROVAL}.")
     return {
         "id": short["id"],
@@ -209,8 +209,8 @@ def render_section(record: dict, script: dict) -> str:
         "|---|---|---|---|---|",
     ]
     out += [
-        f"| {short['id'].removeprefix('short')} | {_cell(short['question'])} | "
-        f"{_cell(', '.join(titles[s] for s in short['segments']))} | {_clock(short['seconds'])} | {short['file']} |"
+        f"| {short['id'].removeprefix('short')} | {cell(short['question'])} | "
+        f"{cell(', '.join(titles[s] for s in short['segments']))} | {mmss(short['seconds'])} | {short['file']} |"
         for short in record["shorts"]
     ]
     cuts = [(short, cut) for short in record["shorts"] for cut in short["cuts"]]
@@ -219,16 +219,7 @@ def render_section(record: dict, script: dict) -> str:
         out += ["", f"**For {RELEASE_APPROVAL}.** Check each of these there. A sentence cut here is left out of "
                     "its Short only, not the Master; to keep one, the Shorts are rendered again with other sentences "
                     "cut instead.", ""]
-        out += [f"- Short {short['id'].removeprefix('short')}, cut {master._where(cut['line'])} "
+        out += [f"- Short {short['id'].removeprefix('short')}, cut {line_label(cut['line'])} "
                 f"({cut['seconds']:.1f} s): {cut['text']}" for short, cut in cuts]
         out += [f"- {flag}" for flag in flags]
     return "\n".join(out) + "\n"
-
-
-def _cell(text: str) -> str:
-    return text.replace("|", "\\|")
-
-
-def _clock(seconds: float) -> str:
-    total = round(seconds)
-    return f"{total // 60}:{total % 60:02d}"

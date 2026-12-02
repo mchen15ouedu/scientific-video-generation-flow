@@ -24,6 +24,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 
 from media_pipeline import captions, timeline
+from media_pipeline.clock import mmss
 from media_pipeline.timed_script import SHORT_SECONDS
 from media_pipeline.timeline import FPS
 
@@ -144,27 +145,21 @@ def cut_problems(script: dict, narration: dict, cuts) -> list[str]:
         full = short_seconds(script, narration, short["id"])
         if not mine:
             if full > MAX_SECONDS and cut_candidates(script, narration, short["id"]):
-                found.append(f"Short {number} would run {_clock(full)}, {full - MAX_SECONDS:.1f} s over "
-                             f"{_clock(MAX_SECONDS)}; propose whole sentences to cut from it.")
+                found.append(f"Short {number} would run {mmss(full)}, {full - MAX_SECONDS:.1f} s over "
+                             f"{mmss(MAX_SECONDS)}; propose whole sentences to cut from it.")
             continue
         if full <= MAX_SECONDS:
-            found.append(f"Short {number} runs {_clock(full)} without cuts, within {_clock(MAX_SECONDS)}; "
+            found.append(f"Short {number} runs {mmss(full)} without cuts, within {mmss(MAX_SECONDS)}; "
                          "nothing needs cutting.")
             continue
         cut = short_seconds(script, narration, short["id"], mine)
         if cut > MAX_SECONDS:
-            found.append(f"With these cuts Short {number} runs {_clock(cut)}, still {cut - MAX_SECONDS:.1f} s over "
-                         f"{_clock(MAX_SECONDS)}; propose more.")
+            found.append(f"With these cuts Short {number} runs {mmss(cut)}, still {cut - MAX_SECONDS:.1f} s over "
+                         f"{mmss(MAX_SECONDS)}; propose more.")
             continue
-        found += [f"Short {number} fits {_clock(MAX_SECONDS)} without cutting {line}; keep it." for line in mine
+        found += [f"Short {number} fits {mmss(MAX_SECONDS)} without cutting {line}; keep it." for line in mine
                   if short_seconds(script, narration, short["id"], set(mine) - {line}) <= MAX_SECONDS]
     return found
-
-
-def _clock(seconds: float) -> str:
-    total = round(seconds)
-    return f"{total // 60}:{total % 60:02d}"
-
 
 
 def _shots(segment: dict, kept: list[tuple[dict, float]], start: float, end: float,

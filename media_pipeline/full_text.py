@@ -164,4 +164,3 @@ def _save(paths: Paths, code: str, url: str, text: str, *, doi: str | None) -> d
     copies = [c for c in fetched_copies(paths, code) if c["text_file"] != record["text_file"]]
     write_text_atomic(paths.research_log(code), json.dumps({"copies": [*copies, record]}, indent=2) + "\n")
     return {"production": code, "url": url, "text_file": str(text_file), "characters": len(text)}
-

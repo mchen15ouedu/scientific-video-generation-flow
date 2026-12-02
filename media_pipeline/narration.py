@@ -30,12 +30,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from media_pipeline import audio, estimates, takes, transcriber
-from media_pipeline.clock import now
+from media_pipeline.clock import mmss, now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import fingerprint, read_text_exact, remove_folder, swap_folder, write_text_atomic
 from media_pipeline.paths import Paths, staging_dir
-from media_pipeline.production_doc import write_section
+from media_pipeline.production_doc import cell, write_section
 from media_pipeline.registry import Production, Registry
+from media_pipeline.timed_script import line_label
 
 SECTION = "Narration"
 AFTER = "Timed Script"
@@ -422,7 +423,7 @@ def render(record: dict, script: dict, pooled: float | None) -> str:
     plural = "s" if len(record["recordings"]) > 1 else ""
     out = [
         f"_Made {record['processed'][:10]} from {len(record['recordings'])} recording{plural} ({names}). "
-        f"Clean Narration runs {_clock(pace['seconds'])} over {len(segments)} Segments, plus "
+        f"Clean Narration runs {mmss(pace['seconds'])} over {len(segments)} Segments, plus "
         f"{len(hooks)} Hooks; {total - len(unmatched)} of {total} lines found. Files: {record['folder']}._",
         "",
     ]
@@ -433,18 +434,18 @@ def render(record: dict, script: dict, pooled: float | None) -> str:
             "the newest clean take of each line wins.",
             "",
         ]
-        out += [f"- {_where(item['line'])}: {item['text']}" for item in unmatched]
+        out += [f"- {line_label(item['line'])}: {item['text']}" for item in unmatched]
         out.append("")
     if unclean:
         out += ["**No clean take.** The closest take was kept; listen to these before rendering.", ""]
-        out += [f"- {_where(item['line'])} ({item['match']:.0%} match): {item['text']}" for item in unclean]
+        out += [f"- {line_label(item['line'])} ({item['match']:.0%} match): {item['text']}" for item in unclean]
         out.append("")
     out += ["### Segments", "", "| Segment | Title | Planned | Narration | Lines |", "|---|---|---|---|---|"]
     planned_lines = {segment["id"]: len(segment["lines"]) for segment in script["segments"]}
     for number, part in enumerate(segments, 1):
         out.append(
-            f"| {number} | {_cell(part['title'])} | {_clock(part['planned_seconds'])} | "
-            f"{_clock(part['seconds']) if part['file'] else 'missing'} | "
+            f"| {number} | {cell(part['title'])} | {mmss(part['planned_seconds'])} | "
+            f"{mmss(part['seconds']) if part['file'] else 'missing'} | "
             f"{len(part['lines'])} of {planned_lines[part['id']]} |"
         )
     out += ["", "### Hooks", "", "| Short | Hook | Narration |", "|---|---|---|"]
@@ -452,12 +453,12 @@ def render(record: dict, script: dict, pooled: float | None) -> str:
     for part in hooks:
         number = part["short"].removeprefix("short")
         out.append(
-            f"| {number} | {_cell(texts[part['id']])} | {_clock(part['seconds']) if part['file'] else 'missing'} |"
+            f"| {number} | {cell(texts[part['id']])} | {mmss(part['seconds']) if part['file'] else 'missing'} |"
         )
     out += ["", "### Speaking pace", ""]
     measured = (
         f"Measured: {pace['words_per_minute']:g} words/min ({pace['words']} words of Segment narration in "
-        f"{_clock(pace['seconds'])}, pauses included)."
+        f"{mmss(pace['seconds'])}, pauses included)."
     )
     if pooled is None:
         out.append(f"{measured} This is outside what a speaking pace can be, so it is not used for estimates.")
@@ -467,19 +468,3 @@ def render(record: dict, script: dict, pooled: float | None) -> str:
             "over all Narration measured so far."
         )
     return "\n".join(out).rstrip() + "\n"
-
-
-def _where(line_id: str) -> str:
-    head, tail = line_id.split(".")
-    if head.startswith("short"):
-        return f"Short {head.removeprefix('short')}, Hook"
-    return f"Segment {head.removeprefix('seg')}, line {tail.removeprefix('l')}"
-
-
-def _clock(seconds: float) -> str:
-    total = round(seconds)
-    return f"{total // 60}:{total % 60:02d}"
-
-
-def _cell(text: str) -> str:
-    return text.replace("|", "\\|")

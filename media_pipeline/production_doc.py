@@ -93,3 +93,8 @@ Script Approval is recorded only when you run `/approve-script {code}` in Claude
 """,
     )
     return True
+
+
+def cell(text: str) -> str:
+    """Text made safe for a Markdown table cell: a `|` would end the cell."""
+    return text.replace("|", "\\|")

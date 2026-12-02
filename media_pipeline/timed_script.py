@@ -18,7 +18,9 @@ from __future__ import annotations
 import re
 from dataclasses import asdict
 
+from media_pipeline.clock import mmss
 from media_pipeline.estimates import Estimates, Pace
+from media_pipeline.production_doc import cell
 
 MASTER_SECONDS = (240, 420)  # 4-7 min
 SHORT_ANSWER_BY_SECONDS = 30
@@ -240,13 +242,13 @@ def _timing_problems(segments: list[dict], pace: Pace) -> list[str]:
     low, high = MASTER_SECONDS
     if not low <= total <= high:
         found.append(
-            f"The Master runs about {_clock(total)} ({sum(words)} words at {pace.words_per_minute:g} words/min); "
-            f"it must run {_clock(low)} to {_clock(high)}, which is {pace.words(low)} to {pace.words(high)} words."
+            f"The Master runs about {mmss(total)} ({sum(words)} words at {pace.words_per_minute:g} words/min); "
+            f"it must run {mmss(low)} to {mmss(high)}, which is {pace.words(low)} to {pace.words(high)} words."
         )
     answer_end = pace.seconds(words[0] + words[1])
     if answer_end > SHORT_ANSWER_BY_SECONDS:
         found.append(
-            f"The short answer ends at about {_clock(answer_end)}; it must end by {_clock(SHORT_ANSWER_BY_SECONDS)}, "
+            f"The short answer ends at about {mmss(answer_end)}; it must end by {mmss(SHORT_ANSWER_BY_SECONDS)}, "
             f"so the Question and short answer together get {pace.words(SHORT_ANSWER_BY_SECONDS)} words at most "
             f"(they have {words[0] + words[1]})."
         )
@@ -375,11 +377,6 @@ def _sentence_count(text: str) -> int:
 
 def _one_line(text) -> bool:
     return isinstance(text, str) and bool(text.strip()) and len(text.strip().splitlines()) == 1
-
-
-def _clock(seconds: float) -> str:
-    total = round(seconds)
-    return f"{total // 60}:{total % 60:02d}"
 
 
 # The record: what later stages read.
@@ -511,20 +508,20 @@ def render(record: dict, estimates: Estimates) -> str:
     flagged = f"{len(flags)} sentence{'s' if len(flags) != 1 else ''} flagged" if flags else "no sentences flagged"
     lines = [
         f"_Written {record['written'][:10]}, following the Style Guide you approved on "
-        f"{record['style_guide']['approved'][:10]}. Estimated length {_clock(record['estimated_seconds'])} "
+        f"{record['style_guide']['approved'][:10]}. Estimated length {mmss(record['estimated_seconds'])} "
         f"({record['words']} words at {pace.describe()}). {len(record['segments'])} Segments, "
         f"{len(record['shorts'])} Shorts, {flagged}._",
         "",
     ]
     if flags:
         lines += ["**Flagged sentences.** Each needs a Source ID from the Research Brief, a rewrite, or a cut.", ""]
-        lines += [f"- {_where(flag['line'])}: {flag['text']} _{flag['reason']}_" for flag in flags]
+        lines += [f"- {line_label(flag['line'])}: {flag['text']} _{flag['reason']}_" for flag in flags]
         lines.append("")
 
     lines += ["### Segments", ""]
     for number, segment in enumerate(record["segments"], 1):
         lines += [
-            f"#### {number} · {segment['title']} · {_clock(segment['start'])}–{_clock(segment['end'])}",
+            f"#### {number} · {segment['title']} · {mmss(segment['start'])}–{mmss(segment['end'])}",
             "",
             f"_{ROLES[segment['role']]} · {segment['words']} words_",
             "",
@@ -542,7 +539,7 @@ def render(record: dict, estimates: Estimates) -> str:
     for number, short in enumerate(record["shorts"], 1):
         covered = ", ".join(f"{titles[sid][0]} ({titles[sid][1]})" for sid in short["segments"])
         plural = "s" if len(short["segments"]) > 1 else ""
-        length = f"about {_clock(short['estimated_seconds'])}"
+        length = f"about {mmss(short['estimated_seconds'])}"
         lines += [
             f"{number}. **Short {number}** · Segment{plural} {covered} · \"{short['question']}\" · {length}",
             f"   Hook: {_spoken(short['hook'])}",
@@ -572,7 +569,7 @@ def _render_cost(record: dict, estimates: Estimates) -> list[str]:
     for item in cost["shots"]:
         number, title = segment_of[item["shot"]]
         lines.append(
-            f"| {item['shot']} | {number} · {_cell(title)} | {SHOT_KINDS[item['kind']]} | {item['seconds']:.1f} | "
+            f"| {item['shot']} | {number} · {cell(title)} | {SHOT_KINDS[item['kind']]} | {item['seconds']:.1f} | "
             f"${item['usd']:.2f} |"
         )
     lines += [
@@ -588,8 +585,8 @@ def _render_cost(record: dict, estimates: Estimates) -> list[str]:
     return lines
 
 
-def _where(line_id: str) -> str:
-    """"seg4.l2" -> "Segment 4, line 2"; "short1.hook" -> "Short 1, Hook"."""
+def line_label(line_id: str) -> str:
+    """How a line ID reads in the doc: "seg4.l2" -> "Segment 4, line 2"; "short1.hook" -> "Short 1, Hook"."""
     head, tail = line_id.split(".")
     if head.startswith("short"):
         return f"Short {head.removeprefix('short')}, Hook"
@@ -613,7 +610,3 @@ def _shot_label(shot: dict) -> str:
 def _line_span(line_ids: list[str]) -> str:
     first, last = (line_id.rsplit(".l", 1)[1] for line_id in (line_ids[0], line_ids[-1]))
     return first if first == last else f"{first}–{last}"
-
-
-def _cell(text: str) -> str:
-    return text.replace("|", "\\|")

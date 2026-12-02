@@ -27,6 +27,7 @@ fades in from silence over `FADE_IN` and out to silence over the `TAIL`.
 
 from __future__ import annotations
 
+from media_pipeline.clock import mmss
 from media_pipeline.timed_script import MASTER_SECONDS, SHORT_ANSWER_BY_SECONDS
 
 FPS = 30
@@ -195,12 +196,12 @@ def cut_problems(script: dict, narration: dict, cuts) -> list[str]:
         return found
     full = master_seconds(narration)
     if full <= MAX_SECONDS:
-        return [f"The Master runs {_clock(full)} without cuts, within {_clock(MAX_SECONDS)}; nothing needs cutting."]
+        return [f"The Master runs {mmss(full)} without cuts, within {mmss(MAX_SECONDS)}; nothing needs cutting."]
     cut = master_seconds(narration, cuts)
     if cut > MAX_SECONDS:
-        return [f"With these cuts the Master runs {_clock(cut)}, still {cut - MAX_SECONDS:.1f} s over "
-                f"{_clock(MAX_SECONDS)}; propose more."]
-    return [f"The Master fits {_clock(MAX_SECONDS)} without cutting {line}; keep it."
+        return [f"With these cuts the Master runs {mmss(cut)}, still {cut - MAX_SECONDS:.1f} s over "
+                f"{mmss(MAX_SECONDS)}; propose more."]
+    return [f"The Master fits {mmss(MAX_SECONDS)} without cutting {line}; keep it."
             for line in cuts if master_seconds(narration, set(cuts) - {line}) <= MAX_SECONDS]
 
 
@@ -218,11 +219,6 @@ def kept_lines(part: dict, cuts) -> list[tuple[dict, float]]:
 def cut_seconds(part: dict, cuts) -> float:
     """How many seconds of a Segment's (or Hook's) Narration the `cuts` take out."""
     return sum(line["end"] - line["start"] for line in part["lines"] if line["id"] in cuts)
-
-
-def _clock(seconds: float) -> str:
-    total = round(seconds)
-    return f"{total // 60}:{total % 60:02d}"
 
 
 # The music.
