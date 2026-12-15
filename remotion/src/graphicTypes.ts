@@ -2,6 +2,7 @@
 // Shot and layout, and the brand style they are drawn in (media_pipeline/brand.py). Every
 // coordinate is a pixel of the asset's own canvas (1920x1080 or 1080x1920): each layout is laid
 // out natively, never cropped (ADR 0002). Colours are brand roles, applied at render time.
+import type {ShotScene} from './SceneShot';
 import type {Font} from './timeline';
 
 export type Role = 'text' | 'muted' | 'accent' | 'highlight';
@@ -52,7 +53,16 @@ export type ShotGraphic = {landscape?: GraphicAsset; portrait?: GraphicAsset};
 
 // When a Segment's Shot is on screen (seconds into the video); `graphic` is null for a Shot
 // that shows the Segment's title card.
-export type ShotWindow = {id: string; kind: string; start: number; end: number; graphic: ShotGraphic | null};
+// A Shot's time on screen in the Master: its chart or map graphic, else its scene (spec 50; the
+// words spoken over it, timed from the Shot's start), else its Segment's title card.
+export type ShotWindow = {
+	id: string;
+	kind: string;
+	start: number;
+	end: number;
+	graphic: ShotGraphic | null;
+	scene?: ShotScene | null;
+};
 
 export type GraphicStyle = {
 	style: string;

@@ -26,6 +26,7 @@ MASTER_SECONDS = (240, 420)  # 4-7 min
 SHORT_ANSWER_BY_SECONDS = 30
 AI_SECONDS_MAX = 180  # about 3 min of AI Shots per Production (build spec, stage 7)
 SHORT_SECONDS = (30, 60)
+SHORT_CEILING = 180  # seconds: the longest Short YouTube (since 2024-10) and Instagram Reels accept
 SHORTS = 3
 FOLLOW_UPS = (4, 5)
 SCHEMA_VERSION = 1

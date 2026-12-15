@@ -26,6 +26,11 @@ def narration_record(workspace, code: str = "P001") -> dict:
     return json.loads((workspace.content / "productions" / code / "narration.json").read_text(encoding="utf-8"))
 
 
+def length_flags(flags: list[str]) -> list[str]:
+    """A render's flags about length, without the flag for Shots showing a title card (no scene yet)."""
+    return [flag for flag in flags if "show a title card" not in flag]
+
+
 def music_drop(workspace) -> Path:
     return workspace.media / "music-drop"
 

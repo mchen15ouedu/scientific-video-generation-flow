@@ -108,6 +108,20 @@ def render_stills(paths: Paths, *, jobs: Path) -> dict:
     return {**result, "peak_memory_gb": peak}
 
 
+def typecheck(paths: Paths, *, log: Path) -> None:
+    """Type-check the working copy's source with TypeScript (`tsc --noEmit`). A failure lists every
+    error, each with its file and line; the full output is in `log`."""
+    node = node_path()
+    tsc = paths.remotion_dir / "node_modules" / "typescript" / "bin" / "tsc"
+    try:
+        _run([node, str(tsc), "--noEmit", "-p", "tsconfig.json"], cwd=paths.remotion_dir, log=log)
+    except PipelineError:
+        errors = [line for line in log.read_text(encoding="utf-8", errors="replace").splitlines() if "error TS" in line]
+        if not errors:
+            raise
+        raise PipelineError("TypeScript found errors:\n" + "\n".join(errors[:40]) + f"\nLog: {log}") from None
+
+
 def _package_digest(folder: Path) -> str:
     digest = hashlib.sha256()
     for name in PACKAGE_FILES:

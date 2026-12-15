@@ -5,8 +5,12 @@ seconds) and an alignment score. WhisperX transcribes with a Whisper model
 (`small.en` by default, about 1 GB of memory) and then aligns every word with a
 wav2vec2 model, which gives tighter word timings than Whisper alone.
 
+`align` places a known text (a Timed Script line) in a stretch of audio with the
+same wav2vec2 aligner, without Whisper: its scores say whether the recording
+carries those words as written, however Whisper heard them.
+
 Model weights download once into <data root>/models, outside OneDrive.
-Tests replace `_whisperx`, the single function that runs the models.
+Tests replace `_whisperx` and `_align`, the two functions that run the models.
 """
 
 from __future__ import annotations
@@ -56,6 +60,15 @@ def transcribe(wav: Path, *, model: str, models_dir: Path) -> list[Word]:
     return _words(_whisperx(wav, model, models_dir))
 
 
+def align(spans: list[tuple[Path, str, float, float]], *, models_dir: Path) -> list[list[Word]]:
+    """For each (16 kHz mono WAV, text, start, end), the text's own words placed in that stretch of
+    the audio by the wav2vec2 aligner, each with its score: how confidently the recording carries
+    those words as written. Words the aligner cannot spell (digits) come back with no score."""
+    if not spans:
+        return []
+    return [_words(raw) for raw in _align(spans, models_dir)]
+
+
 def _words(raw: list[dict]) -> list[Word]:
     """Clean WhisperX's word list. The aligner gives no time to tokens it cannot spell out
     (digits, symbols such as "£13.60"), so those take the times of the words around them."""
@@ -93,6 +106,49 @@ def _whisperx(wav: Path, model: str, models_dir: Path) -> list[dict]:
 
 
 def _run_whisperx(wav: Path, model: str, models_dir: Path) -> list[dict]:
+    whisperx = _import_whisperx()
+    models_dir.mkdir(parents=True, exist_ok=True)
+    audio = _read_wav(wav)
+    asr = whisperx.load_model(
+        model, "cpu", compute_type="int8", language="en", download_root=str(models_dir / "whisper")
+    )
+    result = asr.transcribe(audio, batch_size=BATCH_SIZE, language="en", chunk_size=CHUNK_SECONDS)
+    del asr
+    aligner, metadata = whisperx.load_align_model(
+        language_code="en", device="cpu", model_dir=str(models_dir / "align")
+    )
+    aligned = whisperx.align(result["segments"], aligner, metadata, audio, "cpu", return_char_alignments=False)
+    return _plain(aligned["word_segments"])
+
+
+def _align(spans: list[tuple[Path, str, float, float]], models_dir: Path) -> list[list[dict]]:
+    """Run the WhisperX aligner on each span's own text: per span, [{"word", "start", "end", "score"}, ...].
+    Its logging goes to stderr, like `_whisperx`'s."""
+    check()
+    with contextlib.redirect_stdout(sys.stderr):
+        return _run_align(spans, models_dir)
+
+
+def _run_align(spans: list[tuple[Path, str, float, float]], models_dir: Path) -> list[list[dict]]:
+    whisperx = _import_whisperx()
+    models_dir.mkdir(parents=True, exist_ok=True)
+    aligner, metadata = whisperx.load_align_model(
+        language_code="en", device="cpu", model_dir=str(models_dir / "align")
+    )
+    audio: dict[Path, object] = {}
+    out = []
+    for wav, text, start, end in spans:
+        if wav not in audio:
+            audio[wav] = _read_wav(wav)
+        # One segment per span: aligning several at once lets WhisperX split them into sentences
+        # of its own, and a line's words could no longer be told from its neighbours'.
+        result = whisperx.align([{"text": text, "start": start, "end": end}], aligner, metadata, audio[wav], "cpu",
+                                return_char_alignments=False)
+        out.append(_plain(result["word_segments"]))
+    return out
+
+
+def _import_whisperx():
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
     try:
         import truststore  # the OU network needs the Windows certificate store for model downloads
@@ -105,22 +161,15 @@ def _run_whisperx(wav: Path, model: str, models_dir: Path) -> list[dict]:
         # speaker diarization uses it, and this stage does not.
         warnings.simplefilter("ignore")
         import whisperx
+    return whisperx
 
-    models_dir.mkdir(parents=True, exist_ok=True)
-    audio = _read_wav(wav)
-    asr = whisperx.load_model(
-        model, "cpu", compute_type="int8", language="en", download_root=str(models_dir / "whisper")
-    )
-    result = asr.transcribe(audio, batch_size=BATCH_SIZE, language="en", chunk_size=CHUNK_SECONDS)
-    del asr
-    aligner, metadata = whisperx.load_align_model(
-        language_code="en", device="cpu", model_dir=str(models_dir / "align")
-    )
-    aligned = whisperx.align(result["segments"], aligner, metadata, audio, "cpu", return_char_alignments=False)
-    return [  # numpy floats become plain floats
+
+def _plain(words: list[dict]) -> list[dict]:
+    """WhisperX's words with numpy floats turned into plain floats."""
+    return [
         {key: value if key == "word" else float(value) for key, value in word.items()
          if key in ("word", "start", "end", "score")}
-        for word in aligned["word_segments"]
+        for word in words
     ]
 
 

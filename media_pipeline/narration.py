@@ -6,10 +6,12 @@ Narration Drop. `process` then:
 
 1. transcribes each recording with word timings (WhisperX, `transcriber`);
 2. finds every line's takes and keeps the last clean one (`takes`);
-3. cuts each Segment and Hook from its kept takes, trimming long pauses from the
-   word timings (a pause inside a sentence longer than `MAX_PAUSE` keeps
-   `KEEP_PAUSE`; sentences keep `LINE_PAD` of room tone on each side), so every
-   line's time in the clean file is known exactly;
+3. cuts each Segment and Hook from its kept takes, shortening long silences inside
+   a sentence (a stretch between two words that the recording shows is at least
+   `QUIET_BELOW_SPEECH_DB` quieter than the creator's voice for longer than
+   `MAX_PAUSE` keeps `KEEP_PAUSE`; anything louder stays, whatever the word timings
+   say; sentences keep `LINE_PAD` of room tone on each side), so
+   every line's time in the clean file is known exactly;
 4. applies light noise reduction and levels the volume (ffmpeg, `audio`);
 5. records it: registry, narration.json (what later stages read), the measured
    speaking pace, and the Production Doc's `## Narration` report.
@@ -43,10 +45,14 @@ SCHEMA_VERSION = 1
 CUT_RATE = 48_000  # recordings are decoded to this rate before cutting
 
 LINE_PAD = 0.25  # seconds of room tone kept before and after each sentence
-MAX_PAUSE = 0.6  # a pause inside a sentence longer than this is shortened ...
+MAX_PAUSE = 0.6  # a silence inside a sentence longer than this is shortened ...
 KEEP_PAUSE = 0.35  # ... to this
+QUIET_BELOW_SPEECH_DB = 20.0  # a stretch is silence while it stays this many dB below the creator's speaking level
+SPEECH_SECONDS = 120  # enough of the creator's words to measure how loud they speak
+QUIET_FRAME = 0.02  # seconds of audio per loudness measurement
 ROOM_TONE_MARGIN = 0.1  # seconds kept clear of any word when measuring the room's noise floor
 ROOM_TONE_SECONDS = 30  # enough room tone to measure
+ALIGN_PAD = 0.15  # seconds of audio either side of a take when its own line is aligned to it
 
 
 @dataclass(frozen=True)
@@ -188,31 +194,43 @@ class Heard:
     lengths: list[float]  # seconds
     words: list[takes.Heard]
     noise_floor: float  # dBFS, measured between words
+    speech_level: float | None  # dBFS, measured inside words; None if it couldn't be
 
 
 def _make(paths, code, script, recordings, model, staging: Path, work: Path) -> dict:
     """Transcribe, match and cut into `staging`; return the record's body."""
     words: list[takes.Heard] = []
     sources: list[Path] = []
+    for_words: list[Path] = []
     for n, recording in enumerate(recordings):
-        for_words = work / f"{n}.16k.wav"
-        audio.decode(recording, for_words, transcriber.SAMPLE_RATE)
-        found = transcriber.transcribe(for_words, model=model, models_dir=paths.models_dir)
+        for_words.append(work / f"{n}.16k.wav")
+        audio.decode(recording, for_words[n], transcriber.SAMPLE_RATE)
+        found = transcriber.transcribe(for_words[n], model=model, models_dir=paths.models_dir)
         words += [takes.Heard(n, w.text, w.start, w.end, w.score) for w in found]
         source = work / f"{n}.wav"
         audio.decode(recording, source, CUT_RATE)
         sources.append(source)
 
+    def verify(spans: list[takes.Span]) -> list[list[tuple]]:
+        """Align each take's own line to its stretch of the recording (`ALIGN_PAD` either side):
+        per span, (word, score, start, end)."""
+        placed = transcriber.align(
+            [(for_words[n], text, max(0.0, start - ALIGN_PAD), end + ALIGN_PAD) for n, text, start, end in spans],
+            models_dir=paths.models_dir,
+        )
+        return [[(w.text, w.score, w.start, w.end) for w in line] for line in placed]
+
     parts = _parts(script)
     lines = [(line["id"], line["text"]) for part in parts for line in part["lines"]]
-    chosen = takes.choose(lines, words)
+    chosen = takes.choose(lines, words, verify=verify)
     if not any(chosen.values()):
         raise PipelineError(
             f"None of {code}'s Timed Script lines were found in {', '.join(path.name for path in recordings)}. "
             "Is it the right recording? Nothing written."
         )
 
-    heard = Heard(recordings, sources, [_wav_seconds(s) for s in sources], words, _noise_floor(sources, words))
+    heard = Heard(recordings, sources, [_wav_seconds(s) for s in sources], words, _noise_floor(sources, words),
+                  _speech_level(sources, words))
     made = {"segments": [], "hooks": []}
     for part in parts:
         made[part["kind"]].append(_cut_part(part, chosen, heard, staging, work))
@@ -231,9 +249,14 @@ def _make(paths, code, script, recordings, model, staging: Path, work: Path) -> 
     )
 
     words_of = {line["id"]: line for part in parts for line in part["lines"]}
-    unmatched = [{"line": line_id, "text": words_of[line_id]["text"]} for line_id, _ in lines if chosen[line_id] is None]
+    unmatched = [
+        {"line": line_id, "text": words_of[line_id]["text"], "closest": _closest(words_of[line_id]["text"], heard)}
+        for line_id, _ in lines
+        if chosen[line_id] is None
+    ]
     unclean = [
-        {"line": line_id, "text": words_of[line_id]["text"], "match": choice.take.ratio}
+        {"line": line_id, "text": words_of[line_id]["text"], "match": choice.take.ratio,
+         "missing": _missing(words_of[line_id]["text"], choice.take), "cut_short": choice.take.cut_short}
         for line_id, _ in lines
         if (choice := chosen[line_id]) is not None and not choice.take.clean
     ]
@@ -244,6 +267,7 @@ def _make(paths, code, script, recordings, model, staging: Path, work: Path) -> 
             {"name": path.name, "seconds": round(length, 3)} for path, length in zip(recordings, heard.lengths)
         ],
         "noise_floor_db": heard.noise_floor,
+        "speech_level_db": heard.speech_level,
         **made,
         "unmatched": unmatched,
         "unclean": unclean,
@@ -282,7 +306,7 @@ def _cut_part(part, chosen, heard: Heard, staging: Path, work: Path) -> dict:
         if choice is None:
             continue
         take = choice.take
-        line_pieces = _pieces(take, heard.words, heard.lengths)
+        line_pieces = _pieces(take, heard)
         start = offset
         words = []
         for piece in line_pieces:
@@ -292,7 +316,8 @@ def _cut_part(part, chosen, heard: Heard, staging: Path, work: Path) -> dict:
                                   "end": round(offset + min(w.end, piece.end) - piece.start, 3)})
             offset += (round(piece.end * rate) - round(piece.start * rate)) / rate
         pieces += line_pieces
-        first, last = heard.words[take.first], heard.words[take.last]
+        first = heard.words[take.first]
+        take_start, take_end = takes.edges(take, heard.words)
         lines.append(
             {
                 "id": line["id"],
@@ -300,11 +325,16 @@ def _cut_part(part, chosen, heard: Heard, staging: Path, work: Path) -> dict:
                 "end": round(offset, 3),
                 "take": {
                     "recording": heard.recordings[first.recording].name,
-                    "start": first.start,
-                    "end": last.end,
+                    "start": take_start,
+                    "end": take_end,
                     "match": take.ratio,
                     "clean": take.clean,
                     "takes": choice.takes,
+                    "found_by": take.found_by,
+                    "aligned": take.aligned,
+                    "missing": _missing(line["text"], take),
+                    "cut_short": take.cut_short,
+                    "shortened": _shortened(line_pieces),
                 },
                 "words": words,
             }
@@ -349,23 +379,95 @@ def _noise_floor(sources: list[Path], words: list[takes.Heard]) -> float:
     return round(10 * math.log10(total / count / 32768**2), 1)
 
 
-def _pieces(take: takes.Take, heard: list[takes.Heard], lengths: list[float]) -> list[Piece]:
-    """The stretches of its recording a take is cut from: the words, `LINE_PAD` either side
-    (never reaching halfway to a neighbouring word), and long pauses shortened."""
-    words = heard[take.first : take.last + 1]
+def _speech_level(sources: list[Path], words: list[takes.Heard]) -> float | None:
+    """How loud the creator speaks, in dBFS: the median loudness of `QUIET_FRAME` frames inside the
+    words Whisper heard, over up to `SPEECH_SECONDS` of them. None if nothing could be measured, or
+    the words are digital silence (then only digital silence counts as quiet)."""
+    frames: list[float] = []  # mean square of each frame
+    budget = SPEECH_SECONDS
+    for n, source in enumerate(sources):
+        with wave.open(str(source), "rb") as f:
+            if f.getsampwidth() != 2 or f.getnchannels() != 1:
+                continue
+            rate = f.getframerate()
+            step = max(1, round(QUIET_FRAME * rate))
+            for word in (w for w in words if w.recording == n):
+                f.setpos(round(word.start * rate))
+                samples = array("h", f.readframes(round((word.end - word.start) * rate)))
+                frames += [sum(x * x for x in samples[at : at + step]) / step
+                           for at in range(0, len(samples) - step + 1, step)]
+                budget -= word.end - word.start
+                if budget <= 0:
+                    break
+        if budget <= 0:
+            break
+    middle = sorted(frames)[len(frames) // 2] if frames else 0
+    return round(10 * math.log10(middle / 32768**2), 1) if middle else None
+
+
+def _pieces(take: takes.Take, heard: Heard) -> list[Piece]:
+    """The stretches of its recording a take is cut from: the words (or, past them, where the
+    aligner placed the line's start and end), `LINE_PAD` either side (never reaching halfway to a
+    neighbouring word), and long silences shortened.
+
+    A silence is found in the recording itself, never from the word timings alone: Whisper often
+    gives a spoken number ("2100", "1.8") far less time than it took to say, so the gap after it
+    can be full of voice (spec 52)."""
+    words = heard.words[take.first : take.last + 1]
     n = words[0].recording
-    before = heard[take.first - 1] if take.first > 0 and heard[take.first - 1].recording == n else None
-    after = heard[take.last + 1] if take.last + 1 < len(heard) and heard[take.last + 1].recording == n else None
-    low = min((before.end + words[0].start) / 2, words[0].start) if before else 0.0
-    high = max((words[-1].end + after.start) / 2, words[-1].end) if after else lengths[n]
+    opening, closing = takes.edges(take, heard.words)
+    before = heard.words[take.first - 1] if take.first > 0 and heard.words[take.first - 1].recording == n else None
+    after = (heard.words[take.last + 1]
+             if take.last + 1 < len(heard.words) and heard.words[take.last + 1].recording == n else None)
+    low = min((before.end + opening) / 2, opening) if before else 0.0
+    high = max((closing + after.start) / 2, closing) if after else heard.lengths[n]
     pieces = []
-    start = max(words[0].start - LINE_PAD, low, 0.0)
+    start = max(opening - LINE_PAD, low, 0.0)
     for previous, word in zip(words, words[1:]):
-        if word.start - previous.end > MAX_PAUSE:
-            pieces.append(Piece(n, start, previous.end + KEEP_PAUSE / 2))
-            start = word.start - KEEP_PAUSE / 2
-    pieces.append(Piece(n, start, min(words[-1].end + LINE_PAD, high, lengths[n])))
+        if word.start - previous.end <= MAX_PAUSE:
+            continue
+        for quiet_start, quiet_end in _quiet_runs(heard.sources[n], previous.end, word.start, heard.speech_level):
+            if quiet_end - quiet_start > MAX_PAUSE:
+                pieces.append(Piece(n, start, quiet_start + KEEP_PAUSE / 2))
+                start = quiet_end - KEEP_PAUSE / 2
+    pieces.append(Piece(n, start, min(closing + LINE_PAD, high, heard.lengths[n])))
     return pieces
+
+
+def _quiet_runs(source: Path, start: float, end: float, speech_level: float | None) -> list[tuple[float, float]]:
+    """The stretches of `source` between `start` and `end` (seconds) that stay at least
+    `QUIET_BELOW_SPEECH_DB` below the creator's `speech_level` (dBFS; None: only digital silence is
+    quiet), measured `QUIET_FRAME` at a time. Measured against the voice, not the room: a browser
+    recorder's noise suppression can leave the room at digital silence, where any breath would
+    count as sound. A recording that can't be measured has none, so nothing in it is shortened."""
+    with wave.open(str(source), "rb") as f:
+        if f.getsampwidth() != 2 or f.getnchannels() != 1:
+            return []
+        rate = f.getframerate()
+        first, last = max(0, round(start * rate)), min(f.getnframes(), round(end * rate))
+        if last <= first:
+            return []
+        f.setpos(first)
+        samples = array("h", f.readframes(last - first))
+    limit = 0.0 if speech_level is None else 32768**2 * 10 ** ((speech_level - QUIET_BELOW_SPEECH_DB) / 10)
+    step = max(1, round(QUIET_FRAME * rate))
+    runs, run_start = [], None
+    for at in range(0, len(samples), step):
+        frame = samples[at : at + step]
+        quiet = sum(x * x for x in frame) / len(frame) <= limit
+        if quiet and run_start is None:
+            run_start = at
+        elif not quiet and run_start is not None:
+            runs.append((run_start, at))
+            run_start = None
+    if run_start is not None:
+        runs.append((run_start, len(samples)))
+    return [(start + a / rate if a else start, start + b / rate if b < len(samples) else end) for a, b in runs]
+
+
+def _shortened(pieces: list[Piece]) -> list[dict]:
+    """Where a take's pieces join, the silence taken out: seconds into its recording, and how long."""
+    return [{"at": round(one.end, 3), "seconds": round(two.start - one.end, 3)} for one, two in zip(pieces, pieces[1:])]
 
 
 def _cut(pieces: list[Piece], sources: list[Path], out: Path) -> None:
@@ -393,6 +495,44 @@ def _cut(pieces: list[Piece], sources: list[Path], out: Path) -> None:
             reader.close()
 
 
+def _missing(text: str, take: takes.Take) -> dict | None:
+    """The line's opening and closing words its take has no heard word for: {"start", "end"}, each
+    the words as written or None; None when the take holds the whole line. Either the creator left
+    them out, or Whisper heard nothing like them and the cut lost them: the creator listens to tell."""
+    at_start, at_end = take.missing
+    if not (at_start or at_end):
+        return None
+    words = [word for word in text.split() if takes.normalize(word)]
+
+    def quoted(part: list[str]) -> str | None:
+        return " ".join(part).rstrip(",.;:!?") if part else None
+
+    return {"start": quoted(words[:at_start]), "end": quoted(words[len(words) - at_end:] if at_end else [])}
+
+
+def _missing_note(missing: dict | None, cut_short: bool = False) -> str:
+    notes = ["it runs into another take's words, so it may be cut short"] if cut_short else []
+    if not missing:
+        return " (" + "; ".join(notes) + ")" if notes else ""
+    if missing.get("start"):
+        notes.append(f"its opening words \"{missing['start']}\" are not in the take")
+    if missing.get("end"):
+        notes.append(f"its closing words \"{missing['end']}\" are not in the take")
+    return " (" + "; ".join(notes) + ")"
+
+
+def _closest(text: str, heard: Heard) -> dict | None:
+    """The heard words that sound most like an unmatched line, so the creator can tell a mishearing
+    from a slip: {"heard", "recording", "start", "match"}, or None if nothing sounds like it."""
+    found = takes.closest(text, heard.words)
+    if found is None:
+        return None
+    ratio, first, last = found
+    words = heard.words[first : last + 1]
+    return {"heard": " ".join(w.text for w in words), "recording": heard.recordings[words[0].recording].name,
+            "start": words[0].start, "match": ratio}
+
+
 def _wav_seconds(path: Path) -> float:
     with wave.open(str(path), "rb") as f:
         return f.getnframes() / f.getframerate()
@@ -404,6 +544,13 @@ def _wav_rate(path: Path) -> int:
 
 
 # The report in the Production Doc.
+
+
+def _heard_note(closest: dict | None) -> str:
+    if not closest:
+        return " (nothing in the recording sounds like it)"
+    return (f" (closest heard, {closest['match']:.0%} alike, in {closest['recording']} at "
+            f"{mmss(closest['start'])}: \"{closest['heard']}\")")
 
 
 def render(record: dict, script: dict, pooled: float | None) -> str:
@@ -427,11 +574,15 @@ def render(record: dict, script: dict, pooled: float | None) -> str:
             "the newest clean take of each line wins.",
             "",
         ]
-        out += [f"- {line_label(item['line'])}: {item['text']}" for item in unmatched]
+        out += [f"- {line_label(item['line'])}: {item['text']}{_heard_note(item.get('closest'))}" for item in unmatched]
         out.append("")
     if unclean:
         out += ["**No clean take.** The closest take was kept; listen to these before rendering.", ""]
-        out += [f"- {line_label(item['line'])} ({item['match']:.0%} match): {item['text']}" for item in unclean]
+        out += [
+            f"- {line_label(item['line'])} ({item['match']:.0%} match): {item['text']}"
+            f"{_missing_note(item.get('missing'), item.get('cut_short', False))}"
+            for item in unclean
+        ]
         out.append("")
     out += ["### Segments", "", "| Segment | Title | Planned | Narration | Lines |", "|---|---|---|---|---|"]
     planned_lines = {segment["id"]: len(segment["lines"]) for segment in script["segments"]}

@@ -55,7 +55,7 @@ def test_the_approval_commands_are_the_gate_skills_own():
     assert sorted(command.split()[0] for command in approval_commands()) == ["approve-script", "approve-style-guide"]
 
 
-@pytest.mark.parametrize("skill", ["pickup", "research", "style-guide", "script", "graphics", "narration", "render"])
+@pytest.mark.parametrize("skill", ["pickup", "research", "style-guide", "script", "graphics", "narration", "scenes", "render"])
 def test_stage_skills_can_be_run_by_claude_for_the_morning_run(skill):
     assert not creator_only(skill)
 

@@ -28,8 +28,8 @@ class Production:
     research: dict | None = None  # {"at", "sources"} once a Research Brief is written, or {"at", "parked"}
     script: dict | None = None  # {"at", "seconds", "flagged"} once a Timed Script is written
     narration: dict | None = None  # {"at", "recordings", "seconds", "unmatched", "words_per_minute"} once made
-    master: dict | None = None  # {"at", "seconds", "music", "cuts"} once the Master is rendered
-    shorts: dict | None = None  # {"at", "seconds", "music", "cuts", "flagged"} once the Shorts are rendered
+    master: dict | None = None  # {"at", "seconds", "music", "flagged"} once the Master is rendered
+    shorts: dict | None = None  # {"at", "seconds", "music", "flagged"} once the Shorts are rendered
     graphics: dict | None = None  # {"at", "built", "skipped"} once the chart and map Shots are built
 
     @property
@@ -107,11 +107,11 @@ class Registry:
             "words_per_minute": words_per_minute,
         }
 
-    def record_master(self, code: str, at: str, seconds: float, music: dict, cuts: int, flagged: int) -> None:
-        """The Master was rendered: its length, the music track it used ({"name", "sha256"}), how many
-        sentences were cut to fit 7 minutes, and how many things wait for Release Approval (the cuts,
-        a Master under 4 minutes, and a short answer ending after 30 s)."""
-        self._data["productions"][code]["master"] = {"at": at, "seconds": seconds, "music": music, "cuts": cuts,
+    def record_master(self, code: str, at: str, seconds: float, music: dict, flagged: int) -> None:
+        """The Master was rendered: its length, the music track it used ({"name", "sha256"}), and how many
+        things wait for Release Approval (a Master outside 4 to 7 minutes, a short answer ending after
+        30 s, Shots showing a title card)."""
+        self._data["productions"][code]["master"] = {"at": at, "seconds": seconds, "music": music,
                                                      "flagged": flagged}
 
     def record_graphics(self, code: str, at: str, built: int, skipped: int) -> None:
@@ -119,11 +119,11 @@ class Registry:
         (each flagged for Release Approval)."""
         self._data["productions"][code]["graphics"] = {"at": at, "built": built, "skipped": skipped}
 
-    def record_shorts(self, code: str, at: str, seconds: list[float], music: dict, cuts: int, flagged: int) -> None:
-        """The 3 Shorts were rendered: their lengths, the music track they used ({"name", "sha256"}), how
-        many sentences were cut to fit 60 seconds, and how many things wait for Release Approval (the
-        cuts, and a Short outside 30 to 60 seconds)."""
-        self._data["productions"][code]["shorts"] = {"at": at, "seconds": seconds, "music": music, "cuts": cuts,
+    def record_shorts(self, code: str, at: str, seconds: list[float], music: dict, flagged: int) -> None:
+        """The 3 Shorts were rendered: their lengths, the music track they used ({"name", "sha256"}), and
+        how many things wait for Release Approval (a Short outside 30 to 60 seconds, Shots showing a
+        title card)."""
+        self._data["productions"][code]["shorts"] = {"at": at, "seconds": seconds, "music": music,
                                                      "flagged": flagged}
 
     # The Style Guide

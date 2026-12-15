@@ -1,11 +1,13 @@
 // The Master's timeline: each Segment's title card from its cut to the next, covered by its
-// chart and map Shots' graphics while their lines are spoken, its clean Narration a moment
+// chart and map Shots' graphics and its other Shots' scenes (spec 50) while their lines are
+// spoken, each scene on its own clock and moving on the words, its clean Narration a moment
 // after the cut, and the music under everything, its volume following the curve the Python
 // side computed from when the creator speaks. An empty file name (the Studio's sample) plays
 // nothing.
 import React from 'react';
 import {AbsoluteFill, Html5Audio, Sequence, staticFile, useVideoConfig} from 'remotion';
 import {GraphicShot} from './Graphic';
+import {SceneShot} from './SceneShot';
 import {TitleCard} from './TitleCard';
 import {musicGain, type Timeline} from './timeline';
 
@@ -40,6 +42,18 @@ export const Master: React.FC<Timeline> = (timeline) => {
 								) : null,
 							)
 						: null}
+					{(segment.shots ?? []).map((shot) =>
+						shot.scene && !shot.graphic ? (
+							<Sequence
+								key={`${shot.id} scene`}
+								name={`${shot.id} scene`}
+								from={frames(shot.start) - frames(segment.start)}
+								durationInFrames={Math.max(1, frames(shot.end) - frames(shot.start))}
+							>
+								<SceneShot scene={shot.scene} seconds={shot.end - shot.start} />
+							</Sequence>
+						) : null,
+					)}
 					{segment.narration.file ? (
 						<Sequence
 							name={`${segment.id} narration`}

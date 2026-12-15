@@ -1,10 +1,12 @@
 // Two compositions share one timeline component (ADR 0002): the 16:9 Master, and the same
 // timeline laid out natively in 9:16. Their length and frame rate come from the timeline.
 // A third, `Short`, renders one Short natively in 9:16 from its own timeline (shortTimeline.ts).
+// `Graphic*` and `Scene*` show one chart or map graphic, or one scene, on its own for stills.
 import React from 'react';
 import {type CalculateMetadataFunction, Composition} from 'remotion';
 import {GraphicCompositions} from './GraphicCompositions';
 import {Master} from './Master';
+import {SceneCompositions} from './SceneCompositions';
 import {SAMPLE} from './sample';
 import {Short} from './Short';
 import {SHORT_SAMPLE} from './shortSample';
@@ -54,5 +56,6 @@ export const Root: React.FC = () => (
 			calculateMetadata={fromShortTimeline}
 		/>
 		<GraphicCompositions />
+		<SceneCompositions />
 	</>
 );

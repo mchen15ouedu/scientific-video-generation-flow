@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 from fake_narration import Speech, wav_seconds
-from master_samples import REPO_BRAND, brand_file, drop_music, narrated_p001, narration_record, volume_at
+from master_samples import REPO_BRAND, brand_file, drop_music, length_flags, narrated_p001, narration_record, volume_at
 from narration_samples import approved_p001, drop, read_everything, timed_lines
 from samples import doc_of, sections
 
@@ -151,9 +151,11 @@ def test_the_shorts_are_recorded_with_their_files_lengths_hooks_and_shots(worksp
     assert (short2["segments"], short2["question"]) == (["seg4"], "How much do plants slow a river down?")
     assert short2["hook"] == {"id": "short2.hook", "text": "Plants can slow a wandering river about tenfold."}
     assert short2["shots"] == [{"id": "seg4.shot1", "kind": "stock", "layout": "title card"}]
-    assert short2["cuts"] == [] and short2["flags"] == []
+    assert "cuts" not in short2 and length_flags(short2["flags"]) == []
+    assert short2["flags"] == ["Short 2: 1 Shot show a title card, with no scene or graphic: seg4.shot1. "
+                               "For Release Approval."]
     status = workspace.run("status", "P001").json()["shorts"]
-    assert status["seconds"] == [short["seconds"] for short in record["shorts"]] and status["cuts"] == 0
+    assert status["seconds"] == [short["seconds"] for short in record["shorts"]] and "cuts" not in status
     section = shorts_section(workspace)
     assert short2["file"] in section and "How much do plants slow a river down?" in section and "1080x1920" in section
     headings = [line for line in doc_of(workspace, "P001").splitlines() if line.startswith("## ")]
@@ -182,7 +184,8 @@ def test_a_failed_render_keeps_the_previous_shorts_and_records_nothing(workspace
     assert shorts_record(workspace) == before
 
 
-# Length: a Short runs 30 to 60 s; past 60, whole sentences are proposed for cutting.
+# Length: a Short aims for 30 to 60 s. Nothing is cut after recording (spec 53): outside that it is
+# rendered whole and flagged, and only one past 3 minutes, the platforms' limit, can't be rendered.
 
 
 @pytest.fixture
@@ -193,143 +196,52 @@ def slow_narrated(workspace, openalex, narration_tools, render_tools):
     return narration
 
 
-def test_shorts_plan_says_how_long_each_short_runs_and_which_whole_sentences_may_be_cut_past_60_s(
-    workspace, slow_narrated
-):
+def test_shorts_plan_says_how_long_each_short_runs(workspace, slow_narrated):
     plan = workspace.run("render", "shorts-plan", "P001").json()
 
     shorts = {short["id"]: short for short in plan["shorts"]}
-    assert plan["limits"] == [30, 60] and shorts["short2"]["segments"] == ["seg4"]
+    assert plan["limits"] == [30, 60] and plan["ceiling"] == 180 and shorts["short2"]["segments"] == ["seg4"]
     assert shorts["short2"]["question"] == "How much do plants slow a river down?"
     hook, seg4 = part(slow_narrated, "short2.hook"), part(slow_narrated, "seg4")
     assert shorts["short2"]["seconds"] == pytest.approx(hook["seconds"] + seg4["seconds"] + 1.0)
-    assert shorts["short2"]["seconds"] > 60 and shorts["short2"]["over_by"] == pytest.approx(
-        shorts["short2"]["seconds"] - 60
-    )
-    candidates = {c["line"]: c for c in shorts["short2"]["cut_candidates"]}
-    assert sorted(candidates) == [f"seg4.l{n}" for n in range(2, 8)]  # never the Hook or the Segment's first sentence
-    line = next(line for line in seg4["lines"] if line["id"] == "seg4.l2")
-    assert candidates["seg4.l2"]["seconds"] == pytest.approx(line["end"] - line["start"], abs=0.001)
-    assert candidates["seg4.l2"]["text"].startswith("Rivers with plants on their banks")
-    assert shorts["short1"]["over_by"] == 0.0 and shorts["short1"]["cut_candidates"] == []
+    assert shorts["short2"]["seconds"] > 60
+    assert "cut_candidates" not in shorts["short2"] and "over_by" not in shorts["short2"]
 
 
-def enough_cuts(workspace) -> list[str]:
-    """What Claude might propose: for each Short past 60 s, its longest candidates until it fits."""
-    cuts = []
-    for short in workspace.run("render", "shorts-plan", "P001").json()["shorts"]:
-        saved = 0.0
-        for candidate in sorted(short["cut_candidates"], key=lambda c: -c["seconds"]):
-            if saved >= short["over_by"]:
-                break
-            cuts.append(candidate["line"])
-            saved += candidate["seconds"]
-    return cuts
-
-
-def cut_args(cuts: list[str]) -> list[str]:
-    return [arg for line in cuts for arg in ("--cut", line)]
-
-
-def test_a_short_over_60_s_is_not_rendered_until_sentences_are_proposed_for_cutting(
-    workspace, slow_narrated, render_tools
-):
-    result = workspace.run("render", "shorts", "P001")
-
-    assert result.exit_code == 1
-    assert "Short 2" in result.err and "1:00" in result.err and "shorts-plan" in result.err
-    assert render_tools.renders == [] and not (workspace.media / "productions" / "P001" / "shorts").exists()
-
-
-def test_proposed_cuts_take_whole_sentences_out_of_their_short_and_bring_it_within_60_s(
-    workspace, slow_narrated, render_tools
-):
-    cuts = enough_cuts(workspace)
-    assert any(c.startswith("seg4.") for c in cuts) and any(c.startswith("seg5.") for c in cuts)
-
-    out = workspace.run("render", "shorts", "P001", *cut_args(cuts)).json()
-
-    assert all(short["seconds"] <= 60 for short in out["shorts"])
-    timeline = rendered(render_tools)["short2"]["timeline"]
-    seg4 = part(slow_narrated, "seg4")
-    cut = [line for line in seg4["lines"] if line["id"] in cuts]
-    cut_seconds = sum(line["end"] - line["start"] for line in cut)
-    assert timeline["narration"][1]["seconds"] == pytest.approx(seg4["seconds"] - cut_seconds, abs=0.002)
-    assert wav_seconds(shorts_folder(workspace) / "short2" / "public" / "narration" / "seg4.wav") == pytest.approx(
-        timeline["narration"][1]["seconds"], abs=0.002
-    )
-    script = timed_script(workspace)
-    kept = [line["text"] for line in next(s for s in script["segments"] if s["id"] == "seg4")["lines"]
-            if line["id"] not in cuts]
-    hook = script["shorts"][1]["hook"]["text"]
-    assert [w["text"] for w in caption_words(timeline)] == " ".join([hook, *kept]).split()
-    kept_lines = [line for line in seg4["lines"] if line["id"] not in cuts]
-    last = kept_lines[-1]  # the last sentence kept starts sooner by the length of the cuts before it
-    shift = sum(line["end"] - line["start"] for line in cut if line["start"] < last["start"])
-    assert shift > 0
-    last_words = caption_words(timeline)[-len(last["words"]):]
-    assert last_words[0]["start"] == pytest.approx(timeline["narration"][1]["start"] + last["words"][0]["start"]
-                                                   - shift, abs=0.002)
-    assert volume_at(timeline["music"], last_words[0]["start"]) == pytest.approx(-18.0)
-
-
-@pytest.mark.parametrize(
-    ("cut", "reason"),
-    [("seg1.l2", "the Question"), ("seg2.l3", "the short answer"), ("seg4.l1", "first sentence"),
-     ("short2.hook", "Hook"), ("seg3.l2", "in no Short"), ("seg4.l99", "not a line")],
-)
-def test_a_sentence_that_may_not_be_cut_from_a_short_is_refused(workspace, slow_narrated, render_tools, cut, reason):
-    result = workspace.run("render", "shorts", "P001", *cut_args([*enough_cuts(workspace), cut]))
-
-    assert result.exit_code == 1 and cut in result.err and reason in result.err
-    assert render_tools.renders == []
-
-
-def test_too_few_cuts_or_a_cut_a_short_does_not_need_are_refused(workspace, slow_narrated, render_tools):
-    plan = {short["id"]: short for short in workspace.run("render", "shorts-plan", "P001").json()["shorts"]}
-    cuts = enough_cuts(workspace)
-    spare = next(c["line"] for c in plan["short2"]["cut_candidates"] if c["line"] not in cuts)
-    short2_cuts = [c for c in cuts if c.startswith("seg4.")]
-
-    too_few = workspace.run("render", "shorts", "P001", *cut_args([c for c in cuts if c != short2_cuts[-1]]))
-    too_many = workspace.run("render", "shorts", "P001", *cut_args([*cuts, spare]))
-
-    assert too_few.exit_code == 1 and "Short 2" in too_few.err and "still" in too_few.err
-    assert too_many.exit_code == 1 and f"without cutting {spare}" in too_many.err
-    assert render_tools.renders == []
-
-
-def test_every_cut_is_flagged_for_release_approval_in_the_record_and_the_doc(workspace, slow_narrated, render_tools):
-    cuts = enough_cuts(workspace)
-
-    workspace.run("render", "shorts", "P001", *cut_args(cuts)).json()
+def test_a_short_over_60_s_is_rendered_whole_and_flagged_for_release_approval(workspace, slow_narrated, render_tools):
+    out = workspace.run("render", "shorts", "P001").json()
 
     record = {short["id"]: short for short in shorts_record(workspace)["shorts"]}
-    assert [cut["line"] for cut in record["short2"]["cuts"]] == [c for c in cuts if c.startswith("seg4.")]
-    assert [cut["line"] for cut in record["short3"]["cuts"]] == [c for c in cuts if c.startswith("seg5.")]
-    assert all(cut["flag"] == "Release Approval" and cut["text"] and cut["seconds"] > 0
-               for short in record.values() for cut in short["cuts"])
-    section = shorts_section(workspace)
-    assert "Release Approval" in section
-    for cut in record["short2"]["cuts"] + record["short3"]["cuts"]:
-        assert cut["text"] in section
+    short2 = record["short2"]
+    assert short2["seconds"] > 60 and out["shorts"][1]["seconds"] == short2["seconds"]
+    timeline = render_tools.renders[1]["timeline"]
+    seg4 = part(slow_narrated, "seg4")
+    assert timeline["narration"][1]["seconds"] == pytest.approx(seg4["seconds"], abs=0.002)
+    assert wav_seconds(shorts_folder(workspace) / "short2" / "public" / "narration" / "seg4.wav") == pytest.approx(
+        seg4["seconds"], abs=0.002)
+    [flag] = length_flags(short2["flags"])
+    assert "past 1:00" in flag and "Release Approval" in flag and flag in shorts_section(workspace)
+    assert "cuts" not in short2
     status = workspace.run("status", "P001").json()["shorts"]
-    assert status["cuts"] == len(cuts) and status["flagged"] == len(cuts)
+    assert status["flagged"] == sum(len(short["flags"]) for short in record.values()) and "cuts" not in status
 
 
-def test_a_short_past_60_s_with_nothing_it_may_cut_is_rendered_and_flagged_for_release_approval(
-    workspace, openalex, narration_tools, render_tools
-):
-    narrated_p001(workspace, openalex, narration_tools, Speech(word=0.65, gap=0.1))  # Short 1 is the Question and
-    drop_music(workspace)  # its short answer, which are never cut
+def test_a_short_past_3_minutes_is_refused_since_nothing_may_be_cut(workspace, openalex, narration_tools, render_tools):
+    narrated_p001(workspace, openalex, narration_tools, Speech(word=1.5, gap=0.3))  # a very slow reading
+    drop_music(workspace)
 
-    out = workspace.run("render", "shorts", "P001", *cut_args(enough_cuts(workspace))).json()
+    result = workspace.run("render", "shorts", "P001")
 
-    short1 = shorts_record(workspace)["shorts"][0]
-    assert short1["seconds"] > 60 and out["shorts"][0]["seconds"] == short1["seconds"]
-    assert short1["cuts"] == [] and len(short1["flags"]) == 1
-    assert "past 1:00" in short1["flags"][0] and "Release Approval" in short1["flags"][0]
-    assert short1["flags"][0] in shorts_section(workspace)
+    assert result.exit_code == 1 and "past 3:00" in result.err and "Nothing written" in result.err
+    assert render_tools.renders == []
+
+
+def test_sentences_can_no_longer_be_cut_from_a_short(workspace, narrated, render_tools, capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        workspace.run("render", "shorts", "P001", "--cut", "seg4.l2")
+
+    assert exit_info.value.code == 2 and "--cut" in capsys.readouterr().err
+    assert render_tools.renders == []
 
 
 def test_a_short_under_30_s_is_rendered_and_flagged_for_release_approval(
@@ -342,20 +254,11 @@ def test_a_short_under_30_s_is_rendered_and_flagged_for_release_approval(
 
     record = shorts_record(workspace)["shorts"]
     short1 = record[0]
-    assert short1["seconds"] < 30 and len(short1["flags"]) == 1
-    assert "under 0:30" in short1["flags"][0] and "Release Approval" in short1["flags"][0]
-    assert short1["flags"][0] in shorts_section(workspace)
+    [flag] = length_flags(short1["flags"])
+    assert short1["seconds"] < 30
+    assert "under 0:30" in flag and "Release Approval" in flag
+    assert flag in shorts_section(workspace)
     assert workspace.run("status", "P001").json()["shorts"]["flagged"] == sum(len(s["flags"]) for s in record)
-
-
-def test_a_short_within_60_s_is_never_cut(workspace, narrated, render_tools):
-    result = workspace.run("render", "shorts", "P001", "--cut", "seg4.l2")
-
-    assert result.exit_code == 1 and "nothing needs cutting" in result.err
-    assert render_tools.renders == []
-
-
-# Ready to render: the Narration made, every line and Hook in it, music chosen.
 
 
 def test_shorts_are_not_rendered_until_every_hook_is_recorded(workspace, openalex, narration_tools, render_tools):

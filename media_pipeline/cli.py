@@ -21,6 +21,7 @@ from media_pipeline import (
     narration,
     pickup,
     research,
+    scenes,
     scholarly,
     script,
     shorts,
@@ -71,6 +72,7 @@ def _parser() -> argparse.ArgumentParser:
     _add_script_commands(commands)
     _add_graphics_commands(commands)
     _add_narration_commands(commands)
+    _add_scenes_commands(commands)
     _add_render_commands(commands)
     _add_google_commands(commands)
     return parser
@@ -161,6 +163,40 @@ def _graphics_build(args) -> int:
     return 0
 
 
+def _add_scenes_commands(commands) -> None:
+    """`scenes <step>`, in the order the /scenes skill uses them."""
+    scenes_cmd = commands.add_parser("scenes", help="Scenes stage: every Shot drawn and animated in Remotion (spec 50)")
+    steps = scenes_cmd.add_subparsers(required=True, metavar="step")
+
+    plan_cmd = steps.add_parser(
+        "plan",
+        help="Print as JSON each Shot to draw: its direction, lines, length, the words spoken over it timed from its "
+        "start, the canvases it needs, and the drawing kit's guide",
+    )
+    plan_cmd.add_argument("code", help="Production code, such as P001")
+    plan_cmd.set_defaults(handler=_scenes_plan)
+
+    check_cmd = steps.add_parser(
+        "check",
+        help="Check every scene written for a Production, render stills of each on every canvas it needs, and "
+        "record them in the Production Doc",
+    )
+    check_cmd.add_argument("code", help="Production code, such as P001")
+    check_cmd.set_defaults(handler=_scenes_check)
+
+
+def _scenes_plan(args) -> int:
+    paths, production = _production(args.code)
+    _print_json(scenes.plan(paths, production))
+    return 0
+
+
+def _scenes_check(args) -> int:
+    paths, production = _production(args.code)
+    _print_json(scenes.check(paths, production))
+    return 0
+
+
 def _add_render_commands(commands) -> None:
     """`render <step>`, in the order the /render skill uses them."""
     render_cmd = commands.add_parser("render", help="Render stage: render the Master with Remotion")
@@ -176,7 +212,7 @@ def _add_render_commands(commands) -> None:
     plan_cmd = steps.add_parser(
         "plan",
         help="Check a Production is ready to render; print as JSON the Master's length, music and brand style, "
-        "and, past 7 minutes, how far over it runs and the whole sentences that may be cut",
+        "and its length flags (nothing is cut; a Master past 7 minutes is flagged for Release Approval)",
     )
     plan_cmd.add_argument("code", help="Production code, such as P001")
     plan_cmd.set_defaults(handler=_render_plan)
@@ -187,11 +223,6 @@ def _add_render_commands(commands) -> None:
         "(minutes; the first run installs Remotion and its headless Chrome), and record it",
     )
     master_cmd.add_argument("code", help="Production code, such as P001")
-    master_cmd.add_argument(
-        "--cut", action="append", default=[], metavar="LINE",
-        help="A whole sentence to cut, by line ID (such as seg4.l3), when the Master runs past 7 minutes; "
-        "repeat for each. Every cut is flagged for Release Approval",
-    )
     master_cmd.add_argument(
         "--layout", choices=tuple(LAYOUTS), default=LANDSCAPE.name,
         help="16:9 renders the Master (default); 9:16 renders the same timeline in 9:16 as a layout check, "
@@ -206,7 +237,7 @@ def _add_render_commands(commands) -> None:
     shorts_plan = steps.add_parser(
         "shorts-plan",
         help="Check a Production's Shorts are ready to render; print as JSON each Short's Segments, question and "
-        "length, and, past 60 s, how far over it runs and the whole sentences that may be cut",
+        "length (nothing is cut; a Short past 60 s is flagged for Release Approval)",
     )
     shorts_plan.add_argument("code", help="Production code, such as P001")
     shorts_plan.set_defaults(handler=_render_shorts_plan)
@@ -217,11 +248,6 @@ def _add_render_commands(commands) -> None:
         "and with burned-in captions, render them with Remotion (minutes) and record them",
     )
     shorts_cmd.add_argument("code", help="Production code, such as P001")
-    shorts_cmd.add_argument(
-        "--cut", action="append", default=[], metavar="LINE",
-        help="A whole sentence to cut from the Short it is in, by line ID (such as seg4.l3), when that Short runs "
-        "past 60 s; repeat for each. Every cut is flagged for Release Approval",
-    )
     shorts_cmd.add_argument(
         "--concurrency", type=int, default=shorts.DEFAULT_CONCURRENCY,
         help="Frames rendered at once (default: %(default)s); lower it if memory runs short",
@@ -237,7 +263,7 @@ def _render_shorts_plan(args) -> int:
 
 def _render_shorts(args) -> int:
     paths, production = _production(args.code)
-    _print_json(shorts.render(paths, production, cuts=args.cut, concurrency=args.concurrency))
+    _print_json(shorts.render(paths, production, concurrency=args.concurrency))
     return 0
 
 
@@ -255,7 +281,7 @@ def _render_music(args) -> int:
 
 def _render_master(args) -> int:
     paths, production = _production(args.code)
-    _print_json(master.render(paths, production, cuts=args.cut, layout=args.layout, concurrency=args.concurrency))
+    _print_json(master.render(paths, production, layout=args.layout, concurrency=args.concurrency))
     return 0
 
 

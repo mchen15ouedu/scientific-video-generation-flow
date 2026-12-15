@@ -1,13 +1,16 @@
 """Render stage, Master: the deterministic half of rendering a Production's Master.
 
 `render` checks the Production is ready (Narration made with every line in it, a
-music track in the Music Drop, a readable brand, and a Master within 7 minutes once
-the proposed sentence cuts are taken out), lays out the timeline (`timeline`), puts
-the audio Remotion plays in a public folder (the clean Narration, less any cut
-sentences; the music levelled by ffmpeg), renders with Remotion (`remotion`), and
-records it: registry, master.json (what later stages read), the doc's `## Master`.
+music track in the Music Drop, a readable brand), lays out the timeline (`timeline`),
+puts the audio Remotion plays in a public folder (the clean Narration, every sentence
+of it: nothing is cut after recording, spec 53; the music levelled by ffmpeg), renders
+with Remotion (`remotion`), and records it: registry, master.json (what later stages
+read), the doc's `## Master`. A Master outside 4 to 7 minutes is flagged for Release
+Approval, never cut.
+Each Shot shows its chart or map graphic, else its checked scene (`scenes`, spec 50), else
+its Segment's title card, flagged for Release Approval.
 Media goes in `<data>/productions/P###/master/`, outside OneDrive. `plan` says what
-`render` would make, and which sentences may be cut when it runs long.
+`render` would make, with the same flags.
 """
 
 from __future__ import annotations
@@ -16,7 +19,7 @@ import json
 import shutil
 from pathlib import Path
 
-from media_pipeline import audio, brand, drops, graphics, remotion, timeline
+from media_pipeline import audio, brand, drops, graphics, remotion, scenes, timeline
 from media_pipeline.clock import mmss, now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import fingerprint, read_record, read_text_exact, remove_folder, swap_folder, write_text_atomic
@@ -24,7 +27,6 @@ from media_pipeline.layout import LANDSCAPE, LAYOUTS
 from media_pipeline.paths import Paths, staging_dir
 from media_pipeline.production_doc import cell, write_section
 from media_pipeline.registry import RELEASE_APPROVAL, Production, Registry
-from media_pipeline.timed_script import line_label
 
 SECTION = "Master"
 AFTER = "Narration"
@@ -53,35 +55,34 @@ def add_music(paths: Paths, production: Production, source: Path) -> dict:
 
 
 def plan(paths: Paths, production: Production) -> dict:
-    """What `render` would make: the Master's length and Segments, its music and brand style,
-    and, past 7 minutes, how far over it runs and the sentences that may be cut."""
+    """What `render` would make: the Master's length and Segments, its music and brand style, and
+    what about its length will wait for Release Approval."""
     code = production.code
     script, narration = render_inputs(paths, production)
     music = music_track(paths, code)
     card = brand.title_card(paths.brand)
-    seconds = timeline.master_seconds(narration)
-    over = seconds > timeline.MAX_SECONDS
     return {
         "code": code,
-        "seconds": seconds,
-        "limit": timeline.MAX_SECONDS,
-        "over_by": round(seconds - timeline.MAX_SECONDS, 3) if over else 0.0,
+        "seconds": timeline.master_seconds(narration),
+        "limits": [timeline.MIN_SECONDS, timeline.MAX_SECONDS],
         "music": music.name if music else None,
         "music_drop": str(paths.music_drop),
         "style": card["style"],
         "segments": [{"id": part["id"], "title": part["title"], "seconds": part["seconds"]}
                      for part in narration["segments"]],
-        "cut_candidates": timeline.cut_candidates(script, narration) if over else [],
         "flags": length_flags(script, narration),
         "graphics": graphics.coverage(paths, code, script),
     }
 
 
-def length_flags(script: dict, narration: dict, cuts=()) -> list[str]:
+def length_flags(script: dict, narration: dict) -> list[str]:
     """What waits for Release Approval about the Master's length on the real Narration: a Master
-    under 4 minutes, and a short answer ending after 30 s."""
+    over 7 minutes or under 4 (rendered whole all the same), and a short answer ending after 30 s."""
     found = []
-    seconds = timeline.master_seconds(narration, cuts)
+    seconds = timeline.master_seconds(narration)
+    if seconds > timeline.MAX_SECONDS:
+        found.append(f"The Master runs {mmss(seconds)} ({seconds:.1f} s), past {mmss(timeline.MAX_SECONDS)}: "
+                     f"for {RELEASE_APPROVAL}.")
     if seconds < timeline.MIN_SECONDS:
         found.append(f"The Master runs {mmss(seconds)} ({seconds:.1f} s), under {mmss(timeline.MIN_SECONDS)}: "
                      f"for {RELEASE_APPROVAL}.")
@@ -92,25 +93,14 @@ def length_flags(script: dict, narration: dict, cuts=()) -> list[str]:
     return found
 
 
-def render(paths: Paths, production: Production, *, cuts: list[str] = (), layout: str = LANDSCAPE.name,
+def render(paths: Paths, production: Production, *, layout: str = LANDSCAPE.name,
            concurrency: int = DEFAULT_CONCURRENCY) -> dict:
-    """Render the Master (or, for layout 9:16, the same timeline in 9:16) without the sentences
-    in `cuts`, and record it."""
+    """Render the Master (or, for layout 9:16, the same timeline in 9:16), every recorded sentence
+    in it, and record it."""
     code = production.code
     if concurrency < 1:
         raise PipelineError("--concurrency must be 1 or more. Nothing written.")
     script, narration = render_inputs(paths, production)
-    cuts = list(dict.fromkeys(cuts))
-    if cuts:
-        problems = timeline.cut_problems(script, narration, cuts)
-        if problems:
-            raise PipelineError("The proposed cuts can't stand. Nothing written.\n- " + "\n- ".join(problems))
-    elif (seconds := timeline.master_seconds(narration)) > timeline.MAX_SECONDS:
-        raise PipelineError(
-            f"The Master would run {mmss(seconds)}, {seconds - timeline.MAX_SECONDS:.1f} s over "
-            f"{mmss(timeline.MAX_SECONDS)}. Run `render plan {code}` for the sentences that may be cut, and "
-            "propose whole sentences with --cut. Nothing written."
-        )
     music = music_track(paths, code)
     if music is None:
         raise PipelineError(
@@ -119,8 +109,9 @@ def render(paths: Paths, production: Production, *, cuts: list[str] = (), layout
         )
     card = brand.title_card(paths.brand)
     drawn = graphics.shot_assets(paths, code)  # chart and map Shots replace their Segments' title cards
-    laid_out = timeline.build(script, narration, title_card=card, music_file="music.wav", cuts=set(cuts),
-                              graphics=drawn, graphic_style=brand.graphic_style(paths.brand))
+    shown = scenes.checked(paths, code)  # and every other Shot with a checked scene
+    laid_out = timeline.build(script, narration, title_card=card, music_file="music.wav", graphics=drawn,
+                              graphic_style=brand.graphic_style(paths.brand), scenes=set(shown))
 
     folder = paths.master_dir(code, layout)
     staging = staging_dir(folder)
@@ -129,13 +120,13 @@ def render(paths: Paths, production: Production, *, cuts: list[str] = (), layout
     (public / "narration").mkdir(parents=True)
     try:
         for part in narration["segments"]:
-            audio.cut_wav(paths.narration_dir(code) / part["file"], public / "narration" / part["file"],
-                     timeline.kept_ranges(part, set(cuts)))
+            shutil.copyfile(paths.narration_dir(code) / part["file"], public / "narration" / part["file"])
         audio.level_music(music, public / "music.wav", laid_out["seconds"])
         props = staging / "timeline.json"
         write_text_atomic(props, json.dumps(laid_out, indent=1, ensure_ascii=False) + "\n")
         out = staging / "master.mp4"
         remotion.prepare(paths)
+        scenes.install(paths, shown)
         report = remotion.render(paths, composition=LAYOUTS[layout].composition, timeline=props, public=public,
                                  out=out, concurrency=concurrency)
         if not out.is_file():
@@ -151,7 +142,6 @@ def render(paths: Paths, production: Production, *, cuts: list[str] = (), layout
         "file": str(out),
         "seconds": laid_out["seconds"],
         "music": music.name,
-        "cuts": cuts,
         "peak_memory_gb": report["peak_memory_gb"],
     }
     if layout != LANDSCAPE.name:  # a layout check, not the Master
@@ -159,7 +149,8 @@ def render(paths: Paths, production: Production, *, cuts: list[str] = (), layout
 
     at = now()
     width, height = LAYOUTS[layout].size
-    texts = {c["line"]: c for c in timeline.cut_candidates(script, narration)}
+    windows = [shot for segment in laid_out["segments"] for shot in segment["shots"]]
+    plain = [shot["id"] for shot in windows if not shot["graphic"] and not shot["scene"]]
     record = {
         "schema": SCHEMA_VERSION,
         "code": code,
@@ -172,15 +163,15 @@ def render(paths: Paths, production: Production, *, cuts: list[str] = (), layout
         "style": card["style"],
         "music": fingerprint(music),
         "chapters": [{"id": s["id"], "title": s["title"], "start": s["start"]} for s in laid_out["segments"]],
-        "cuts": [{**texts[line], "flag": RELEASE_APPROVAL} for line in cuts],
-        "flags": length_flags(script, narration, set(cuts)),
+        "flags": length_flags(script, narration) + ([scenes.title_card_flag(plain)] if plain else []),
         "concurrency": concurrency,
         "peak_memory_gb": report["peak_memory_gb"],
-        "graphics": [shot["id"] for segment in laid_out["segments"] for shot in segment["shots"] if shot["graphic"]],
+        "graphics": [shot["id"] for shot in windows if shot["graphic"]],
+        "scenes": [shot["id"] for shot in windows if shot["scene"]],
         "title_cards": graphics.coverage(paths, code, script)["title_cards"],
     }
     registry = Registry.load(paths.registry)
-    registry.record_master(code, at, record["seconds"], record["music"], len(cuts), len(cuts) + len(record["flags"]))
+    registry.record_master(code, at, record["seconds"], record["music"], len(record["flags"]))
     registry.save()
     write_text_atomic(paths.master_record(code), json.dumps(record, indent=2, ensure_ascii=False) + "\n")
     doc = paths.production_doc(code)
@@ -202,15 +193,9 @@ def render_section(record: dict) -> str:
         if record.get("title_cards"):
             line += f" Chart and map Shots showing a title card instead: {', '.join(record['title_cards'])}."
         out += [line, ""]
-    if record["cuts"]:
-        out += [
-            f"**Cut to fit {mmss(timeline.MAX_SECONDS)}, for Release Approval.** These whole sentences are not in "
-            "the Master. Check each one at Release Approval; to keep one, the Master is rendered again with "
-            "other sentences cut instead.",
-            "",
-        ]
-        out += [f"- {line_label(cut['line'])} ({cut['seconds']:.1f} s): {cut['text']}" for cut in record["cuts"]]
-        out.append("")
+    if record.get("scenes"):
+        out += [f"**Scenes** drawn and animated in place of title cards: {len(record['scenes'])} Shots "
+                f"({', '.join(record['scenes'])}).", ""]
     if record.get("flags"):
         out += [f"**For {RELEASE_APPROVAL}.** Check each of these there.", ""]
         out += [f"- {flag}" for flag in record["flags"]]

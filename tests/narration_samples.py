@@ -56,11 +56,12 @@ def read_everything(workspace, speech: Speech | None = None, skip: tuple[str, ..
     return speech
 
 
-def drop(workspace, tools, name: str, speech: Speech, hum: int = 0) -> Path:
+def drop(workspace, tools, name: str, speech: Speech, hum: int = 0, voice: list[tuple[float, float]] = ()) -> Path:
     """Put a recording in the Narration Drop, and tell the fake WhisperX what it hears in it.
-    The audio itself is a steady hum of amplitude `hum` (0: silence)."""
+    The audio itself is a steady hum of amplitude `hum` (0: silence), loud over each `voice`
+    stretch, as where the creator speaks but Whisper timed no word."""
     path = drop_folder(workspace) / name
-    write_silent_wav(path, speech.seconds, hum=hum)
+    write_silent_wav(path, speech.seconds, hum=hum, voice=voice)
     tools.hears(name, speech.words)
     return path
 

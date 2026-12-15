@@ -12,4 +12,5 @@ The cost is the creator's time, and a pipeline that waits for a recording after 
 
 - Paid AI visuals are ordered only after the Narration arrives, so each clip fits its Segment's real length.
 - Length is controlled before recording: Script Approval uses the creator's measured speaking pace.
-- After recording, the agent may cut only whole sentences.
+- After recording, nothing is cut: every sentence the creator recorded plays, and a Master past 7 minutes or a Short past 60 seconds is rendered whole and flagged for Release Approval. (Until 2026-12-15 the agent could cut whole sentences to fit; the creator ended that after watching P001: "If the video got longer, I think it should be ok. But cutting the complete sentences is not a good idea." Spec 53.)
+- Inside a sentence, only silence measured in the recording is shortened, never a stretch where the voice can be heard (spec 52).

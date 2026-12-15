@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 
 import pytest
+from media_pipeline.narration import LINE_PAD
 from fake_narration import Speech, wav_seconds
 from narration_samples import (
     approve_p002,
@@ -197,7 +198,7 @@ def test_a_line_never_read_is_reported_and_the_rest_of_its_segment_is_kept(appro
 
     out = approved.run("narration", "process", "P001").json()
 
-    assert out["unmatched"] == [{"line": "seg4.l3", "text": text_of(approved, "seg4.l3")}]
+    assert [(item["line"], item["text"]) for item in out["unmatched"]] == [("seg4.l3", text_of(approved, "seg4.l3"))]
     seg4 = part(narration_record(approved), "seg4")
     assert [line["id"] for line in seg4["lines"]] == ["seg4.l1", "seg4.l2", "seg4.l4", "seg4.l5", "seg4.l6", "seg4.l7"]
     report = narration_section(approved)
@@ -216,7 +217,136 @@ def test_hooks_are_matched_by_their_own_ids(approved, narration_tools):
     assert part(narration_record(approved), "short2.hook")["file"] is None
 
 
-# Cutting: long pauses are trimmed, from the word timings.
+# Whisper mishearing: lines read well but written down wrong are still found (spec 43).
+
+
+def read_with(workspace, heard_as: dict[str, str]) -> Speech:
+    """Every line read, with WhisperX writing the lines in `heard_as` (line ID -> words) its own way."""
+    speech = Speech()
+    for item in timed_lines(workspace):
+        speech.say(heard_as.get(item["id"], item["text"]))
+    return speech
+
+
+SPLIT = "Roots hold the soil to gather, so the out her bank wears a way much more slowly."  # seg4.l3
+MISHEARD = "Pants chain every thing a bout how a liver bends."  # seg4.l1: "Plants change everything about how a river bends."
+
+
+def test_a_line_whisper_split_into_other_words_is_found_by_how_it_sounds(approved, narration_tools):
+    drop(approved, narration_tools, "P001-narration.m4a", read_with(approved, {"seg4.l3": SPLIT}))
+
+    out = approved.run("narration", "process", "P001").json()
+
+    assert out["unmatched"] == [] and out["unclean"] == []
+    take = narrated_line(narration_record(approved), "seg4.l3")["take"]
+    assert (take["found_by"], take["clean"]) == ("sound", True)
+    # Clean on its words alone: nothing to check. (Lines with numbers are aligned to re-time them, spec 51.)
+    assert text_of(approved, "seg4.l3") not in narration_tools.aligned
+
+
+def test_misheard_words_the_aligner_places_as_written_leave_a_take_clean(approved, narration_tools):
+    narration_tools.aligner_hears(text_of(approved, "seg4.l1"), 0.9)
+    drop(approved, narration_tools, "P001-narration.m4a", read_with(approved, {"seg4.l1": MISHEARD}))
+
+    out = approved.run("narration", "process", "P001").json()
+
+    assert out["unmatched"] == [] and out["unclean"] == []
+    take = narrated_line(narration_record(approved), "seg4.l1")["take"]
+    assert (take["found_by"], take["clean"], take["aligned"]) == ("sound", True, 0.9)
+    assert narration_tools.aligned.count(text_of(approved, "seg4.l1")) == 1
+
+
+def test_misheard_words_the_aligner_cannot_place_are_kept_but_not_clean(approved, narration_tools):
+    drop(approved, narration_tools, "P001-narration.m4a", read_with(approved, {"seg4.l1": MISHEARD}))
+
+    out = approved.run("narration", "process", "P001").json()
+
+    assert out["unmatched"] == []
+    assert [item["line"] for item in out["unclean"]] == ["seg4.l1"]
+    assert narrated_line(narration_record(approved), "seg4.l1")["take"]["clean"] is False
+
+
+def test_words_left_out_are_never_forgiven_by_the_aligner(approved, narration_tools):
+    text = text_of(approved, "seg2.l1")  # 22 words; the only reading skips 3 of them
+    words = text.split()
+    narration_tools.aligner_hears(text, 0.95)
+    drop(approved, narration_tools, "P001-narration.m4a", read_with(approved, {"seg2.l1": " ".join(words[:5] + words[8:])}))
+
+    out = approved.run("narration", "process", "P001").json()
+
+    assert [item["line"] for item in out["unclean"]] == ["seg2.l1"]
+    assert text not in narration_tools.aligned
+
+
+def test_a_line_not_found_reports_the_words_heard_that_sound_most_like_it(approved, narration_tools):
+    slip = "Roots hold soil, so banks wear slowly."  # seg4.l3, read too short to be a take
+    drop(approved, narration_tools, "P001-narration.m4a", read_with(approved, {"seg4.l3": slip}))
+
+    out = approved.run("narration", "process", "P001").json()
+
+    [item] = out["unmatched"]
+    assert item["line"] == "seg4.l3"
+    assert slip in item["closest"]["heard"] and item["closest"]["match"] >= 0.5
+    assert item["closest"]["recording"] == "P001-narration.m4a"
+    assert f'in P001-narration.m4a at' in narration_section(approved) and slip in narration_section(approved)
+
+
+def test_misheard_opening_words_after_a_pause_are_kept_in_the_cut(approved, narration_tools):
+    speech = Speech()
+    for item in timed_lines(approved):
+        if item["id"] == "seg4.l3":  # "Roots hold the soil together, ...", heard as "Root sold", then a breath
+            speech.say("Root sold the soil together, so the outer bank wears away much more slowly.",
+                       pause_after=2, pause=1.5)
+            opening = next(w for w in reversed(speech.words) if w["word"] == "Root")["start"]
+        else:
+            speech.say(item["text"])
+    drop(approved, narration_tools, "P001-narration.m4a", speech)
+
+    out = approved.run("narration", "process", "P001").json()
+
+    assert out["unmatched"] == [] and out["unclean"] == []
+    take = narrated_line(narration_record(approved), "seg4.l3")["take"]
+    assert (take["start"], take["missing"]) == (opening, None)
+
+
+def test_a_take_without_the_lines_opening_words_says_so_in_the_report(approved, narration_tools):
+    text = text_of(approved, "seg4.l3")  # "Roots hold the soil together, ..."
+    drop(approved, narration_tools, "P001-narration.m4a",
+         read_with(approved, {"seg4.l3": " ".join(text.split()[3:])}))
+
+    out = approved.run("narration", "process", "P001").json()
+
+    [item] = out["unclean"]
+    assert (item["line"], item["missing"]) == ("seg4.l3", {"start": "Roots hold the", "end": None})
+    assert 'its opening words "Roots hold the" are not in the take' in narration_section(approved)
+
+
+def test_a_line_whose_last_words_whisper_squeezed_is_cut_where_the_voice_ends(approved, narration_tools):
+    speech = Speech()
+    for item in timed_lines(approved):
+        before = len(speech.words)
+        speech.say(item["text"])
+        if item["id"] == "seg3.l6":  # "Mapped channel line 1 shows that bend shifting toward its outer bank."
+            line = speech.words[before:]
+    voice_starts, voice_ends = line[0]["start"], line[-1]["end"]
+    placed = [(w["word"], w["start"], w["end"], 0.9) for w in line]
+    placed[3] = ("one", *placed[3][1:])
+    narration_tools.aligner_places(text_of(approved, "seg3.l6"), placed)
+    squeezed_from = line[-4]["end"]
+    for n, w in enumerate(line[-3:]):  # Whisper squeezes "its outer bank." into 0.3 s
+        w["start"], w["end"] = round(squeezed_from + 0.1 * n, 3), round(squeezed_from + 0.1 * (n + 1), 3)
+    drop(approved, narration_tools, "P001-narration.m4a", speech)
+
+    out = approved.run("narration", "process", "P001").json()
+
+    assert out["unclean"] == []
+    record = narrated_line(narration_record(approved), "seg3.l6")
+    assert (record["take"]["end"], record["take"]["cut_short"]) == (voice_ends, False)
+    # The clean file holds the whole reading, room tone either side.
+    assert record["end"] - record["start"] == pytest.approx(voice_ends - voice_starts + 2 * LINE_PAD, abs=0.01)
+
+
+# Cutting: long silences inside a sentence are shortened, found in the recording itself.
 
 
 def test_a_long_pause_inside_a_sentence_is_shortened(approved, narration_tools):
@@ -232,6 +362,56 @@ def test_a_long_pause_inside_a_sentence_is_shortened(approved, narration_tools):
     # The 3.1 s gap inside line 1 keeps 0.35 s: 2.75 s shorter than as recorded.
     assert out["segments"]["seg1"] == pytest.approx(12.8 + 0.25, abs=0.001)
     assert wav_seconds(media_folder(approved) / "seg1.wav") == pytest.approx(13.05, abs=0.001)
+
+
+def _paused_seg1(approved):
+    """Everything read evenly, with a 3-second pause after the fifth word of seg1 line 1:
+    that word ends at 2.9 s and the sixth starts at 6.0 s."""
+    speech = Speech()
+    for item in timed_lines(approved):
+        speech.say(item["text"], pause_after=5 if item["id"] == "seg1.l1" else None, pause=3.0)
+    assert (speech.words[4]["end"], speech.words[5]["start"]) == (2.9, 6.0)
+    return speech
+
+
+def _voiced(speech: Speech, *gaps: tuple[float, float]) -> list[tuple[float, float]]:
+    """Loud sound under every word Whisper heard, and over each of `gaps` too."""
+    return [(word["start"], word["end"]) for word in speech.words] + list(gaps)
+
+
+def test_a_gap_whisper_timed_as_empty_but_holding_voice_is_kept_whole(approved, narration_tools):
+    # Whisper gave a number far less time than it took to say: the "pause" after it is voice.
+    speech = _paused_seg1(approved)
+    drop(approved, narration_tools, "P001-narration.m4a", speech, voice=_voiced(speech, (2.9, 6.0)))
+
+    out = approved.run("narration", "process", "P001").json()
+
+    # Read evenly, seg1 is 12.8 s; the 3.1 s gap is kept whole instead of the usual 0.1 s.
+    assert out["segments"]["seg1"] == pytest.approx(12.8 + 3.0, abs=0.001)
+    assert narrated_line(narration_record(approved), "seg1.l1")["take"]["shortened"] == []
+
+
+def test_a_silent_pause_is_shortened_and_recorded(approved, narration_tools):
+    speech = _paused_seg1(approved)
+    drop(approved, narration_tools, "P001-narration.m4a", speech, voice=_voiced(speech), hum=200)
+
+    approved.run("narration", "process", "P001").json()
+
+    assert narration_record(approved)["speech_level_db"] == pytest.approx(-12.2, abs=0.1)
+    shortened = narrated_line(narration_record(approved), "seg1.l1")["take"]["shortened"]
+    assert shortened == [{"at": 3.075, "seconds": 2.75}]
+
+
+def test_a_gap_half_voice_half_silence_loses_only_part_of_its_silence(approved, narration_tools):
+    speech = _paused_seg1(approved)
+    drop(approved, narration_tools, "P001-narration.m4a", speech, voice=_voiced(speech, (2.9, 4.4)))
+
+    out = approved.run("narration", "process", "P001").json()
+
+    # The voice (2.9 to 4.4 s) stays; the 1.6 s of silence after it keeps 0.35 s.
+    assert out["segments"]["seg1"] == pytest.approx(12.8 + 3.0 - 1.25, abs=0.001)
+    shortened = narrated_line(narration_record(approved), "seg1.l1")["take"]["shortened"]
+    assert shortened == [{"at": 4.575, "seconds": 1.25}]
 
 
 def test_long_silences_between_sentences_are_trimmed_to_half_a_second(approved, narration_tools):

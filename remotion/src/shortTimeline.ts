@@ -2,6 +2,7 @@
 // and the `Short` composition reads as its props. Times are seconds into the Short. A Short is laid
 // out natively in 9:16 from its Segments, never cropped from the Master (ADR 0002).
 import type {GraphicStyle, ShotGraphic} from './graphicTypes';
+import type {ShotScene} from './SceneShot';
 import type {Font, TitleCardStyle, VolumePoint} from './timeline';
 
 // What shows on screen: the Hook's question card, then each Segment's Shots. A Shot with a 9:16
@@ -15,6 +16,7 @@ export type Visual = {
 	title: string;
 	asset: string | null; // path in the public folder, such as "shots/seg3.shot1.png"
 	graphic?: ShotGraphic | null; // a chart or map Shot's graphic, drawn and animated in place of its still
+	scene?: ShotScene | null; // a Shot's scene (spec 50), drawn natively in 9:16 in place of its asset or title card
 };
 
 export type Playing = {id: string; file: string; start: number; seconds: number};

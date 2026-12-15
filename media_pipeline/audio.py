@@ -12,8 +12,6 @@
   or cut to the Master's length and levelled, two-pass, to the same -16 LUFS as
   the voice, as 48 kHz 16-bit stereo WAV. The timeline then sets it well below
   the voice, lower still while the creator speaks.
-- `cut_wav` copies stretches of a WAV into a new one, sample-exact, to drop the
-  sentences cut from a render. It needs no ffmpeg.
 
 ffmpeg comes from winget (`Gyan.FFmpeg`). Tests replace `_run`, the single
 function that starts it.
@@ -72,17 +70,6 @@ def level_music(source: Path, out: Path, seconds: float) -> None:
     level = _level(["-i", str(source), "-vn"])
     _run(["-stream_loop", "-1", "-i", str(source), "-vn", "-t", f"{seconds:.3f}", "-af", level,
           "-ar", str(OUTPUT_RATE), "-ac", "2", "-c:a", "pcm_s16le", str(out)])
-
-
-def cut_wav(source: Path, out: Path, kept: list[tuple[float, float]]) -> None:
-    """Copy the stretches `kept` (seconds) of a WAV into a new one, sample-exact."""
-    with wave.open(str(source), "rb") as reader, wave.open(str(out), "wb") as writer:
-        writer.setparams(reader.getparams())
-        rate, frames = reader.getframerate(), reader.getnframes()
-        for start, end in kept:
-            first, last = min(round(start * rate), frames), min(round(end * rate), frames)
-            reader.setpos(first)
-            writer.writeframes(reader.readframes(last - first))
 
 
 def _level(source: list[str], before: str = "") -> str:

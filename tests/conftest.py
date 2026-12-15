@@ -120,8 +120,12 @@ def no_media_tools(monkeypatch):
     def refuse_node(args, **kwargs):
         raise AssertionError(f"Test tried to run Node: {args}")
 
+    def refuse_align(spans, models_dir):
+        raise AssertionError(f"Test tried to run the WhisperX aligner on {len(spans)} spans")
+
     monkeypatch.setattr("media_pipeline.audio._run", refuse_ffmpeg)
     monkeypatch.setattr("media_pipeline.transcriber._whisperx", refuse_whisperx)
+    monkeypatch.setattr("media_pipeline.transcriber._align", refuse_align)
     monkeypatch.setattr("media_pipeline.remotion._run", refuse_node)
 
 
@@ -132,6 +136,7 @@ def narration_tools(monkeypatch) -> FakeNarrationTools:
         monkeypatch.setattr(f"media_pipeline.audio.{name}", getattr(fake, name))
     monkeypatch.setattr("media_pipeline.transcriber.check", fake.check)
     monkeypatch.setattr("media_pipeline.transcriber._whisperx", fake.whisperx)
+    monkeypatch.setattr("media_pipeline.transcriber._align", fake.align)
     return fake
 
 

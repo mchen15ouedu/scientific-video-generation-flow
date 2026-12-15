@@ -125,6 +125,20 @@ class Paths:
         previews (`.png`), and the raw data responses they were built from (`raw/`)."""
         return self.media_dir(code) / "graphics"
 
+    def scenes_source(self, code: str) -> Path:
+        """The scenes Claude writes, one per Shot (`seg3.shot1.tsx`): Remotion components in the
+        drawing kit's style (remotion/src/kit), kept with the text the creator reviews."""
+        return self.content_root / "productions" / code / "scenes"
+
+    def scenes_record(self, code: str) -> Path:
+        """The Scenes stage's record: each scene checked (its file's fingerprint, its stills) and
+        the Shots left showing a title card. The Master and Shorts read it (never the doc)."""
+        return self.content_root / "productions" / code / "scenes.json"
+
+    def scenes_dir(self, code: str) -> Path:
+        """Each scene's still previews (`seg3.shot1.16x9.1.png`, ...)."""
+        return self.media_dir(code) / "scenes"
+
     @property
     def music_drop(self) -> Path:
         """Where the creator puts each Production's music track, named after it (P001-....mp3)."""
