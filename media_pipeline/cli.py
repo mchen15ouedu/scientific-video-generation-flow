@@ -335,6 +335,17 @@ def _add_narration_commands(commands) -> None:
     )
     process.set_defaults(handler=_narration_process)
 
+    sample = steps.add_parser(
+        "pace-sample",
+        help="Measure the creator's Pace Sample (pace-sample.* in the Narration Drop) as Narration measures a "
+        "recording, and write it into speaking-pace.json",
+    )
+    sample.add_argument(
+        "--model", default=transcriber.DEFAULT_MODEL, help="Whisper model (default: %(default)s; about 1 GB of memory)"
+    )
+    sample.add_argument("--fresh", action="store_true", help="Transcribe the sample again instead of reusing its kept words")
+    sample.set_defaults(handler=_narration_pace_sample)
+
 
 def _narration_list(args) -> int:
     paths = load_paths()
@@ -351,6 +362,11 @@ def _narration_sheet(args) -> int:
 def _narration_process(args) -> int:
     paths, production = _production(args.code)
     _print_json(narration.process(paths, production, model=args.model, fresh=args.fresh))
+    return 0
+
+
+def _narration_pace_sample(args) -> int:
+    _print_json(narration.measure_pace_sample(load_paths(), model=args.model, fresh=args.fresh))
     return 0
 
 

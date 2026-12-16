@@ -68,6 +68,12 @@ class Paths:
         """The creator's measured speaking pace, written by the Narration stage once it has measured one."""
         return self.content_root / "speaking-pace.json"
 
+    @property
+    def pace_sample_sheet(self) -> Path:
+        """The paragraph the creator reads for a Pace Sample, and how. Generated, never edited;
+        beside speaking-pace.json, which OneDrive syncs to the phone."""
+        return self.content_root / "pace-sample.md"
+
     def production_doc(self, code: str) -> Path:
         return self.content_root / "productions" / code / "production-doc.md"
 
@@ -94,6 +100,11 @@ class Paths:
         """Where the creator's recordings arrive, each named after its Production (P001-....m4a).
         Local for now; the Drive Narration Drop is synced into it later (ticket 06)."""
         return self.data_root / "narration-drop"
+
+    @property
+    def pace_sample_dir(self) -> Path:
+        """The Pace Sample's working files: its kept words (`transcripts/`), as a Production's are."""
+        return self.data_root / "pace-sample"
 
     @property
     def models_dir(self) -> Path:
