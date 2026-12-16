@@ -66,7 +66,7 @@ C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline graphics build 
 EOF
 ```
 
-It takes a minute or so: it fetches every dataset, then bundles Remotion once and renders a still of each layout. Exit code 1 means nothing was written: the spec's problems are all listed (fix every one and build again), or a fetch failed (check the request; if the service is down, try again later or skip the Shot saying so). Exit code 0 prints the Shots `built` and `skipped`, the `folder` and the Production `doc`. Building again replaces every graphic.
+It takes a minute or so: it fetches every dataset, then bundles Remotion once and renders a still of each layout. Exit code 1 means nothing was written: the spec's problems are all listed (fix every one and build again), or a fetch failed (check the request; if the service is down, try again later or skip the Shot saying so). Exit code 0 prints the Shots `built` and `skipped`, `notes`, the `folder` and the Production `doc`. A note says what the build changed on its own, such as a Source citation's own retrieval date left out of the source line (the line shows the day the data was fetched); pass each note on in your report. Building again replaces every graphic.
 
 ## 5. Check the stills
 
