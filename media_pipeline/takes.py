@@ -26,9 +26,10 @@ mishears the same words (tested 2026-12-11 on the first real recording). So:
 
 - A line with no take by its words is looked for by how it sounds: the run of
   words no take claimed whose letters match the line's (`SOUND_RATIO`), with
-  "$5 billion", "7%" and "mm" spelled the way they are spoken. Words Whisper split
+  "$5 billion", "7%", "mm" and "m3" spelled the way they are spoken. Words Whisper split
   or joined ("out her" for "outer") count as one misheard word, not as words left
-  out or added.
+  out or added: so does a number's unit written without its scale word ("110 m3"
+  for "110 million cubic meters", spec 55).
 - A take whose only faults are words Whisper wrote its own way (or placed with
   low scores) is checked against the recording itself when `choose` is given a
   `verify`: the line's own text is aligned to the take's audio, and if the aligner
@@ -46,7 +47,9 @@ take and the audio around it up to the next take's words (or `WIDEN_GAP`), and
 the take's edges move out to where the aligner surely places its first and last
 words (`Take.since`, `Take.until`), taking in any unclaimed heard words on the
 way. An edge the next take's words stop is `cut_short`: not clean, for the
-creator to hear.
+creator to hear. Re-timing comes before the check of misheard takes, and the
+check aligns over the re-timed edges (`edges`), so a take whose number Whisper
+squeezed is checked against where the voice ends, not where Whisper's words do.
 """
 
 from __future__ import annotations
@@ -81,7 +84,9 @@ ALIGNED_SCORE = 0.7  # a take is heard as written when the aligner places the li
 ALIGNED_UNSURE = 0.3  # ... with at most this share of them below CLEAN_SCORE
 CLOSEST = 0.5  # an unmatched line's closest heard words are reported when at least this alike
 SCALES = {"thousand", "million", "billion", "trillion"}
-UNITS = {"mm": "millimeters", "cm": "centimeters", "km": "kilometers", "ft": "feet", "kg": "kilograms"}
+UNITS = {"mm": "millimeters", "cm": "centimeters", "km": "kilometers", "ft": "feet", "kg": "kilograms",
+         "m3": "cubicmeters", "m2": "squaremeters", "km2": "squarekilometers"}
+POWERS = str.maketrans("²³", "23")  # "m³" and "m²" as Whisper may write them, read as "m3" and "m2"
 RETIME_SCORE = 0.5  # the aligner must place a take's first or last word at least this surely to move its edge ...
 RETIME_MIN = 0.15  # ... at least this many seconds outside the heard words
 EDGE_SLACK = 0.05  # seconds: a heard word this close inside a new edge is taken in; an edge this close to the next take's words is stopped by them
@@ -531,10 +536,11 @@ def normalize(word: str) -> str:
 
 def spoken_letters(words: list[str]) -> list[str]:
     """Each word as its letters sound when read aloud, for matching by sound: "$5 billion" ->
-    "5", "billiondollars"; "$40" -> "40dollars"; "7%" -> "7percent"; "mm" -> "millimeters"."""
+    "5", "billiondollars"; "$40" -> "40dollars"; "7%" -> "7percent"; "mm" -> "millimeters"; "m3" or
+    "m³" -> "cubicmeters"."""
     out = []
     for n, word in enumerate(words):
-        lower = word.lower()
+        lower = word.lower().translate(POWERS)
         letters = normalize(lower)
         following = normalize(words[n + 1]) if n + 1 < len(words) else ""
         if lower.startswith("$") and following not in SCALES:
