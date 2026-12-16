@@ -13,7 +13,7 @@ STYLE_GUIDE = """\
 
 ## Voice
 
-First person. Open with my own angle as a hydrologist: what I have seen in the field or in my data.
+A curious narrator talking to "you", never the creator's credentials or personal story: the facts carry the video.
 
 ## Reading level
 
@@ -33,7 +33,8 @@ No clickbait superlatives: no "shocking", "insane" or "the biggest ever".
 
 ## Uncertainty
 
-Say honestly how sure the evidence is, and say "we don't know yet" when we don't.
+Facts and hypotheses always sound different: a fact is said plainly with its Source, a hypothesis
+gets a marker ("some researchers think"). Say "we don't know yet" when we don't.
 
 ## Closing takeaway
 

@@ -9,7 +9,7 @@ import re
 
 import pytest
 from fake_web import body_response, json_response
-from research_samples import brief_works, openalex_work, tiny_pdf, valid_brief
+from research_samples import brief_works, openalex_work, paper_pdf, valid_brief
 from samples import handle_sample_inbox
 
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
@@ -44,7 +44,7 @@ def test_a_whole_research_session_sends_nothing_personal_even_with_an_email_in_t
     (workspace.content / "creator-papers.md").write_text("10.1029/2019WR026000\n", encoding="utf-8")
     web.route("api.crossref.org", "/works", json_response({"message": {"items": []}}))
     web.route("api.semanticscholar.org", "/graph/v1/paper/search", json_response({"data": []}))
-    web.route("esurf.copernicus.org", "/articles/", body_response(tiny_pdf("Banks erode."), "application/pdf"))
+    web.route("esurf.copernicus.org", "/articles/", body_response(paper_pdf("Banks erode."), "application/pdf"))
     brief = valid_brief()
     brief["creator_papers"] = [{"doi": "10.1029/2019WR026000", "source": "S2"}]
     (workspace.root / "brief.json").write_text(json.dumps(brief), encoding="utf-8")

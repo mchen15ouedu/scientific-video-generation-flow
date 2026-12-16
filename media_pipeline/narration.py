@@ -4,7 +4,8 @@ The creator reads the approved Timed Script, Segment lines and Hooks, into one o
 more recordings named after the Production (`P001-....m4a`) and puts them in the
 Narration Drop. `process` then:
 
-1. transcribes each recording with word timings (WhisperX, `transcriber`);
+1. transcribes each recording with word timings (WhisperX, `transcriber`), or reuses
+   the words kept from an earlier run of the same recording and model (`transcripts`);
 2. finds every line's takes and keeps the last clean one (`takes`);
 3. cuts each Segment and Hook from its kept takes, shortening long silences inside
    a sentence (a stretch between two words that the recording shows is at least
@@ -38,6 +39,7 @@ from media_pipeline.paths import Paths, staging_dir
 from media_pipeline.production_doc import cell, write_section
 from media_pipeline.registry import Production, Registry
 from media_pipeline.timed_script import line_label, line_texts
+from media_pipeline.transcripts import Transcripts
 
 SECTION = "Narration"
 AFTER = "Timed Script"
@@ -105,8 +107,10 @@ def list_drop(paths: Paths, registry: Registry) -> dict:
 # Processing.
 
 
-def process(paths: Paths, production: Production, *, model: str = transcriber.DEFAULT_MODEL) -> dict:
-    """Make the clean Narration for one Production from its recordings, and record it."""
+def process(paths: Paths, production: Production, *, model: str = transcriber.DEFAULT_MODEL,
+            fresh: bool = False) -> dict:
+    """Make the clean Narration for one Production from its recordings, and record it. Words kept
+    from an earlier run of the same recording and model are reused, unless `fresh`."""
     code = production.code
     problem = _not_ready(paths, production)
     if problem:
@@ -131,8 +135,9 @@ def process(paths: Paths, production: Production, *, model: str = transcriber.DE
     remove_folder(staging)
     work = staging / "work"
     work.mkdir(parents=True)
+    kept = Transcripts(paths.transcripts_dir(code), fresh=fresh)
     try:
-        record = _make(paths, code, script, recordings, model, staging, work)
+        record = _make(paths, code, script, recordings, model, staging, work, kept, fingerprints)
     except BaseException:
         remove_folder(staging)
         raise
@@ -153,6 +158,7 @@ def process(paths: Paths, production: Production, *, model: str = transcriber.DE
     return {
         "code": code,
         "recordings": [path.name for path in recordings],
+        "transcripts": {item["name"]: _transcript_note(item) for item in record["recordings"]},
         "seconds": pace["seconds"],
         "segments": {part["id"]: part["seconds"] for part in record["segments"]},
         "hooks": {part["id"]: part["seconds"] for part in record["hooks"]},
@@ -199,24 +205,27 @@ class Heard:
     speech_level: float | None  # dBFS, measured inside words; None if it couldn't be
 
 
-def _make(paths, code, script, recordings, model, staging: Path, work: Path) -> dict:
-    """Transcribe, match and cut into `staging`; return the record's body."""
+def _make(paths, code, script, recordings, model, staging: Path, work: Path, kept: Transcripts,
+          fingerprints: list[dict]) -> dict:
+    """Transcribe (or reuse the words `kept` from an earlier run), match and cut into `staging`;
+    return the record's body."""
     words: list[takes.Heard] = []
     sources: list[Path] = []
     for_words: list[Path] = []
+    transcripts = []
     for n, recording in enumerate(recordings):
         for_words.append(work / f"{n}.16k.wav")
         audio.decode(recording, for_words[n], transcriber.SAMPLE_RATE)
-        found = transcriber.transcribe(for_words[n], model=model, models_dir=paths.models_dir)
-        words += [takes.Heard(n, w.text, w.start, w.end, w.score) for w in found]
+        transcripts.append(kept.words(fingerprints[n], for_words[n], model=model, models_dir=paths.models_dir))
+        words += [takes.Heard(n, w.text, w.start, w.end, w.score) for w in transcripts[n].words]
         source = work / f"{n}.wav"
         audio.decode(recording, source, CUT_RATE)
         sources.append(source)
 
     def verify(spans: list[takes.Span]) -> list[list[tuple]]:
         """Align each take's own line to its stretch of the recording (`ALIGN_PAD` either side):
-        per span, (word, score, start, end)."""
-        placed = transcriber.align(
+        per span, (word, score, start, end). A span aligned in an earlier run is reused."""
+        placed = kept.align(
             [(for_words[n], text, max(0.0, start - ALIGN_PAD), end + ALIGN_PAD) for n, text, start, end in spans],
             models_dir=paths.models_dir,
         )
@@ -266,7 +275,9 @@ def _make(paths, code, script, recordings, model, staging: Path, work: Path) -> 
     seconds = round(sum(part["seconds"] for part in made["segments"]), 3)
     return {
         "recordings": [
-            {"name": path.name, "seconds": round(length, 3)} for path, length in zip(recordings, heard.lengths)
+            {"name": path.name, "seconds": round(length, 3), "transcribed": transcript.transcribed,
+             "reused": transcript.reused}
+            for path, length, transcript in zip(recordings, heard.lengths, transcripts)
         ],
         "noise_floor_db": heard.noise_floor,
         "speech_level_db": heard.speech_level,
@@ -548,6 +559,11 @@ def _wav_rate(path: Path) -> int:
 # The report in the Production Doc.
 
 
+def _transcript_note(recording: dict) -> str:
+    """A recording's words in a Narration record: "transcribed" this run, or "reused from <date>"."""
+    return f"reused from {recording['transcribed'][:10]}" if recording["reused"] else "transcribed"
+
+
 def _heard_note(closest: dict | None) -> str:
     if not closest:
         return " (nothing in the recording sounds like it)"
@@ -586,7 +602,10 @@ def render(record: dict, script: dict, pooled: float | None) -> str:
             for item in unclean
         ]
         out.append("")
-    out += ["### Segments", "", "| Segment | Title | Planned | Narration | Lines |", "|---|---|---|---|---|"]
+    out += ["### Recordings", "", "| Recording | Length | Words |", "|---|---|---|"]
+    out += [f"| {cell(item['name'])} | {mmss(item['seconds'])} | {_transcript_note(item)} |"
+            for item in record["recordings"]]
+    out += ["", "### Segments", "", "| Segment | Title | Planned | Narration | Lines |", "|---|---|---|---|---|"]
     planned_lines = {segment["id"]: len(segment["lines"]) for segment in script["segments"]}
     for number, part in enumerate(segments, 1):
         out.append(

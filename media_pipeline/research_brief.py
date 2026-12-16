@@ -184,7 +184,7 @@ def _source_problems(source: dict, fetched: list[dict]) -> list[str]:
             f"{where}: marked as read in full, but it is closed access. Full text is read only from open-access copies."
         )
     elif source["full_text_read"] and not _was_fetched(source, fetched):
-        found.append(f"{where}: marked as read in full, but no copy of it was saved with `research fetch`.")
+        found.append(_not_fetched_problem(source))
 
     for field in ("link", "oa_url"):
         host = _news_host(source.get(field))
@@ -227,8 +227,22 @@ def _paper_dois(brief: dict) -> list[str]:
 
 def _was_fetched(source: dict, fetched: list[dict]) -> bool:
     doi = normalize_doi(source.get("doi"))
+    if source["type"] == "paper":
+        # Papers come only through `research fetch --doi`: only that fetch logs a DOI with its copy.
+        # A copy logged before fetch checked for placeholders and landing pages lacks `full_text`.
+        return any(doi and record.get("doi") == doi and record.get("full_text") for record in fetched)
     urls = {source.get("oa_url"), source.get("link")} - {None}
     return any((doi and record.get("doi") == doi) or record.get("url") in urls for record in fetched)
+
+
+def _not_fetched_problem(source: dict) -> str:
+    where = source["id"]
+    if source["type"] != "paper":
+        return f"{where}: marked as read in full, but no copy of it was saved with `research fetch`."
+    return (
+        f"{where}: marked as read in full, but its full text was never saved with `research fetch P### --doi "
+        f"{normalize_doi(source.get('doi'))}`. A paper counts as read only through a `--doi` fetch of its own DOI."
+    )
 
 
 # Claims, What the evidence doesn't say, News Pegs, the creator's papers.

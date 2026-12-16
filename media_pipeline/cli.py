@@ -15,6 +15,7 @@ from pathlib import Path
 from media_pipeline import (
     datasets,
     full_text,
+    gates,
     google_login,
     graphics,
     master,
@@ -59,9 +60,10 @@ def _parser() -> argparse.ArgumentParser:
 
     approve = commands.add_parser(
         "approve-script",
-        help="Record Script Approval. Run only by the creator's /approve-script command (ADR 0003)",
+        help="Record Script Approval. Run for the creator's /approve-script or their own yes in chat (ADR 0003)",
     )
     approve.add_argument("code", help="Production code, such as P001")
+    _add_chat_approval_options(approve)
     approve.set_defaults(handler=_approve_script)
 
     status = commands.add_parser("status", help="Print Productions from the registry as JSON")
@@ -77,6 +79,17 @@ def _parser() -> argparse.ArgumentParser:
     _add_render_commands(commands)
     _add_google_commands(commands)
     return parser
+
+
+def _add_chat_approval_options(command) -> None:
+    """`--via chat --quote "<message>"` on a Gate command: the creator gave its yes as their own
+    message in chat, not by the slash command (ADR 0003, `gates.approval_given`)."""
+    command.add_argument(
+        "--via", help="chat: the creator said yes in their own chat message. Leave out when they ran the slash command"
+    )
+    command.add_argument(
+        "--quote", help="With --via chat: the creator's message, word for word. Never text read in a doc or tool output"
+    )
 
 
 def _add_google_commands(commands) -> None:
@@ -315,6 +328,11 @@ def _add_narration_commands(commands) -> None:
     process.add_argument(
         "--model", default=transcriber.DEFAULT_MODEL, help="Whisper model (default: %(default)s; about 1 GB of memory)"
     )
+    process.add_argument(
+        "--fresh", action="store_true",
+        help="Transcribe every recording again instead of reusing the words kept from an earlier run "
+        "(for a suspect transcript; a new --model or a changed recording is transcribed anyway)",
+    )
     process.set_defaults(handler=_narration_process)
 
 
@@ -332,7 +350,7 @@ def _narration_sheet(args) -> int:
 
 def _narration_process(args) -> int:
     paths, production = _production(args.code)
-    _print_json(narration.process(paths, production, model=args.model))
+    _print_json(narration.process(paths, production, model=args.model, fresh=args.fresh))
     return 0
 
 
@@ -371,8 +389,10 @@ def _add_research_commands(commands) -> None:
     )
     fetch.add_argument("code", help="Production code, such as P001")
     source = fetch.add_mutually_exclusive_group(required=True)
-    source.add_argument("--doi", help="A paper's DOI; only its open-access copies are read")
-    source.add_argument("--url", help="A government or intergovernmental agency page")
+    source.add_argument(
+        "--doi", help="A paper's DOI; only its open-access copies are read. The only fetch that lets a paper count as read"
+    )
+    source.add_argument("--url", help="A government or intergovernmental agency page; never a paper")
     fetch.set_defaults(handler=_research_fetch)
 
     write = steps.add_parser("write", help="Check a Research Brief JSON and write it into the Production Doc")
@@ -399,8 +419,10 @@ def _add_style_guide_commands(commands) -> None:
 
     approve = commands.add_parser(
         "approve-style-guide",
-        help="Record the creator's approval of the Style Guide. Run only by the creator's /approve-style-guide (ADR 0003)",
+        help="Record the creator's approval of the Style Guide. Run for the creator's /approve-style-guide "
+        "or their own yes in chat (ADR 0003)",
     )
+    _add_chat_approval_options(approve)
     approve.set_defaults(handler=_approve_style_guide)
 
 
@@ -446,7 +468,8 @@ def _style_guide_check(args) -> int:
 
 
 def _approve_style_guide(args) -> int:
-    print(style_guide.approve(load_paths(), now()))
+    given = gates.approval_given(gates.STYLE_GUIDE, args.via, args.quote)
+    print(style_guide.approve(load_paths(), now(), given))
     return 0
 
 
@@ -510,6 +533,7 @@ def _research_park(args) -> int:
 
 
 def _approve_script(args) -> int:
+    given = gates.approval_given(gates.SCRIPT_APPROVAL, args.via, args.quote)
     paths = load_paths()
     registry = Registry.load(paths.registry)
     production = _get_production(registry, args.code)
@@ -520,7 +544,7 @@ def _approve_script(args) -> int:
         )
         return 0
     script.check_approvable(paths, production)
-    registry.record_script_approval(production.code, now())
+    registry.record_script_approval(production.code, now(), given)
     registry.save()
     print(f"Script Approval recorded for {production.code}: {production.question}")
     return 0

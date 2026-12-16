@@ -87,6 +87,7 @@ class FakeNarrationTools:
         self.noise_floors: list[float] = []  # the room's noise floor `clean` was told, per file
         self.models: list[str] = []
         self.models_dirs: list[Path] = []
+        self.transcribed: list[str] = []  # the recording file names WhisperX transcribed, one per run of it
         self.aligned: list[str] = []  # the line texts the aligner was asked to place, in order
         self.aligner_scores: dict[str, float] = {}  # spelled-out line text -> the score the aligner places its words at
         self.aligner_placings: dict[str, list[tuple]] = {}  # spelled-out line text -> where it places each word
@@ -112,6 +113,7 @@ class FakeNarrationTools:
     def whisperx(self, wav: Path, model: str, models_dir: Path) -> list[dict]:
         self.models.append(model)
         self.models_dirs.append(Path(models_dir))
+        self.transcribed.append(self.decoded_from[Path(wav)])
         return [dict(word) for word in self.heard[self.decoded_from[Path(wav)]]]
 
     # The aligner, placing a line's own text (its numbers spelled out) in a stretch of a recording.

@@ -2,9 +2,9 @@
 
 Claude drafts it once inside the /style-guide skill; `write_draft` checks the
 draft and writes it to <content root>/style-guide.md for the creator to edit.
-It is used only once the creator has approved that exact text with their own
-/approve-style-guide command (`gate`), which records its fingerprint in the
-registry. An edit after approval needs a new approval.
+It is used only once the creator has approved that exact text, with their own
+/approve-style-guide command or their own yes in chat (`gate`, ADR 0003), which
+records its fingerprint in the registry. An edit after approval needs a new approval.
 """
 
 from __future__ import annotations
@@ -19,12 +19,19 @@ from media_pipeline.registry import Registry
 TITLE = "# Style Guide"
 # Each rule the draft must cover: its `## ` heading -> what the section says.
 RULES = {
-    "Voice": "first person, with the creator's own angle up front",
+    # The creator's decision of 2026-12-02 (docs/build-spec.md, "Channel format").
+    "Voice": (
+        "a curious narrator talking to 'you', in the storytelling manner of the Zenn channel; "
+        "facts carry the video; no creator credentials or personal story"
+    ),
     "Reading level": "about a 9th-grade reading level",
     "Analogies": "one analogy or local example per Segment",
     "Numbers": "numbers rounded, always with units",
     "No clickbait": "no clickbait superlatives",
-    "Uncertainty": "honest about uncertainty",
+    "Uncertainty": (
+        "honest about uncertainty: facts and hypotheses always sound different, "
+        "a plain statement with its Source against a marked hypothesis"
+    ),
     "Closing takeaway": "one closing takeaway",
     "Structure": (
         "the opening Question, the short answer within 30 s, evidence Segments, "
@@ -77,9 +84,11 @@ def gate(paths: Paths) -> dict:
     if not exists:
         next_step = "Draft the Style Guide with the /style-guide skill."
     elif not approval:
-        next_step = f"The creator reviews and edits {paths.style_guide}, then runs /approve-style-guide."
+        next_step = (f"The creator reviews and edits {paths.style_guide}, then approves it: "
+                     "/approve-style-guide, or a yes in chat.")
     elif changed:
-        next_step = f"{paths.style_guide} changed after it was approved; the creator runs /approve-style-guide again."
+        next_step = (f"{paths.style_guide} changed after it was approved; the creator approves it again: "
+                     "/approve-style-guide, or a yes in chat.")
     else:
         next_step = "Ready: Timed Scripts follow this Style Guide."
     return {
@@ -95,8 +104,9 @@ def gate(paths: Paths) -> dict:
     }
 
 
-def approve(paths: Paths, at: str) -> str:
-    """Record the creator's approval of the Style Guide as it is now. Returns a line for the creator."""
+def approve(paths: Paths, at: str, given: dict) -> str:
+    """Record the creator's approval of the Style Guide as it is now, with how they gave it
+    (`gates.approval_given`). Returns a line for the creator."""
     if not paths.style_guide.exists():
         raise PipelineError(f"No Style Guide at {paths.style_guide} to approve; draft it first with /style-guide.")
     sha256 = fingerprint(read_text_exact(paths.style_guide))
@@ -104,7 +114,7 @@ def approve(paths: Paths, at: str) -> str:
     current = registry.style_guide_approval()
     if current and current["sha256"] == sha256:
         return f"The Style Guide already has your approval (recorded {current['at']}): {paths.style_guide}"
-    registry.record_style_guide_approval(at, sha256)
+    registry.record_style_guide_approval(at, sha256, given)
     registry.save()
     return f"Style Guide approved: {paths.style_guide}. Timed Scripts now follow it."
 

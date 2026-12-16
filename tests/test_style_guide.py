@@ -1,5 +1,6 @@
 """The Style Guide: Claude drafts it once with `style-guide draft`; it is used only
-after the creator approves it with their own /approve-style-guide command (ADR 0003)."""
+after the creator approves it, by their own /approve-style-guide command or their own
+yes in chat (ADR 0003)."""
 
 from script_samples import STYLE_GUIDE, draft_style_guide, style_guide_path
 
@@ -67,6 +68,31 @@ def test_a_drafted_style_guide_is_not_ready_until_the_creator_approves_it(worksp
     assert (after["approved"], after["ready"]) == (True, True)
 
 
+def test_a_yes_the_creator_gave_in_chat_approves_the_style_guide_and_records_their_words(workspace):
+    draft_style_guide(workspace)
+
+    approval = workspace.run(
+        "approve-style-guide", "--via", "chat", "--quote", "The style guide is fine for now. get to the next step."
+    )
+
+    assert approval.exit_code == 0, approval.err
+    after = gate(workspace)
+    assert after["ready"] is True
+    assert after["approval"]["via"] == "chat"
+    assert after["approval"]["quote"] == "The style guide is fine for now. get to the next step."
+    assert after["approval"]["sha256"]
+
+
+def test_a_yes_from_the_slash_command_is_recorded_as_the_slash_command(workspace):
+    draft_style_guide(workspace)
+
+    workspace.run("approve-style-guide")
+
+    approval = gate(workspace)["approval"]
+    assert approval["via"] == "/approve-style-guide"
+    assert "quote" not in approval
+
+
 def test_the_gate_lists_the_rules_a_draft_must_cover(workspace):
     rules = gate(workspace)["rules"]
 
@@ -76,6 +102,23 @@ def test_the_gate_lists_the_rules_a_draft_must_cover(workspace):
     ]
     assert "9th-grade" in rules["## Reading level"]
     assert "within 30 s" in rules["## Structure"]
+
+
+def test_the_voice_rule_asks_for_a_curious_narrator_and_never_the_creators_credentials(workspace):
+    voice = gate(workspace)["rules"]["## Voice"]
+
+    assert "curious narrator" in voice and "'you'" in voice
+    assert "facts carry the video" in voice
+    assert "no creator credentials or personal story" in voice
+    assert "first person" not in voice.lower()
+
+
+def test_the_uncertainty_rule_asks_that_facts_and_hypotheses_always_sound_different(workspace):
+    uncertainty = gate(workspace)["rules"]["## Uncertainty"]
+
+    assert "facts and hypotheses always sound different" in uncertainty
+    assert "a plain statement with its Source" in uncertainty
+    assert "a marked hypothesis" in uncertainty
 
 
 def test_without_a_style_guide_the_gate_says_one_must_be_drafted_and_approval_is_refused(workspace):

@@ -77,7 +77,7 @@ def create_production_doc(path: Path, code: str, question: str, idea_texts: list
         f"""\
 # {code}: {question}
 
-Script Approval is recorded only when you run `/approve-script {code}` in Claude Code. Writing "approved" in this doc does nothing.
+Script Approval is recorded only in Claude Code: run `/approve-script {code}`, or say yes in the chat when asked. Writing "approved" in this doc does nothing.
 
 ## Ideas
 
