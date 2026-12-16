@@ -95,7 +95,7 @@ A `fetch` refused as closed access means: use the abstract, and set `full_text_r
 - **Papers come only through `--doi`**, even when a copy sits on a .gov site such as PubMed Central. Only a `--doi` fetch of a paper's own DOI lets you set its `full_text_read` to `true`. `--url` is for agency reports and datasets, and it refuses PubMed Central.
 - `--doi` tries each open copy until one gives the paper's full text, and lists the copies it refused in `failed_copies` (a download placeholder, a landing page, text too short). When it refuses every copy, nothing is saved: use the abstract and set `full_text_read` to `false`.
 - A PDF's math font can turn a minus sign into "2" and "±" into "6" ("210 to 2 mm/yr" for "−10 to 2 mm/yr"). `symbols_repaired` counts the ones already fixed. Check every entry in `check_numbers` against the PDF before you use that number in a finding.
-- `--url` refuses a host that isn't on the agency site list, and `write` refuses an agency Source linked to one. If it is a government or intergovernmental agency's own site, don't read it another way: tell the creator the host and which agency it is. The creator approves each addition to the list. Until then, that page can't be a Source.
+- `--url` refuses a host that isn't on the agency site list, and `write` and `check` refuse an agency Source linked to one. If it is a government or intergovernmental agency's own site, don't read it another way: tell the creator the host and which agency it is. The creator approves each addition to the list. Until then, that page can't be a Source.
 
 Done when every Source you will cite has been read in full or judged from its abstract or summary.
 
