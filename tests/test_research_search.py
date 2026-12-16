@@ -101,7 +101,7 @@ def test_crossref_search_lists_candidates_but_leaves_open_access_status_unknown(
             "type": "journal-article",
             "cited_by": 17,
             "abstract": "Cutoffs shorten rivers.",
-            "open_access": {"status": None, "url": None, "license": "cc-by"},
+            "open_access": {"status": "unknown", "url": None, "license": "cc-by"},
         }
     ]
     (request,) = web.sent

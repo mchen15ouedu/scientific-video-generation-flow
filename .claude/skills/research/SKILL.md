@@ -62,6 +62,25 @@ C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline research lookup
 
 Done when you have a shortlist of the most relevant candidates, favouring recent reviews, highly cited studies and agency syntheses that bear directly on the Question.
 
+### When an index is down
+
+OpenAlex can be down or out of budget: `research budget`, `research openalex`, `lookup` or `fetch --doi` fails, and its error says why and when OpenAlex works again. Keep going without it. (When `research budget` answers with `enough` set to `false`, step 1 still stops before any research starts.)
+
+- Search with `research crossref` (and `research semantic-scholar` if it answers). Find agency reports and datasets with WebSearch, and read them with `research fetch P### --url`.
+- Crossref never says whether a free copy exists, so its `open_access.status` is always `unknown`.
+- Never guess an open-access status. Until `research lookup` gives a paper's status, set its `open_access` to `unknown`, leave out `oa_url`, set `full_text_read` to `false`, and judge it from its abstract.
+- Save the draft brief as `content/productions/P###/research-brief-draft.json`, then check it:
+
+  ```bash
+  C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline research check P### content/productions/P###/research-brief-draft.json
+  ```
+
+  `check` runs every check `write` runs except OpenAlex's, and writes nothing. Exit code 1 lists the problems: fix each in the draft and check again. Exit code 0 prints `needs_openalex`: each paper whose DOI and open-access status still need OpenAlex.
+- List what to look up later. In your report, give each Production that waits for OpenAlex, its draft's path, the papers in `needs_openalex`, and when OpenAlex works again.
+- Once OpenAlex answers, start from the saved draft, on this run or a later one. Run `research lookup <DOI>` for each paper in `needs_openalex`, set its `open_access` (and `oa_url` for an open paper), fetch any open copy you want to read in full, then `research write` the draft. A `write` refused while OpenAlex is still down lists the unverified papers apart from the real problems.
+
+Done when the draft passes `check`, is saved, and your report lists what waits for OpenAlex; or `research write` exits 0.
+
 ## 4. Read
 
 For each shortlisted paper, run `C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline research lookup <DOI>` for its open-access status. If it has an open copy, save it and read the text file it names:
