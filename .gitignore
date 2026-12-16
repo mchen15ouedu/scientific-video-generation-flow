@@ -10,3 +10,5 @@ node_modules/
 secrets/
 # leftovers from an interrupted files.write_text_atomic
 .*.tmp
+# the registry's lock file (media_pipeline/registry.py), kept beside content/registry.json
+registry.json.lock
