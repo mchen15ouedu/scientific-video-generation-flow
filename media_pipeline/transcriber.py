@@ -34,6 +34,7 @@ BATCH_SIZE = 4  # small batches keep peak memory low on the CPU (about 2.2 GB pe
 # 8 s ones still dropped words; 4 s ones kept every take (tested 2026-12-01, small.en),
 # at about real time on this laptop's CPU.
 CHUNK_SECONDS = 4
+ALIGN_MODEL = "WAV2VEC2_ASR_BASE_960H"  # the wav2vec2 word aligner (WhisperX's default for English)
 INSTALL = (
     "C:/media_pipeline_data/venv/Scripts/python.exe -m pip install --index-url https://download.pytorch.org/whl/cpu "
     "--extra-index-url https://pypi.org/simple torch==2.8.0 torchaudio==2.8.0 torchvision==0.23.0 whisperx==3.8.6 "
@@ -47,6 +48,12 @@ class Word:
     start: float  # seconds from the start of the recording
     end: float
     score: float | None  # alignment confidence 0-1; None when the aligner could not place the word
+
+
+def settings() -> dict:
+    """Everything besides the Whisper model that changes the words `transcribe` returns. Words kept
+    from an earlier run (`transcripts`) are reused only while these are the same."""
+    return {"chunk_seconds": CHUNK_SECONDS, "batch_size": BATCH_SIZE, "aligner": ALIGN_MODEL}
 
 
 def check() -> None:
@@ -115,7 +122,7 @@ def _run_whisperx(wav: Path, model: str, models_dir: Path) -> list[dict]:
     result = asr.transcribe(audio, batch_size=BATCH_SIZE, language="en", chunk_size=CHUNK_SECONDS)
     del asr
     aligner, metadata = whisperx.load_align_model(
-        language_code="en", device="cpu", model_dir=str(models_dir / "align")
+        language_code="en", device="cpu", model_name=ALIGN_MODEL, model_dir=str(models_dir / "align")
     )
     aligned = whisperx.align(result["segments"], aligner, metadata, audio, "cpu", return_char_alignments=False)
     return _plain(aligned["word_segments"])
@@ -133,7 +140,7 @@ def _run_align(spans: list[tuple[Path, str, float, float]], models_dir: Path) ->
     whisperx = _import_whisperx()
     models_dir.mkdir(parents=True, exist_ok=True)
     aligner, metadata = whisperx.load_align_model(
-        language_code="en", device="cpu", model_dir=str(models_dir / "align")
+        language_code="en", device="cpu", model_name=ALIGN_MODEL, model_dir=str(models_dir / "align")
     )
     audio: dict[Path, object] = {}
     out = []

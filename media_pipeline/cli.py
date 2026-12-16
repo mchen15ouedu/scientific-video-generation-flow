@@ -328,6 +328,11 @@ def _add_narration_commands(commands) -> None:
     process.add_argument(
         "--model", default=transcriber.DEFAULT_MODEL, help="Whisper model (default: %(default)s; about 1 GB of memory)"
     )
+    process.add_argument(
+        "--fresh", action="store_true",
+        help="Transcribe every recording again instead of reusing the words kept from an earlier run "
+        "(for a suspect transcript; a new --model or a changed recording is transcribed anyway)",
+    )
     process.set_defaults(handler=_narration_process)
 
 
@@ -345,7 +350,7 @@ def _narration_sheet(args) -> int:
 
 def _narration_process(args) -> int:
     paths, production = _production(args.code)
-    _print_json(narration.process(paths, production, model=args.model))
+    _print_json(narration.process(paths, production, model=args.model, fresh=args.fresh))
     return 0
 
 

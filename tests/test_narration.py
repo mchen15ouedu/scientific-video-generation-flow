@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 
 import pytest
+from media_pipeline.clock import mmss
 from media_pipeline.narration import LINE_PAD
 from fake_narration import Speech, wav_seconds
 from narration_samples import (
@@ -660,3 +661,97 @@ def test_words_the_aligner_could_not_place_take_their_neighbours_times(approved,
     word = next(w for w in line["words"] if w["text"] == "90")
     gap = next_start - previous_end
     assert word["end"] - word["start"] == pytest.approx(gap, abs=0.001)
+
+
+# Keeping each recording's words between runs (spec 49).
+
+
+def test_a_second_run_on_the_same_recordings_reuses_their_words_without_whisperx(approved, narration_tools):
+    drop(approved, narration_tools, "P001-narration.m4a", read_everything(approved))
+    first = approved.run("narration", "process", "P001").json()
+    transcribed = narration_record(approved)["recordings"][0]["transcribed"]
+
+    second = approved.run("narration", "process", "P001").json()
+
+    assert narration_tools.transcribed == ["P001-narration.m4a"]
+    assert first["transcripts"] == {"P001-narration.m4a": "transcribed"}
+    assert second["transcripts"] == {"P001-narration.m4a": f"reused from {transcribed[:10]}"}
+    assert (second["segments"], second["hooks"], second["unclean"]) == (first["segments"], first["hooks"], [])
+    recording = narration_record(approved)["recordings"][0]
+    assert (recording["transcribed"], recording["reused"]) == (transcribed, True)
+    assert f"| P001-narration.m4a | {mmss(recording['seconds'])} | reused from {transcribed[:10]} |" in (
+        narration_section(approved))
+
+
+def test_a_changed_recording_is_transcribed_again_and_the_others_are_reused(approved, narration_tools):
+    first = drop(approved, narration_tools, "P001-narration.m4a", read_everything(approved, skip=("seg5.l6",)))
+    os.utime(first, (first.stat().st_atime, first.stat().st_mtime - 60))
+    drop(approved, narration_tools, "P001-pickups.m4a", Speech(start=2.0).say(text_of(approved, "seg5.l6")))
+    approved.run("narration", "process", "P001").json()
+    line = text_of(approved, "seg5.l6")
+    drop(approved, narration_tools, "P001-pickups.m4a", Speech(start=2.0).say(line).say(line))  # recorded again
+
+    out = approved.run("narration", "process", "P001").json()
+
+    assert narration_tools.transcribed == ["P001-narration.m4a", "P001-pickups.m4a", "P001-pickups.m4a"]
+    assert out["transcripts"]["P001-narration.m4a"].startswith("reused from ")
+    assert out["transcripts"]["P001-pickups.m4a"] == "transcribed"
+    assert narrated_line(narration_record(approved), "seg5.l6")["take"]["takes"] == 2
+
+
+def test_another_model_misses_the_kept_words_and_each_model_keeps_its_own(approved, narration_tools):
+    drop(approved, narration_tools, "P001-narration.m4a", read_everything(approved))
+    approved.run("narration", "process", "P001").json()
+
+    other = approved.run("narration", "process", "P001", "--model", "base.en").json()
+    again = approved.run("narration", "process", "P001").json()
+
+    assert narration_tools.models == ["small.en", "base.en"]
+    assert other["transcripts"] == {"P001-narration.m4a": "transcribed"}
+    assert again["transcripts"]["P001-narration.m4a"].startswith("reused from ")
+
+
+def test_fresh_transcribes_every_recording_again_and_keeps_the_new_words(approved, narration_tools):
+    drop(approved, narration_tools, "P001-narration.m4a", read_everything(approved, skip=("seg5.l6",)))
+    drop(approved, narration_tools, "P001-pickups.m4a", Speech(start=2.0).say(text_of(approved, "seg5.l6")))
+    approved.run("narration", "process", "P001").json()
+    narration_tools.hears("P001-pickups.m4a", Speech(start=2.0).say("Something else entirely.").words)
+
+    fresh = approved.run("narration", "process", "P001", "--fresh").json()
+    after = approved.run("narration", "process", "P001").json()
+
+    assert sorted(narration_tools.transcribed) == sorted(["P001-narration.m4a", "P001-pickups.m4a"] * 2)
+    assert fresh["transcripts"] == {"P001-narration.m4a": "transcribed", "P001-pickups.m4a": "transcribed"}
+    assert [item["line"] for item in fresh["unmatched"]] == ["seg5.l6"]
+    assert after["unmatched"] == fresh["unmatched"]  # the fresh words replaced the old ones
+
+
+def test_a_take_already_checked_by_the_aligner_is_not_aligned_again_unless_fresh(approved, narration_tools):
+    narration_tools.aligner_hears(text_of(approved, "seg4.l1"), 0.9)
+    drop(approved, narration_tools, "P001-narration.m4a", read_with(approved, {"seg4.l1": MISHEARD}))
+    approved.run("narration", "process", "P001").json()
+    checked = list(narration_tools.aligned)
+
+    approved.run("narration", "process", "P001").json()
+    reused = list(narration_tools.aligned)
+    approved.run("narration", "process", "P001", "--fresh").json()
+
+    assert text_of(approved, "seg4.l1") in checked
+    assert reused == checked
+    take = narrated_line(narration_record(approved), "seg4.l1")["take"]
+    assert (take["clean"], take["aligned"]) == (True, 0.9)
+    assert narration_tools.aligned == checked + checked
+
+
+def test_kept_words_that_cannot_be_read_are_transcribed_again(approved, narration_tools):
+    drop(approved, narration_tools, "P001-narration.m4a", read_everything(approved))
+    approved.run("narration", "process", "P001").json()
+    kept = list((approved.media / "productions" / "P001" / "transcripts").glob("*.json"))
+    for path in kept:
+        path.write_text('{"schema": 1, "transcripts": [', encoding="utf-8")
+
+    out = approved.run("narration", "process", "P001").json()
+
+    assert len(kept) == 1
+    assert narration_tools.transcribed == ["P001-narration.m4a", "P001-narration.m4a"]
+    assert out["transcripts"] == {"P001-narration.m4a": "transcribed"} and out["unmatched"] == []
