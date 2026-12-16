@@ -354,6 +354,11 @@ def _add_research_commands(commands) -> None:
     research = commands.add_parser("research", help="Research stage: find Sources and write the Research Brief")
     steps = research.add_subparsers(required=True, metavar="step")
 
+    budget = steps.add_parser(
+        "budget", help="Whether the index keys are set (never the keys) and OpenAlex's budget left today; print JSON"
+    )
+    budget.set_defaults(handler=_research_budget)
+
     own = steps.add_parser("own-papers", help="Look up the creator's papers by DOI, from content/creator-papers.md")
     own.set_defaults(handler=_research_own_papers)
 
@@ -458,6 +463,11 @@ def _style_guide_check(args) -> int:
 def _approve_style_guide(args) -> int:
     given = gates.approval_given(gates.STYLE_GUIDE, args.via, args.quote)
     print(style_guide.approve(load_paths(), now(), given))
+    return 0
+
+
+def _research_budget(args) -> int:
+    _print_json(scholarly.openalex_budget())
     return 0
 
 
