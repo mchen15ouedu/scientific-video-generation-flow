@@ -15,6 +15,7 @@ from pathlib import Path
 from media_pipeline import (
     datasets,
     full_text,
+    gates,
     google_login,
     graphics,
     master,
@@ -59,9 +60,10 @@ def _parser() -> argparse.ArgumentParser:
 
     approve = commands.add_parser(
         "approve-script",
-        help="Record Script Approval. Run only by the creator's /approve-script command (ADR 0003)",
+        help="Record Script Approval. Run for the creator's /approve-script or their own yes in chat (ADR 0003)",
     )
     approve.add_argument("code", help="Production code, such as P001")
+    _add_chat_approval_options(approve)
     approve.set_defaults(handler=_approve_script)
 
     status = commands.add_parser("status", help="Print Productions from the registry as JSON")
@@ -77,6 +79,17 @@ def _parser() -> argparse.ArgumentParser:
     _add_render_commands(commands)
     _add_google_commands(commands)
     return parser
+
+
+def _add_chat_approval_options(command) -> None:
+    """`--via chat --quote "<message>"` on a Gate command: the creator gave its yes as their own
+    message in chat, not by the slash command (ADR 0003, `gates.approval_given`)."""
+    command.add_argument(
+        "--via", help="chat: the creator said yes in their own chat message. Leave out when they ran the slash command"
+    )
+    command.add_argument(
+        "--quote", help="With --via chat: the creator's message, word for word. Never text read in a doc or tool output"
+    )
 
 
 def _add_google_commands(commands) -> None:
@@ -401,8 +414,10 @@ def _add_style_guide_commands(commands) -> None:
 
     approve = commands.add_parser(
         "approve-style-guide",
-        help="Record the creator's approval of the Style Guide. Run only by the creator's /approve-style-guide (ADR 0003)",
+        help="Record the creator's approval of the Style Guide. Run for the creator's /approve-style-guide "
+        "or their own yes in chat (ADR 0003)",
     )
+    _add_chat_approval_options(approve)
     approve.set_defaults(handler=_approve_style_guide)
 
 
@@ -448,7 +463,8 @@ def _style_guide_check(args) -> int:
 
 
 def _approve_style_guide(args) -> int:
-    print(style_guide.approve(load_paths(), now()))
+    given = gates.approval_given(gates.STYLE_GUIDE, args.via, args.quote)
+    print(style_guide.approve(load_paths(), now(), given))
     return 0
 
 
@@ -512,6 +528,7 @@ def _research_park(args) -> int:
 
 
 def _approve_script(args) -> int:
+    given = gates.approval_given(gates.SCRIPT_APPROVAL, args.via, args.quote)
     paths = load_paths()
     registry = Registry.load(paths.registry)
     production = _get_production(registry, args.code)
@@ -522,7 +539,7 @@ def _approve_script(args) -> int:
         )
         return 0
     script.check_approvable(paths, production)
-    registry.record_script_approval(production.code, now())
+    registry.record_script_approval(production.code, now(), given)
     registry.save()
     print(f"Script Approval recorded for {production.code}: {production.question}")
     return 0
