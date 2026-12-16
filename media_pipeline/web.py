@@ -5,12 +5,18 @@ address, a `mailto` or `email` parameter (the "polite pool" kind), or a `From`
 header is refused before it leaves the machine. The User-Agent names the
 software only, with no contact address.
 
+Busy replies (429, 503) are retried after a short pause, unless the reply says it
+can't succeed soon: its `Retry-After` asks for longer than `RETRY_CAP`, or its JSON
+body gives a reason that lasts hours, like OpenAlex's spent daily budget. Those
+come back at once, so the caller can say why and when instead of waiting.
+
 Tests replace `_send`, the single function that touches the network.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import re
 import time
 import urllib.error
@@ -24,6 +30,8 @@ USER_AGENT = "media-pipeline-research/0.1"
 MAX_BYTES = 60 * 1024 * 1024
 RETRY_STATUSES = (429, 503)
 RETRY_WAITS = (2, 4, 8)  # seconds
+RETRY_CAP = 30.0  # seconds: the longest single pause; a reply asking for longer is not retried
+LASTING_REASONS = {"daily_budget"}  # a JSON body's "reason" for a refusal that lasts hours
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
 _PERSONAL_PARAMS = {"mailto", "email"}
@@ -53,18 +61,42 @@ class Response:
 
 
 def get(url: str, params: dict | None = None, headers: dict | None = None) -> Response:
-    """GET `url`, pausing and retrying a few times when the service says it is busy."""
+    """GET `url`, pausing and retrying a few times when the service says it is busy for a short while."""
     if params:
         url = f"{url}?{urlencode(params)}"
     headers = {"User-Agent": USER_AGENT, **(headers or {})}
     refuse_personal_identifiers(url, headers)
     response = _send(url, headers)
     for wait in RETRY_WAITS:
-        if response.status not in RETRY_STATUSES:
+        if response.status not in RETRY_STATUSES or lasts(response):
             break
-        _sleep(_retry_after(response) or wait)
+        _sleep(retry_after(response) or wait)
         response = _send(url, headers)
     return response
+
+
+def lasts(response: Response) -> bool:
+    """True when a busy reply can't succeed within `RETRY_CAP`, so retrying it only wastes time."""
+    wait = retry_after(response)
+    return (wait is not None and wait > RETRY_CAP) or reason(response) in LASTING_REASONS
+
+
+def retry_after(response: Response) -> float | None:
+    """The seconds the reply's `Retry-After` header asks to wait, or None when it gives none (or nonsense)."""
+    try:
+        seconds = float(response.headers.get("retry-after", ""))
+    except ValueError:
+        return None
+    return seconds if math.isfinite(seconds) and seconds >= 0 else None
+
+
+def reason(response: Response) -> str | None:
+    """The `reason` a JSON error body gives, or None. For decisions only: never show reply text."""
+    try:
+        value = json.loads(response.body.decode("utf-8")).get("reason")
+    except (UnicodeDecodeError, json.JSONDecodeError, AttributeError):
+        return None
+    return value if isinstance(value, str) else None
 
 
 def refuse_personal_identifiers(url: str, headers: dict) -> None:
@@ -87,13 +119,6 @@ def refuse_personal_identifiers(url: str, headers: dict) -> None:
             f"Refused to contact {parts.hostname}: the request carried {', '.join(problems)}. "
             "The pipeline never sends personal identifiers (no name, no email, no mailto)."
         )
-
-
-def _retry_after(response: Response) -> float | None:
-    try:
-        return min(float(response.headers.get("retry-after", "")), 30.0)
-    except ValueError:
-        return None
 
 
 def _host(url: str) -> str:
