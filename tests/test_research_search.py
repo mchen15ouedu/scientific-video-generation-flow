@@ -202,6 +202,20 @@ def test_semantic_scholar_search_lists_candidates_with_its_one_line_summary(work
     assert "x-api-key" not in {name.lower() for name in request.headers}
 
 
+# The creator's clock when the first real-Idea test hit OpenAlex's budget: 18:15:25 UTC.
+# OpenAlex's daily budget resets at midnight UTC, which is 18:00 on this clock.
+CREATOR_NOW = "2026-12-02T12:15:25-06:00"
+
+
+def openalex_budget_spent(retry_after: str | None = "20675"):
+    """OpenAlex's reply once the network's free daily budget is used up (shape seen 2026-12-02)."""
+    headers = {"x-ratelimit-limit": "1000", "x-ratelimit-credits-required": "10", "x-ratelimit-remaining-usd": "0"}
+    if retry_after:
+        headers["retry-after"] = retry_after
+    body = {"error": "Rate limit exceeded", "reason": "daily_budget", "message": "Daily budget used up."}
+    return json_response(body, status=429, headers=headers)
+
+
 def test_a_busy_index_is_retried_after_a_pause(workspace, web):
     busy = json_response({"message": "Too Many Requests"}, status=429)
     s2_search_route(web, busy, busy, json_response({"total": 1, "offset": 0, "data": [S2_PAPER]}))
@@ -212,10 +226,77 @@ def test_a_busy_index_is_retried_after_a_pause(workspace, web):
     assert web.sleeps == [2, 4]
 
 
-def test_an_index_that_stays_busy_fails_with_a_clear_error(workspace, web):
+def test_semantic_scholar_staying_busy_says_its_keyless_pool_is_busy_and_names_its_key(workspace, web):
     s2_search_route(web, json_response({"message": "Too Many Requests"}, status=429))
 
     result = workspace.run("research", "semantic-scholar", "vegetation meander")
 
     assert result.exit_code == 1
+    assert web.sleeps == [2, 4, 8]
     assert "Semantic Scholar" in result.err and "429" in result.err
+    assert "keyless pool is busy" in result.err
+    assert "S2_API_KEY" in result.err
+
+
+def test_a_429_asking_for_a_longer_wait_than_the_retry_cap_fails_at_once_and_says_when(workspace, web, monkeypatch):
+    monkeypatch.setattr("media_pipeline.clock.now", lambda: CREATOR_NOW)
+    s2_search_route(web, json_response({"message": "Too Many Requests"}, status=429, headers={"retry-after": "3600"}))
+
+    result = workspace.run("research", "semantic-scholar", "vegetation meander")
+
+    assert result.exit_code == 1
+    assert len(web.sent) == 1 and web.sleeps == []
+    assert "keyless pool is busy" in result.err and "S2_API_KEY" in result.err
+    assert "13:16 on 2026-12-02" in result.err  # 12:15:25 plus an hour, rounded up to the minute
+    assert "after retries" not in result.err
+
+
+def test_a_short_busy_429_is_still_retried_after_the_wait_it_asks_for(workspace, web):
+    busy = json_response({"message": "Too Many Requests"}, status=429, headers={"retry-after": "5"})
+    s2_search_route(web, busy, busy, json_response({"total": 1, "offset": 0, "data": [S2_PAPER]}))
+
+    result = workspace.run("research", "semantic-scholar", "vegetation meander")
+
+    assert [paper["doi"] for paper in result.json()["results"]] == ["10.1002/esp.5000"]
+    assert web.sleeps == [5, 5]
+
+
+def test_a_spent_openalex_daily_budget_fails_at_once_and_names_the_cause_reset_time_and_fix(
+    workspace, web, monkeypatch
+):
+    monkeypatch.setattr("media_pipeline.clock.now", lambda: CREATOR_NOW)
+    web.route("api.openalex.org", "/works", openalex_budget_spent())
+
+    result = workspace.run("research", "openalex", "river meanders")
+
+    assert result.exit_code == 1
+    assert len(web.sent) == 1 and web.sleeps == []
+    assert "the free daily budget for this network is used up" in result.err
+    assert "18:00 on 2026-12-02" in result.err
+    assert "OPENALEX_API_KEY" in result.err
+
+
+def test_a_spent_daily_budget_without_retry_after_resets_at_midnight_utc_shown_in_local_time(
+    workspace, web, monkeypatch
+):
+    monkeypatch.setattr("media_pipeline.clock.now", lambda: "2026-12-02T20:40:00-06:00")  # 02:40 UTC on the 3rd
+    web.route("api.openalex.org", "/works", openalex_budget_spent(retry_after=None))
+
+    result = workspace.run("research", "lookup", "10.5194/esurf-8-1-2020")
+
+    assert result.exit_code == 1
+    assert len(web.sent) == 1 and web.sleeps == []
+    assert "18:00 on 2026-12-03" in result.err
+
+
+def test_a_spent_budget_on_a_key_says_the_keys_budget_is_used_up(workspace, web, monkeypatch):
+    monkeypatch.setattr("media_pipeline.clock.now", lambda: CREATOR_NOW)
+    monkeypatch.setenv("OPENALEX_API_KEY", "oa-key-123")
+    web.route("api.openalex.org", "/works", openalex_budget_spent())
+
+    result = workspace.run("research", "openalex", "river meanders")
+
+    assert result.exit_code == 1
+    assert "the daily budget of the key in OPENALEX_API_KEY is used up" in result.err
+    assert "free daily budget" not in result.err and "gives a larger budget" not in result.err
+    assert "18:00 on 2026-12-02" in result.err

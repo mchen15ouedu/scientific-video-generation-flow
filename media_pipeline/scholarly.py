@@ -8,6 +8,11 @@ A candidate is what Claude reads to judge relevance:
 `open_access.status` uses OpenAlex's words (gold, diamond, green, hybrid, bronze,
 closed), or null when the index does not know. Requests go through
 `media_pipeline.web`, which refuses to send personal identifiers.
+
+When an index refuses, the error says why, when it takes requests again (in the
+creator's local time, from `clock.now`) and what fixes it (`_refusal`). It never
+echoes the reply body, a key or the request URL. Tests fake the replies through
+`web._send` and the time through `clock.now`.
 """
 
 from __future__ import annotations
@@ -15,9 +20,10 @@ from __future__ import annotations
 import html
 import os
 import re
+from datetime import datetime, time, timedelta, timezone
 from urllib.parse import quote
 
-from media_pipeline import web
+from media_pipeline import clock, web
 from media_pipeline.errors import PipelineError
 
 OPENALEX = "https://api.openalex.org/works"
@@ -31,6 +37,8 @@ SEMANTIC_SCHOLAR = "https://api.semanticscholar.org/graph/v1/paper/search"
 S2_FIELDS = "title,year,venue,externalIds,abstract,tldr,citationCount,openAccessPdf,publicationTypes,authors"
 MAX_AUTHORS = 5
 DOI_BATCH = 50
+# The environment variable holding each index's free key, named in its refusals (None: the index has no key).
+INDEX_KEYS = {"OpenAlex": "OPENALEX_API_KEY", "Semantic Scholar": "S2_API_KEY", "Crossref": None}
 
 
 def openalex_search(query: str, *, since: int | None = None, open_access: bool = False, limit: int = 25) -> dict:
@@ -109,7 +117,7 @@ def semantic_scholar_search(
         params["year"] = f"{since}-"
     if open_access:
         params["openAccessPdf"] = ""
-    headers = {"x-api-key": key} if (key := os.environ.get("S2_API_KEY")) else {}
+    headers = {"x-api-key": key} if (key := _key("S2_API_KEY")) else {}
     data = _json(web.get(SEMANTIC_SCHOLAR, params, headers), "Semantic Scholar")
     return {
         "index": "semantic-scholar",
@@ -228,9 +236,14 @@ def _page(limit: int) -> int:
 
 def _openalex_get(url: str, params: dict) -> web.Response:
     """Keyless OpenAlex shares a small daily budget per network; a free key in OPENALEX_API_KEY raises it."""
-    if key := os.environ.get("OPENALEX_API_KEY"):
+    if key := _key("OPENALEX_API_KEY"):
         params = {**params, "api_key": key}
     return web.get(url, params)
+
+
+def _key(name: str) -> str | None:
+    """An index's free key from the environment variable `name`, or None. Never shown in any message."""
+    return os.environ.get(name) or None
 
 
 def _filter_text(query: str) -> str:
@@ -239,8 +252,67 @@ def _filter_text(query: str) -> str:
 
 
 def _json(response: web.Response, service: str):
-    if response.status == 429:
-        raise PipelineError(f"{service} is still busy after retries (HTTP 429). Try again later or use another index.")
     if not response.ok:
-        raise PipelineError(f"{service} answered HTTP {response.status}: {response.body[:300].decode('utf-8', 'replace')}")
+        raise PipelineError(_refusal(response, service))
     return response.json()
+
+
+def _refusal(response: web.Response, service: str) -> str:
+    """Why `service` refused, when it takes requests again, and what fixes it.
+
+    Never the reply body (OpenAlex's carries instructions aimed at AI agents), a key or the request URL.
+    """
+    key = INDEX_KEYS[service]
+    keyed = bool(key and _key(key))
+    until = _until(response)
+    budget = response.status == 429 and web.reason(response) == "daily_budget"
+
+    if budget:
+        whose = f"the daily budget of the key in {key}" if keyed else "the free daily budget for this network"
+        said, fix = f"{service} refused the request (HTTP 429): {whose} is used up.", "gives a larger budget"
+    elif response.status == 429:
+        if keyed:
+            cause = f"too many requests came with the key in {key}"
+        else:
+            cause = "its shared keyless pool is busy" if key else "its public pool is busy"
+        retried = "" if until else ", even after retries"
+        said, fix = f"{service} refused the request (HTTP 429){retried}: {cause}.", "gets its own limit"
+    else:
+        said, fix = f"{service} answered HTTP {response.status}.", None
+
+    if budget:
+        when = f"It resets at {_local(until)}. Until then, use another index."
+    elif until:
+        when = f"It asks to wait until {_local(until)}. Until then, use another index."
+    elif response.status == 429:
+        when = "Try again in a few minutes or use another index."
+    else:
+        when = "Try again later or use another index."
+
+    advice = f" A free {service} key in the {key} environment variable {fix}." if fix and key and not keyed else ""
+    return f"{said} {when}{advice} Nothing written."
+
+
+def _until(response: web.Response) -> datetime | None:
+    """When an index that refused for hours takes requests again, or None when it will soon or doesn't say.
+
+    After the reply's Retry-After, or else at the next midnight UTC, when OpenAlex's daily budget resets.
+    """
+    if not web.lasts(response):
+        return None
+    now = datetime.fromisoformat(clock.now())
+    wait = web.retry_after(response)
+    if wait is not None:
+        return now + timedelta(seconds=wait)
+    tomorrow = now.astimezone(timezone.utc).date() + timedelta(days=1)
+    return datetime.combine(tomorrow, time(0, tzinfo=timezone.utc)).astimezone(now.tzinfo)
+
+
+def _local(moment: datetime) -> str:
+    """A moment in the creator's local time, rounded up to the minute.
+
+    "18:00 on 2026-12-02, your local time (UTC-06:00)". The offset is `clock.now()`'s.
+    """
+    if moment.second or moment.microsecond:
+        moment = moment.replace(second=0, microsecond=0) + timedelta(minutes=1)
+    return f"{moment:%H:%M} on {moment:%Y-%m-%d}, your local time ({moment.tzname()})"
