@@ -48,4 +48,4 @@
     - a kept file that can't be read is transcribed again
   - No new GLOSSARY term.
   - Rerunning Narration still rewrites `narration.json`, so scenes still need `scenes check` afterwards. That is expected.
-  - the fast suite: 501 passed
+  - the fast suite: 509 passed, after merging spec 24
