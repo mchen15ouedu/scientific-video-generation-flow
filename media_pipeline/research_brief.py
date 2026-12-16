@@ -186,6 +186,8 @@ def _source_problems(source: dict, fetched: list[dict]) -> list[str]:
         )
     if kind == "paper" and status in PAPER_ACCESS and status != "closed" and not _is_web_url(source.get("oa_url")):
         found.append(f"{where}: an open-access paper needs oa_url, the address of its open copy.")
+    elif kind != "paper" and "oa_url" in source and not _is_web_url(source["oa_url"]):
+        found.append(f"{where}: oa_url must be the http or https address of the copy you read.")
 
     if source["full_text_read"] and status == "closed":
         found.append(
@@ -460,5 +462,7 @@ def _open_access_text(source: dict) -> str:
     if status == "closed":
         return f"closed. {read}"
     if status == "public":
-        return f"public agency publication. {read}"
+        # An agency publication read from another government site's copy: `link` stays on the agency's own page.
+        copy = f", copy at {source['oa_url']}" if source.get("oa_url") else ""
+        return f"public agency publication{copy}. {read}"
     return f"{status}, open copy at {source['oa_url']}. {read}"
