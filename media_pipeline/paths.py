@@ -115,6 +115,11 @@ class Paths:
         """Clean Narration: one WAV per Segment (seg1.wav, ...) and per Hook (short1.hook.wav, ...)."""
         return self.media_dir(code) / "narration"
 
+    def transcripts_dir(self, code: str) -> Path:
+        """The words heard in each of a Production's recordings, kept between Narration runs (one
+        file per recording, by its sha256). Beside the narration folder, which each run replaces whole."""
+        return self.media_dir(code) / "transcripts"
+
     def master_record(self, code: str) -> Path:
         """The render stage's record of the Master: its file, length, chapters, music and the
         sentences cut to fit 7 minutes. Later stages read it (never the doc)."""
