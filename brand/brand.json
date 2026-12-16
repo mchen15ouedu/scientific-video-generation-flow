@@ -286,6 +286,10 @@
       }
     }
   },
+  "sources_card": {
+    "hold_seconds": 10,
+    "short_hold_seconds": 3
+  },
   "fallback_style": {
     "label": "Plain",
     "summary": "Used only until the creator chooses: white sans-serif on near-black, no mark and no decoration.",

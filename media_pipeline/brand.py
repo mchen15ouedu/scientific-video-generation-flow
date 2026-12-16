@@ -107,6 +107,48 @@ def captions(path: Path) -> dict:
     }
 
 
+def sources_card(path: Path) -> dict:
+    """The Sources card a Master and each Short end on (spec 40): its colours and fonts, resolved
+    like `title_card` (the chosen style's, or the plain fallback's), and how long it holds (the
+    brand's `sources_card` settings, in seconds: each page of the Master's card, and a Short's)."""
+    brand = _load(path)
+    style = _chosen_style(path)
+    colours, fonts = style["colours"], style["fonts"]
+    settings = brand.get("sources_card")
+    if not isinstance(settings, dict):
+        raise PipelineError(f"{path} has no 'sources_card' settings (hold_seconds, short_hold_seconds). "
+                            "Add them as brand/brand.json has them. Nothing written.")
+    held = {}
+    for key, (low, high) in SOURCES_CARD_HOLDS.items():
+        value = settings.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
+            raise PipelineError(f"{path}: sources_card.{key} is {value!r}; give a number of seconds from {low:g} to "
+                                f"{high:g}. Nothing written.")
+        held[key] = float(value)
+
+    def font(role: str) -> dict:
+        return {key: fonts[role][key] for key in ("family", "weight", "case", "line_height", "fallback")}
+
+    return {
+        "style": {
+            "style": style["label"],
+            "background": colours["background"],
+            "text": colours["text"],
+            "muted": colours["text_muted"],
+            "accent": colours["accent"],
+            "title_font": font("heading"),
+            "body_font": font("body"),
+        },
+        **held,
+    }
+
+
+SOURCES_CARD_HOLDS = {  # seconds: the brand's allowed range for each hold
+    "hold_seconds": (5, 20),  # each page of the Master's card; about 8 to 12 reads well
+    "short_hold_seconds": (1, 10),  # a Short's card
+}
+
+
 def _chosen_style(path: Path) -> dict:
     """The style the brand file resolves to: `styles[chosen.style]`, or the fallback while nothing is chosen."""
     brand = _load(path)

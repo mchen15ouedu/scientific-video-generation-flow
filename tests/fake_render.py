@@ -2,8 +2,9 @@
 
 The fake renderer reads the timeline JSON it is handed (the contract between the Python
 render stage and the Remotion project), keeps it for the test, notes the audio files in
-the public folder, and writes a stand-in video. The fake `level_music` writes a silent
-WAV as long as it was asked for.
+the public folder, and writes a stand-in video. The fake still renderer keeps each batch of
+stills (the Sources card's, spec 40) and writes a stand-in PNG for each. The fake
+`level_music` writes a silent WAV as long as it was asked for.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ class FakeRenderTools:
     def __init__(self):
         self.renders: list[dict] = []  # {"composition", "timeline", "public", "out", "concurrency"}
         self.levelled: list[dict] = []  # {"source", "seconds"}
+        self.still_batches: list[list[dict]] = []  # each {"composition", "props", "out", "frame"}
         self.peak_memory_gb = 2.5
         self.prepared = 0
         self.fail_with: Exception | None = None  # set to make the next render fail
@@ -52,6 +54,18 @@ class FakeRenderTools:
             raise self.fail_with
         Path(out).write_bytes(b"fake mp4")
         return {"peak_memory_gb": self.peak_memory_gb}
+
+    @property
+    def stills(self) -> list[dict]:
+        """Every still asked for, in order."""
+        return [still for batch in self.still_batches for still in batch]
+
+    def render_stills(self, paths, *, jobs: Path) -> dict:
+        batch = json.loads(Path(jobs).read_text(encoding="utf-8"))
+        self.still_batches.append(batch)
+        for still in batch:
+            Path(still["out"]).write_bytes(b"\x89PNG fake still")
+        return {"stills": len(batch), "peak_memory_gb": 1.0}
 
     def level_music(self, source: Path, out: Path, seconds: float) -> None:
         self.levelled.append({"source": Path(source).name, "seconds": seconds})
