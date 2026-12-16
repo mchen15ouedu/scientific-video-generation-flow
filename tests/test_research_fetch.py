@@ -9,9 +9,11 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
-from fake_web import body_response
+from fake_web import body_response, redirect_response
 from research_samples import FILLER, brief_works, openalex_work, paper_pdf, paper_text, tiny_pdf, valid_brief
 from samples import handle_sample_inbox
+
+from media_pipeline.errors import PipelineError
 
 PDF_URL = "https://esurf.copernicus.org/articles/8/1/2020/esurf-8-1-2020.pdf"
 
@@ -382,3 +384,103 @@ def test_an_address_without_https_is_refused_with_how_to_write_it(workspace, web
     assert "agency site list" not in result.err
     assert "Nothing written." in result.err
     assert web.sent == []
+
+
+# NOAA's sea-level trend page for The Battery, which answered 301 to plain http on 2026-12-02. Plain http
+# timed out from the creator's network; the same address on https answered in 0.3 s.
+TIDE_TRENDS = "https://tidesandcurrents.noaa.gov/sltrends/sltrends_station.shtml?id=8518750"
+TIDE_TRENDS_MOVED = "tidesandcurrents.noaa.gov/trends-and-extremes/sea-level-trends/station/8518750"
+
+
+def schemes(sent) -> set[str]:
+    return {urlsplit(request.url).scheme for request in sent}
+
+
+def test_an_agency_redirect_to_plain_http_is_followed_on_https_instead(workspace, web):
+    handle_sample_inbox(workspace)
+    web.route("tidesandcurrents.noaa.gov", "/sltrends/", redirect_response(f"http://{TIDE_TRENDS_MOVED}"))
+    page = b"<html><body><h1>Relative Sea Level Trend</h1><p>2.88 mm/year at The Battery.</p></body></html>"
+    web.route("tidesandcurrents.noaa.gov", "/trends-and-extremes/", body_response(page, "text/html"))
+
+    result = workspace.run("research", "fetch", "P001", "--url", TIDE_TRENDS)
+
+    assert result.exit_code == 0, result.err
+    assert "2.88 mm/year at The Battery." in Path(result.json()["text_file"]).read_text(encoding="utf-8")
+    assert [request.url for request in web.sent] == [TIDE_TRENDS, f"https://{TIDE_TRENDS_MOVED}"]
+    assert schemes(web.sent) == {"https"}
+
+
+def test_when_the_https_address_also_sends_it_to_plain_http_the_fetch_gives_up_without_plain_http(workspace, web):
+    handle_sample_inbox(workspace)
+    web.route("tidesandcurrents.noaa.gov", "/", redirect_response(f"http://{TIDE_TRENDS_MOVED}"))
+
+    result = workspace.run("research", "fetch", "P001", "--url", TIDE_TRENDS)
+
+    assert result.exit_code == 1
+    assert "tidesandcurrents.noaa.gov keeps redirecting to plain http, even from https" in result.err
+    assert "Nothing written." in result.err
+    assert schemes(web.sent) == {"https"}
+    assert len(web.sent) == 2
+
+
+def test_when_the_https_address_cannot_be_reached_the_fetch_says_why_it_tried_https(workspace, web):
+    handle_sample_inbox(workspace)
+    web.route("tidesandcurrents.noaa.gov", "/sltrends/", redirect_response(f"http://{TIDE_TRENDS_MOVED}"))
+
+    def timed_out(request):  # what `web._send` raises when a host doesn't answer
+        raise PipelineError("Could not reach tidesandcurrents.noaa.gov: timed out")
+
+    web.route("tidesandcurrents.noaa.gov", "/trends-and-extremes/", timed_out)
+
+    result = workspace.run("research", "fetch", "P001", "--url", TIDE_TRENDS)
+
+    assert result.exit_code == 1
+    assert "Could not reach tidesandcurrents.noaa.gov: timed out" in result.err
+    assert "redirected to plain http, so the same address was tried on https" in result.err
+    assert "Nothing written." in result.err
+    assert schemes(web.sent) == {"https"}
+
+
+def test_a_redirect_off_the_agency_site_list_is_not_followed(workspace, web):
+    handle_sample_inbox(workspace)
+    web.route("www.fema.gov", "/flood-maps/", redirect_response("https://www.flood-maps-online.com/fema/"))
+    web.route("www.flood-maps-online.com", "/", body_response(b"<html><body><p>Flood maps.</p></body></html>", "text/html"))
+
+    result = workspace.run("research", "fetch", "P001", "--url", "https://www.fema.gov/flood-maps/")
+
+    assert result.exit_code == 1
+    assert "it redirects to www.flood-maps-online.com, which wasn't followed" in result.err
+    assert "www.flood-maps-online.com isn't on the agency site list" in result.err
+    assert result.err.rstrip().endswith("Nothing written.")
+    assert [request.host for request in web.sent] == ["www.fema.gov"]
+
+
+# FEMA's Technical Bulletin 2. Every fema.gov address answered 403 on 2026-12-02, even to curl with a
+# browser's User-Agent.
+FEMA_BULLETIN = "https://www.fema.gov/sites/default/files/2020-07/fema_tb2_flood_damage-resistant_materials.pdf"
+
+
+def test_a_403_from_fema_names_the_copies_that_work_instead(workspace, web):
+    handle_sample_inbox(workspace)
+    web.route("www.fema.gov", "/", body_response(b"<html><body>Access Denied</body></html>", "text/html", status=403))
+
+    result = workspace.run("research", "fetch", "P001", "--url", FEMA_BULLETIN)
+
+    assert result.exit_code == 1
+    assert f"Could not read {FEMA_BULLETIN}: HTTP 403." in result.err
+    assert "fema.gov refuses automated reads" in result.err
+    assert "a state agency's copy" in result.err
+    assert "prod-dnrc.mt.gov" in result.err
+    assert "Access Denied" not in result.err
+    assert result.err.rstrip().endswith("Nothing written.")
+
+
+def test_a_403_from_an_agency_not_known_to_block_reads_says_only_the_status(workspace, web):
+    handle_sample_inbox(workspace)
+    web.route("www.usgs.gov", "/", body_response(b"Forbidden", "text/plain", status=403))
+
+    result = workspace.run("research", "fetch", "P001", "--url", "https://www.usgs.gov/special-topics/rivers")
+
+    assert result.exit_code == 1
+    assert "HTTP 403. Nothing written." in result.err
+    assert "refuses automated reads" not in result.err
