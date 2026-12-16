@@ -106,6 +106,34 @@ def test_the_script_skill_says_a_scenario_line_with_a_number_still_cites_its_sou
     assert "You run New York, and the year is 1856." in text
 
 
+def research_step(number: int) -> str:
+    """One numbered step of the research skill, up to the next step."""
+    text = (SKILLS / "research" / "SKILL.md").read_text(encoding="utf-8")
+    match = re.search(rf"^## {number}\. .*?(?=^## \d+\. |\Z)", text, re.MULTILINE | re.DOTALL)
+    assert match, f"research/SKILL.md has no step {number}"
+    return match.group(0)
+
+
+def test_the_research_skill_says_two_productions_researched_at_once_write_one_at_a_time():
+    assert "`research write` for one Production at a time" in research_step(1)
+
+
+def test_the_research_skill_says_a_paper_with_no_open_copy_and_no_abstract_is_no_source():
+    step = research_step(4)
+
+    assert "no open copy and no abstract can't be a Source" in step
+    assert "A web summary of it is not enough" in step
+
+
+def test_the_research_skill_says_a_copy_read_from_another_government_site_goes_in_oa_url():
+    for number in (4, 6):
+        assert "set `oa_url` to the copy you read and keep `link` on the agency's own page" in research_step(number)
+
+
+def test_the_research_skill_says_to_check_an_odd_number_in_pdf_text_against_the_abstract():
+    assert "Check any other number that looks odd against the paper's abstract" in research_step(4)
+
+
 def cli_commands_used_by_skills():
     for skill_md in sorted(SKILLS.glob("*/SKILL.md")):
         text = skill_md.read_text(encoding="utf-8")

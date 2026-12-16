@@ -205,6 +205,10 @@ def open_paper_without_its_open_copy(brief):
     del brief["sources"][1]["oa_url"]
 
 
+def agency_copy_named_instead_of_its_address(brief):
+    brief["sources"][3]["oa_url"] = "Montana state copy"
+
+
 def closed_paper_marked_as_read_in_full(brief):
     brief["sources"][2]["full_text_read"] = True
 
@@ -295,6 +299,7 @@ def assert_refused_and_nothing_written(workspace, result, *expected_in_error):
         (missing_open_access_status, ["S5", "open_access"]),
         (paper_called_a_public_agency_publication, ["S1", "public"]),
         (open_paper_without_its_open_copy, ["S2", "oa_url"]),
+        (agency_copy_named_instead_of_its_address, ["S4", "oa_url", "http or https"]),
         (closed_paper_marked_as_read_in_full, ["S3", "closed", "open-access copies"]),
         (paper_marked_read_but_never_fetched, ["S1", "research fetch"]),
         (paper_without_a_doi, ["S1", "DOI"]),
@@ -357,6 +362,22 @@ def test_a_source_read_in_full_through_research_fetch_is_shown_as_read(p001, web
     text = research_brief(p001)
     assert "esurf-8-1-2020.pdf. Full text read." in text
     assert "- Open access: public agency publication. Full text read." in text
+
+
+def test_an_agency_source_read_from_another_government_copy_shows_the_copy_read_beside_its_own_link(p001, web):
+    mirror = "https://dnrc.mt.gov/docs/floodplain/usgs-fs-2019-3001.html"
+    web.route("dnrc.mt.gov", "/docs/", body_response(b"<p>Water is fastest outside a bend.</p>", "text/html"))
+    p001.run("research", "fetch", "P001", "--url", mirror)
+    brief = valid_brief()
+    brief["sources"][3].update(oa_url=mirror, full_text_read=True)
+
+    result = write_brief(p001, brief)
+
+    assert result.exit_code == 0, result.err
+    assert (
+        "- Link: https://pubs.usgs.gov/fs/2019/3001/\n"
+        f"- Open access: public agency publication, copy at {mirror}. Full text read."
+    ) in research_brief(p001)
 
 
 def test_when_the_sources_agree_the_brief_says_no_disagreement_was_found(p001):
