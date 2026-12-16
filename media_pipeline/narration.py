@@ -15,11 +15,15 @@ Narration Drop. `process` then:
    every line's time in the clean file is known exactly;
 4. applies light noise reduction and levels the volume (ffmpeg, `audio`);
 5. records it: registry, narration.json (what later stages read), the measured
-   speaking pace, and the Production Doc's `## Narration` report.
+   speaking pace, and the Production Doc's `## Narration` report, which ends with what
+   the real Narration means for the approved Timed Script's lengths (`lengths`).
 
 Recordings are heard oldest first (by modification time, then name), so a take
 in a newer recording beats one in an older recording. Only whole sentences are
 ever cut (ADR 0005): a line that cannot be found is reported, not patched.
+
+`measure_pace_sample` hears the Pace Sample (`pace_sample`) with the same steps 1 and 2,
+and counts its length as step 3 would cut it, so its pace is measured as a Narration's is.
 """
 
 from __future__ import annotations
@@ -31,14 +35,14 @@ from array import array
 from dataclasses import dataclass
 from pathlib import Path
 
-from media_pipeline import audio, drops, estimates, takes, transcriber
+from media_pipeline import audio, drops, estimates, pace_sample, takes, timed_script, timeline, transcriber
 from media_pipeline.clock import mmss, now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import fingerprint, read_text_exact, remove_folder, swap_folder, write_text_atomic
 from media_pipeline.paths import Paths, staging_dir
 from media_pipeline.production_doc import cell, write_section
 from media_pipeline.registry import Production, Registry
-from media_pipeline.timed_script import line_label, line_texts
+from media_pipeline.timed_script import line_label, line_texts, word_count
 from media_pipeline.transcripts import Transcripts
 
 SECTION = "Narration"
@@ -79,8 +83,9 @@ def parts_by_id(record: dict) -> dict[str, dict]:
 
 def list_drop(paths: Paths, registry: Registry) -> dict:
     """What is in the Narration Drop: per Production, its recordings, whether they are new since
-    its Narration was last made, and whether it is ready for Narration. Creates the Drop if it
-    is missing, so the folder it names is there to put recordings in."""
+    its Narration was last made, and whether it is ready for Narration; and the Pace Sample, if
+    any, and whether it is new since it was last measured. Creates the Drop if it is missing, so
+    the folder it names is there to put recordings in."""
     paths.narration_drop.mkdir(parents=True, exist_ok=True)
     productions, unknown = [], []
     for code, files in recordings_by_production(paths).items():
@@ -101,7 +106,15 @@ def list_drop(paths: Paths, registry: Registry) -> dict:
                 "not_ready": problem,
             }
         )
-    return {"drop": str(paths.narration_drop), "productions": productions, "unknown": unknown}
+    sample = pace_sample.recording(paths)
+    measured = (estimates.measured_sample(paths) or {}).get("recording") or {}
+    return {
+        "drop": str(paths.narration_drop),
+        "productions": productions,
+        "unknown": unknown,
+        "pace_sample": None if sample is None else {
+            "recording": sample.name, "new": fingerprint(sample)["sha256"] != measured.get("sha256")},
+    }
 
 
 # Processing.
@@ -165,6 +178,7 @@ def process(paths: Paths, production: Production, *, model: str = transcriber.DE
         "unmatched": record["unmatched"],
         "unclean": record["unclean"],
         "pace": {**pace, "used_for_estimates": pooled},
+        "lengths": lengths(script, record),
         "folder": str(folder),
         "doc": str(doc),
     }
@@ -205,10 +219,10 @@ class Heard:
     speech_level: float | None  # dBFS, measured inside words; None if it couldn't be
 
 
-def _make(paths, code, script, recordings, model, staging: Path, work: Path, kept: Transcripts,
-          fingerprints: list[dict]) -> dict:
-    """Transcribe (or reuse the words `kept` from an earlier run), match and cut into `staging`;
-    return the record's body."""
+def _listen(paths, recordings, model, work: Path, kept: Transcripts, fingerprints: list[dict]):
+    """Decode each recording for Whisper and for cutting, and get its words: transcribed, or kept
+    from an earlier run (`kept`). Returns the words heard, the decoded files to cut from, each
+    recording's Transcript, and `verify`, the aligner check `takes.choose` calls."""
     words: list[takes.Heard] = []
     sources: list[Path] = []
     for_words: list[Path] = []
@@ -231,6 +245,14 @@ def _make(paths, code, script, recordings, model, staging: Path, work: Path, kep
         )
         return [[(w.text, w.score, w.start, w.end) for w in line] for line in placed]
 
+    return words, sources, transcripts, verify
+
+
+def _make(paths, code, script, recordings, model, staging: Path, work: Path, kept: Transcripts,
+          fingerprints: list[dict]) -> dict:
+    """Transcribe (or reuse the words `kept` from an earlier run), match and cut into `staging`;
+    return the record's body."""
+    words, sources, transcripts, verify = _listen(paths, recordings, model, work, kept, fingerprints)
     parts = _parts(script)
     lines = [(line["id"], line["text"]) for part in parts for line in part["lines"]]
     chosen = takes.choose(lines, words, verify=verify)
@@ -327,7 +349,7 @@ def _cut_part(part, chosen, heard: Heard, staging: Path, work: Path) -> dict:
                 if piece.start <= w.start < piece.end:
                     words.append({"text": w.text, "start": round(offset + w.start - piece.start, 3),
                                   "end": round(offset + min(w.end, piece.end) - piece.start, 3)})
-            offset += (round(piece.end * rate) - round(piece.start * rate)) / rate
+            offset += _piece_seconds(piece, rate)
         pieces += line_pieces
         first = heard.words[take.first]
         take_start, take_end = takes.edges(take, heard.words)
@@ -478,6 +500,11 @@ def _quiet_runs(source: Path, start: float, end: float, speech_level: float | No
     return [(start + a / rate if a else start, start + b / rate if b < len(samples) else end) for a, b in runs]
 
 
+def _piece_seconds(piece: Piece, rate: int) -> float:
+    """How long a piece runs once cut, sample-exact at `rate`."""
+    return (round(piece.end * rate) - round(piece.start * rate)) / rate
+
+
 def _shortened(pieces: list[Piece]) -> list[dict]:
     """Where a take's pieces join, the silence taken out: seconds into its recording, and how long."""
     return [{"at": round(one.end, 3), "seconds": round(two.start - one.end, 3)} for one, two in zip(pieces, pieces[1:])]
@@ -556,6 +583,170 @@ def _wav_rate(path: Path) -> int:
         return f.getframerate()
 
 
+# The Pace Sample.
+
+SAMPLE_FOUND_SHARE = 0.5  # a Pace Sample is measured only once at least this share of its sentences is found
+
+
+def measure_pace_sample(paths: Paths, *, model: str = transcriber.DEFAULT_MODEL, fresh: bool = False) -> dict:
+    """Measure the newest Pace Sample in the Narration Drop as a Narration is measured (each
+    sentence's last clean take, `LINE_PAD` of room tone either side, long silences inside a sentence
+    shortened where the recording is quiet, nothing cleaned or written but the pace) and record it
+    in speaking-pace.json. Its words are kept, as a Production's are, unless `fresh`. With no sample
+    in the Drop yet, write the sheet the creator reads it from, and measure nothing."""
+    recording = pace_sample.recording(paths)
+    if recording is None:
+        sheet = pace_sample.sheet(paths)
+        return {
+            "measured": False,
+            "sheet": str(sheet),
+            "drop": str(paths.narration_drop),
+            "next": f"The creator reads the paragraph in {sheet} aloud (about a minute) and saves it in the "
+                    f"Narration Drop as {pace_sample.NAME}.m4a; then run this again.",
+        }
+    audio.ffmpeg_path()
+    transcriber.check()
+    estimates.load(paths)  # a broken speaking-pace.json or estimates config fails now, not after listening
+    folder = paths.pace_sample_dir
+    work = folder / "work"
+    remove_folder(work)
+    work.mkdir(parents=True)
+    lines = [(f"sample.l{n}", text) for n, text in enumerate(pace_sample.SENTENCES, 1)]
+    try:
+        kept = Transcripts(folder / "transcripts", fresh=fresh)
+        words, sources, transcripts, verify = _listen(paths, [recording], model, work, kept, [fingerprint(recording)])
+        chosen = takes.choose(lines, words, verify=verify)
+        heard = Heard([recording], sources, [_wav_seconds(sources[0])], words, audio.DEFAULT_NOISE_FLOOR,
+                      _speech_level(sources, words))  # nothing is cleaned, so the noise floor is not measured
+        rate = _wav_rate(sources[0])
+        found = [(text, choice.take) for line_id, text in lines if (choice := chosen[line_id]) is not None]
+        seconds = round(sum(_piece_seconds(piece, rate) for _, take in found for piece in _pieces(take, heard)), 3)
+    finally:
+        remove_folder(work)
+    if len(found) < SAMPLE_FOUND_SHARE * len(lines):
+        raise PipelineError(
+            f"Only {len(found)} of the {len(lines)} sentences of the Pace Sample paragraph were found in "
+            f"{recording.name}. Is it the paragraph in {paths.pace_sample_sheet}? Record it again and run this "
+            "again. Nothing written."
+        )
+    spoken = sum(word_count(text) for text, _ in found)
+    wpm = estimates.words_per_minute(spoken, seconds)
+    if not estimates.plausible(wpm):
+        low, high = estimates.PLAUSIBLE_PACE
+        raise PipelineError(
+            f"The Pace Sample {recording.name} measures {wpm:g} words/min ({spoken} words in {seconds:g} s), outside "
+            f"the {low} to {high} words/min a speaking pace can be. Listen to it, record it again and run this again. "
+            "Nothing written."
+        )
+    pooled = estimates.record_sample_pace(paths, fingerprint(recording), spoken, seconds, now())
+    return {
+        "measured": True,
+        "recording": recording.name,
+        "transcript": _transcript_note({"transcribed": transcripts[0].transcribed, "reused": transcripts[0].reused}),
+        "words": spoken,
+        "seconds": seconds,
+        "words_per_minute": wpm,
+        "used_for_estimates": pooled,
+    }
+
+
+# What the measured pace means for the approved Timed Script.
+
+
+def lengths(script: dict, record: dict) -> dict:
+    """What a Narration's real lengths mean for its approved Timed Script, which was sized before
+    recording at the pace in `script["pace"]`: the Master against 4 to 7 minutes, when the short
+    answer ends against 0:30, and each Short against 30 to 60 s, laid out as render lays them out
+    (`timeline`, `short_timeline`). A line not found yet counts at this Narration's pace, as if read."""
+    from media_pipeline import short_timeline  # imported here, not at the top: short_timeline imports this module
+
+    wpm = record["pace"]["words_per_minute"] or script["pace"]["words_per_minute"]
+    owners = {line["id"]: (segment["id"], line["words"]) for segment in script["segments"] for line in segment["lines"]}
+    owners.update({short["hook"]["id"]: (short["hook"]["id"], short["hook"]["words"]) for short in script["shorts"]})
+    missing: dict[str, float] = {}  # Segment or Hook ID -> seconds its lines not found would take
+    for item in record["unmatched"]:
+        part, words = owners[item["line"]]
+        missing[part] = missing.get(part, 0.0) + words * 60 / wpm
+
+    segment_ids = [segment["id"] for segment in script["segments"]]
+    not_found = sum(missing.get(part, 0.0) for part in segment_ids)
+    master = timeline.master_seconds(record) + not_found
+    answer = timeline.short_answer_end(script, record)
+    if answer is not None:
+        roles = [segment["role"] for segment in script["segments"]]
+        answer += sum(missing.get(part, 0.0) for part in segment_ids[: roles.index("short-answer") + 1])
+    shorts = []
+    for short in script["shorts"]:
+        seconds = short_timeline.short_seconds(script, record, short["id"]) + sum(
+            missing.get(part, 0.0) for part in [short["hook"]["id"], *short["segments"]])
+        shorts.append({"id": short["id"], "seconds": round(seconds, 1), "limits": list(timed_script.SHORT_SECONDS),
+                       "within": timed_script.SHORT_SECONDS[0] <= seconds <= timed_script.SHORT_SECONDS[1]})
+    low, high = timeline.MIN_SECONDS, timeline.MAX_SECONDS
+    return {
+        "sized_at": script["pace"],
+        "read_at": record["pace"]["words_per_minute"],
+        "master": {"seconds": round(master, 1), "not_found_seconds": round(not_found, 1), "limits": [low, high],
+                   "within": low <= master <= high},
+        "short_answer_ends": {"seconds": None if answer is None else round(answer, 1), "by": timeline.ANSWER_BY,
+                              "within": answer is None or answer <= timeline.ANSWER_BY},
+        "shorts": shorts,
+    }
+
+
+def _beyond(seconds: float, low: float, high: float) -> str | None:
+    """"past 7:00" or "under 4:00" when `seconds` is outside `low` to `high`, else None."""
+    if seconds > high:
+        return f"past {mmss(high)}"
+    return f"under {mmss(low)}" if seconds < low else None
+
+
+def _length_report(found: dict) -> list[str]:
+    """The `### Length at your pace` part of the report: what `lengths` found, and the ways to fix it."""
+    sized, master, answer = found["sized_at"], found["master"], found["short_answer_ends"]
+    basis = "your measured pace" if sized["measured"] else "a default pace"
+    out = [
+        "### Length at your pace",
+        "",
+        f"The Timed Script was sized at {sized['words_per_minute']:g} words/min, {basis}; this Narration reads at "
+        f"{found['read_at']:g} words/min. On the real Narration, laid out as render lays it out:",
+        "",
+        "| | Runs | Target | |",
+        "|---|---|---|---|",
+    ]
+    not_found = f", {master['not_found_seconds']:g} s of it for lines not found yet" if master["not_found_seconds"] else ""
+    long_master = _beyond(master["seconds"], *master["limits"])
+    out.append(f"| The Master | {mmss(master['seconds'])} ({master['seconds']:g} s{not_found}) | "
+               f"{mmss(master['limits'][0])} to {mmss(master['limits'][1])} | "
+               f"{f'**{long_master}**' if long_master else 'within'} |")
+    if answer["seconds"] is not None:
+        late = f"after {mmss(answer['by'])}" if not answer["within"] else None
+        out.append(f"| The short answer ends | {answer['seconds']:g} s | by {mmss(answer['by'])} | "
+                   f"{f'**{late}**' if late else 'within'} |")
+    long_shorts = []
+    for short in found["shorts"]:
+        beyond = _beyond(short["seconds"], *short["limits"])
+        long_shorts += [beyond] if beyond else []
+        out.append(f"| Short {short['id'].removeprefix('short')} | {short['seconds']:g} s | "
+                   f"{mmss(short['limits'][0])} to {mmss(short['limits'][1])} | {f'**{beyond}**' if beyond else 'within'} |")
+    out.append("")
+    if long_master or long_shorts:
+        out.append(
+            "- **The Master and the Shorts.** Nothing is cut after recording (ADR 0005): render keeps every sentence "
+            f"and flags a Master outside {mmss(master['limits'][0])} to {mmss(master['limits'][1])}, or a Short outside "
+            f"{mmss(found['shorts'][0]['limits'][0])} to {mmss(found['shorts'][0]['limits'][1])}, for Release Approval, "
+            "where you can accept the length. To shorten one instead, reopen the Timed Script (spec 37), shorten "
+            "it there, and record the changed lines again."
+        )
+    if not answer["within"]:
+        out.append(
+            f"- **The opening.** The short answer ends after {mmss(answer['by'])}. Reopening the Timed Script (spec 37) "
+            "is the way to fix it: shorten the Question and the short answer there, then record them again."
+        )
+    if not (long_master or long_shorts) and answer["within"]:
+        out.append("Everything is within its target.")
+    return out
+
+
 # The report in the Production Doc.
 
 
@@ -632,4 +823,5 @@ def render(record: dict, script: dict, pooled: float | None) -> str:
             f"{measured} Future Timed Scripts are timed at {pooled:g} words/min, your pace "
             "over all Narration measured so far."
         )
+    out += ["", *_length_report(lengths(script, record))]
     return "\n".join(out).rstrip() + "\n"

@@ -33,6 +33,10 @@ C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline script prepare 
 
 It prints the Question, the paths of the Research Brief (`brief`) and the Style Guide (`style_guide`), the speaking pace, and the word budgets under `words`. Read both files in full. Done when you know every Source ID and finding, every item of `evidence_gaps`, and every Style Guide rule.
 
+### When no pace has been measured
+
+`pace.from` says which speaking pace the budgets use. When `pace.measured` is `false`, no pace has been measured yet: the budgets use a default pace that may not be the creator's, and `pace.warning` says so. Then ask the creator for a Pace Sample before you script: pass on the warning, which names the sheet with the paragraph to read (about a minute) and where the recording goes. Stop scripting this Production until the Narration stage has measured it, unless the creator tells you to go on at the default pace. Done when the pace is measured, or the creator has said to go on.
+
 ## 4. Write the script
 
 Write the Master as the Style Guide says, applying every rule to every Segment, then plan its Shots, Shorts and Follow-up candidates. The budgets from `prepare` are hard limits the CLI enforces: the whole narration runs `master_min` to `master_max` words, the Question and short answer together fit in `question_and_short_answer_max` words, and each Short, its Hook plus its Segments, runs `short_min` to `short_max` words.
@@ -85,4 +89,4 @@ Exit code 0 prints the estimated length, the flagged sentences and the cost esti
 
 ## 5. Report
 
-Tell the creator, one line each: every Production scripted (code, estimated length, number of flagged sentences, expected cost, doc path), and that it now waits for their review. End with the approval question for each, such as "Do you approve the Timed Script for P001?". They answer with `/approve-script P###` or a yes in chat. A clear yes in chat counts: record it as `.claude/skills/approve-script/SKILL.md` says under "When the yes comes in chat".
+Tell the creator, one line each: every Production scripted (code, estimated length, number of flagged sentences, expected cost, doc path), the pace its length was estimated at (`pace.words_per_minute` and `pace.from`, with `pace.warning` when there is one), and that it now waits for their review. End with the approval question for each, such as "Do you approve the Timed Script for P001?". They answer with `/approve-script P###` or a yes in chat. A clear yes in chat counts: record it as `.claude/skills/approve-script/SKILL.md` says under "When the yes comes in chat".

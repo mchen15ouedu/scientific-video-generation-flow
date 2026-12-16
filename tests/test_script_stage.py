@@ -30,7 +30,8 @@ def test_prepare_gives_the_word_budgets_at_the_default_pace_until_one_is_measure
     plan = ready.run("script", "prepare", "P001").json()
 
     assert plan["question"] == "Why do rivers meander?"
-    assert plan["pace"] == {"words_per_minute": 150, "measured": False}
+    assert (plan["pace"]["words_per_minute"], plan["pace"]["measured"]) == (150, False)
+    assert plan["pace"]["from"] == f"the default pace in {ready.root / 'estimates.toml'}"
     assert plan["words"] == {
         "master_min": 600,  # 4 min at 150 words/min
         "master_max": 1050,  # 7 min
@@ -51,10 +52,45 @@ def test_once_the_creators_pace_is_measured_the_budgets_use_it(ready):
 
     plan = ready.run("script", "prepare", "P001").json()
 
-    assert plan["pace"] == {"words_per_minute": 120, "measured": True}
+    assert (plan["pace"]["words_per_minute"], plan["pace"]["measured"]) == (120, True)
+    assert "warning" not in plan["pace"]
     assert plan["words"]["master_min"] == 480
     assert plan["words"]["master_max"] == 840
     assert plan["words"]["question_and_short_answer_max"] == 60
+    assert not (ready.content / "pace-sample.md").exists()
+
+
+# The pace: which one was used, and a warning on the default (spec 44).
+
+
+def test_with_no_measured_pace_prepare_warns_and_asks_for_a_pace_sample(ready):
+    plan = ready.run("script", "prepare", "P001").json()
+
+    sheet = ready.content / "pace-sample.md"
+    warning = plan["pace"]["warning"]
+    assert "default" in warning and "150 words/min" in warning
+    assert str(sheet) in warning and str(ready.media / "narration-drop") in warning and "pace-sample" in warning
+    assert sheet.exists() and (ready.media / "narration-drop").is_dir()
+
+
+def test_write_says_which_pace_timed_the_script_and_warns_on_the_default(ready):
+    out = write_script(ready, valid_script()).json()
+
+    assert (out["pace"]["words_per_minute"], out["pace"]["measured"]) == (150, False)
+    assert out["pace"]["from"] == f"the default pace in {ready.root / 'estimates.toml'}"
+    assert "default" in out["pace"]["warning"] and str(ready.content / "pace-sample.md") in out["pace"]["warning"]
+    assert not (ready.media / "narration-drop").exists()  # only `prepare` writes the sheet, and creates the Drop
+
+
+def test_write_names_the_measured_pace_and_does_not_warn(ready):
+    (ready.content / "speaking-pace.json").write_text(
+        json.dumps({"words_per_minute": 160, "productions": {"P001": {"words": 800, "seconds": 300.0}}}),
+        encoding="utf-8",
+    )
+
+    out = write_script(ready, valid_script()).json()
+
+    assert out["pace"] == {"words_per_minute": 160, "measured": True, "from": "your Narration of P001"}
 
 
 def test_until_the_creator_approves_the_style_guide_no_timed_script_is_written(workspace, openalex):
