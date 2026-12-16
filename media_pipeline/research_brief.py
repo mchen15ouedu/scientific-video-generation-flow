@@ -11,7 +11,7 @@ import re
 from urllib.parse import urlsplit
 
 from media_pipeline.creator_papers import DOI
-from media_pipeline.full_text import is_agency_url
+from media_pipeline.full_text import is_agency_url, not_on_agency_list
 from media_pipeline.production_doc import cell
 from media_pipeline.scholarly import normalize_doi
 
@@ -163,7 +163,7 @@ def _source_problems(source: dict, fetched: list[dict]) -> list[str]:
             found.append(
                 f"{where}: link is on {urlsplit(link).hostname}, which is not an agency site. An agency report or "
                 "dataset links to the government or intergovernmental agency that published it; anything else is "
-                "not an agency Source."
+                f"not an agency Source. {not_on_agency_list(urlsplit(link).hostname)}"
             )
         if doi is not None and not _is_doi(doi):
             found.append(f"{where}: {doi!r} is not a DOI.")

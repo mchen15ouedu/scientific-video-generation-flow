@@ -322,6 +322,29 @@ def test_a_brief_that_breaks_a_rule_is_refused_and_nothing_is_written(p001, chan
     assert_refused_and_nothing_written(p001, result, *expected_in_error)
 
 
+def test_an_agency_source_on_a_listed_agencys_own_host_is_accepted(p001):
+    brief = valid_brief()
+    brief["sources"][3].update(
+        citation="US Army Corps of Engineers (2022). New York and New Jersey Harbor storm risk study.",
+        link="https://www.usace.army.mil/Missions/Civil-Works/Project-Planning/nynjhats/",
+    )
+
+    result = write_brief(p001, brief)
+
+    assert result.exit_code == 0, result.err
+
+
+def test_an_agency_source_off_the_list_is_refused_with_where_the_list_lives(p001):
+    brief = valid_brief()
+    agency_report_on_a_site_that_is_not_an_agencys(brief)
+
+    result = write_brief(p001, brief)
+
+    assert_refused_and_nothing_written(
+        p001, result, "www.riverfacts.org isn't on the agency site list (`AGENCY_DOMAINS` in media_pipeline/full_text.py)"
+    )
+
+
 @pytest.mark.parametrize(
     "brief, expected_in_error",
     [
