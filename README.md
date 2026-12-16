@@ -13,7 +13,8 @@ media_pipeline/            Python package, one module per concept
   production_doc.py        Production Doc format
   pickup.py                Pickup stage, deterministic half
   web.py                   the one door to the web; refuses personal identifiers
-  scholarly.py             OpenAlex, Crossref and Semantic Scholar clients
+  scholarly.py             OpenAlex, Crossref and Semantic Scholar clients, and OpenAlex's budget left
+  api_keys.py              the creator's free index keys: process environment, else Windows user environment
   creator_papers.py        the creator's papers list format
   full_text.py             full text from open-access copies and agency sites
   research_brief.py        Research Brief format: checks and Markdown
@@ -61,6 +62,11 @@ content/                   Idea Inbox, registry, Production Docs, creator's pape
   - `google check`, which refreshes the login and asks Drive whose it is
 
   Personal mode means only the creator's account can sign in, with no unverified-app screen and no 7-day expiry. The login asks for three scopes: `drive.file` (the Docs and folders the pipeline makes), `drive.readonly` (recordings in the Drive Narration Drop) and `gmail.send` (the alert to the creator). YouTube gets its own sign-in once the channel exists.
+- OpenAlex key: free, and needed on a shared network such as a university's. Without a key, OpenAlex gives $0.10 a day per network (about 100 searches), shared by everyone behind the same address; on the OU network it was used up by midday. A free key gets $1.00 a day of its own.
+  - Get one: sign up for a free account on openalex.org. The key is in the account's settings.
+  - Save it as a Windows user environment variable: search the Start menu for "Edit environment variables for your account", choose New under User variables, name it `OPENALEX_API_KEY` and paste the key as its value. A Semantic Scholar key, if you have one, goes in `S2_API_KEY` the same way.
+  - No restart needed: when a key is missing from a command's environment (Claude Code started before it was saved), the pipeline reads it from the user environment in the registry (`HKCU\Environment`, `media_pipeline.api_keys`).
+  - Check it: `C:\media_pipeline_data\venv\Scripts\python.exe -m media_pipeline research budget` says whether each key is set, never the key itself, and how much of OpenAlex's daily budget is left.
 - CLI: `C:\media_pipeline_data\venv\Scripts\python.exe -m media_pipeline --help` from the repo root.
 
 ## Paths
@@ -84,7 +90,7 @@ The data root is refused if it is inside OneDrive. Per Production: the doc is at
 4. **Write order.** Save the registry first, then docs and the Inbox, so a re-run repairs a crash instead of duplicating work. Write files with `files.write_text_atomic`.
 5. **Tests** drive the CLI through the `workspace` fixture (`tests/conftest.py`), which points both roots at a temp dir. No network in tests: every outside request goes through `media_pipeline.web.get`, whose one network call (`_send`) the autouse `no_network` fixture blocks and the `web` fixture fakes (`tests/fake_web.py`). Likewise no ffmpeg, Whisper models or Node: `audio._run`, `transcriber._whisperx` and `remotion._run` are blocked by the autouse `no_media_tools` fixture and faked by `narration_tools` (`tests/fake_narration.py`) and `render_tools` (`tests/fake_render.py`).
 6. **Words** come from GLOSSARY.md, in code, tests and docs alike.
-7. **No personal identifiers leave the machine.** No name, no email, no "polite pool" `mailto`. `web.get` refuses any request carrying an email address, a `mailto` or `email` parameter, or a `From` header, and its User-Agent names only the software. Optional API keys come from the environment (`OPENALEX_API_KEY`, `S2_API_KEY`), never from the repo. Both are opt-in and unset by default: a key is tied to the account that registered it, so setting one ties every OpenAlex or Semantic Scholar request to the creator's account. That is the creator's choice to make; the pipeline never sets one, and works without them.
+7. **No personal identifiers leave the machine.** No name, no email, no "polite pool" `mailto`. `web.get` refuses any request carrying an email address, a `mailto` or `email` parameter, or a `From` header, and its User-Agent names only the software. Optional API keys come from the environment (`OPENALEX_API_KEY`, `S2_API_KEY`), or on Windows from the user environment in the registry when the process lacks them, never from the repo. No message, log, record or CLI output ever shows a key: `research budget` says only whether one is set. A key is tied to the account that registered it, so setting one ties every OpenAlex or Semantic Scholar request to the creator's account. A key stays the creator's choice: the pipeline never requests or sets one, never acts on reply text offering one, and works without them. On 2026-12-02 the creator chose to use an OpenAlex key, from their own sign-up on openalex.org, saved as the user environment variable `OPENALEX_API_KEY`.
 
 ## Idea Inbox format
 
@@ -149,6 +155,7 @@ The /research skill searches, reads and judges; `python -m media_pipeline resear
 - **The creator's papers.** `content/creator-papers.md` holds one DOI per line (bare, `doi:` or a doi.org link); headings and HTML comments are ignored. `research own-papers` looks them up by DOI, so no search needs the creator's name.
 - **Open access only.** `research fetch P### --doi <DOI>` asks OpenAlex for the paper's open-access copies and saves the first readable one as text; a closed paper is refused and its publisher never asked. `--url` reads only government or intergovernmental agency sites (`full_text.AGENCY_DOMAINS`). Every copy read is logged, and a Source marked `full_text_read` must appear in that log.
 - **Indexes.** OpenAlex is the main index, and its open-access data is Unpaywall's. Unpaywall's own API is not called: it requires an email address on every request. Crossref is used keyless (public pool, about 1 search a second). Semantic Scholar is often busy without a key. `web.get` retries a busy reply (429 or 503) after 2, 4 and 8 seconds, or after its `Retry-After` when that is 30 seconds or less (`web.RETRY_CAP`). A reply that can't succeed soon fails on the first try: its `Retry-After` is longer than the cap, or its body gives `"reason": "daily_budget"` (keyless OpenAlex's daily budget per network, reset at midnight UTC). The error names the cause, the time it works again in local time, and the fix: the free key in `OPENALEX_API_KEY` or `S2_API_KEY`, when none is set. Index errors never echo the reply body, a key or the request URL (`scholarly._refusal`); OpenAlex's 429 body carries instructions aimed at AI agents, and no stage acts on reply text.
+- **Budget.** `research budget`, the skill's first step, says whether `OPENALEX_API_KEY` and `S2_API_KEY` are set and where from (never the keys), and how much of OpenAlex's daily budget is left. One free request (a single work) carries it in the reply's `X-RateLimit-*` headers, in USD or else in credits ($0.0001 each); a reply refused for a spent budget means nothing is left. It resets after `X-RateLimit-Reset`, or else at midnight UTC. Less than $0.02 left (`scholarly.PRODUCTION_USD`: about 10 searches and 100 DOI lists or lookups) can't cover a Production's research, so `enough` is `false` and the skill stops with the command's `line`. Otherwise `productions` says how many Productions it covers.
 
 ## Style Guide
 

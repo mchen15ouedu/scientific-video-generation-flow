@@ -13,17 +13,21 @@ When an index refuses, the error says why, when it takes requests again (in the
 creator's local time, from `clock.now`) and what fixes it (`_refusal`). It never
 echoes the reply body, a key or the request URL. Tests fake the replies through
 `web._send` and the time through `clock.now`.
+
+`openalex_budget` says whether each index key is set (never the key) and how much
+of OpenAlex's daily budget is left, from the `X-RateLimit-*` headers of one free
+request. Keys come from `api_keys`, which tests fake through `_user_environment`.
 """
 
 from __future__ import annotations
 
 import html
-import os
 import re
 from datetime import datetime, time, timedelta, timezone
+from decimal import Decimal, InvalidOperation
 from urllib.parse import quote
 
-from media_pipeline import clock, web
+from media_pipeline import api_keys, clock, web
 from media_pipeline.errors import PipelineError
 
 OPENALEX = "https://api.openalex.org/works"
@@ -39,6 +43,12 @@ MAX_AUTHORS = 5
 DOI_BATCH = 50
 # The environment variable holding each index's free key, named in its refusals (None: the index has no key).
 INDEX_KEYS = {"OpenAlex": "OPENALEX_API_KEY", "Semantic Scholar": "S2_API_KEY", "Crossref": None}
+# One work, asked for by the budget check: a single work costs nothing, and every reply carries the budget headers.
+BUDGET_CHECK = f"{OPENALEX}/W2741809807"
+CREDIT_USD = Decimal("0.0001")  # USD: one OpenAlex credit, the unit of X-RateLimit-Limit and X-RateLimit-Remaining
+# USD: the most one Production's research spends on OpenAlex, about 10 searches ($0.001 each)
+# and 100 DOI lists or lookups ($0.0001 each). Less than this left stops the research stage.
+PRODUCTION_USD = Decimal("0.02")
 
 
 def openalex_search(query: str, *, since: int | None = None, open_access: bool = False, limit: int = 25) -> dict:
@@ -92,6 +102,34 @@ def openalex_works_by_doi(dois: list[str]) -> list[dict]:
             candidate = _from_openalex(work)
             found[candidate["doi"]] = candidate
     return [found[doi] for doi in dois if doi in found]
+
+
+def openalex_budget() -> dict:
+    """Whether each index key is set (never the key), and how much of OpenAlex's daily budget is left.
+
+    One free request (a single work), whose reply's `X-RateLimit-*` headers give the budget.
+    A reply refused because the budget is spent still answers: nothing is left.
+    """
+    response = _openalex_get(BUDGET_CHECK, {"select": "id"})
+    limit = _usd(response, "x-ratelimit-limit-usd", "x-ratelimit-limit")
+    left = _usd(response, "x-ratelimit-remaining-usd", "x-ratelimit-remaining")
+    if left is None and response.status == 429 and web.reason(response) == "daily_budget":
+        left = Decimal(0)
+    if left is None and not response.ok:
+        raise PipelineError(_refusal(response, "OpenAlex"))
+    resets = _budget_resets(response)
+    productions = int(left // PRODUCTION_USD) if left is not None else None
+    sources = {name: api_keys.source(name) for name in INDEX_KEYS.values() if name}
+    return {
+        "keys": {name: {"set": where is not None, "from": where} for name, where in sources.items()},
+        "budget_usd": float(limit) if limit is not None else None,
+        "remaining_usd": float(left) if left is not None else None,
+        "resets_at": resets.isoformat(timespec="seconds"),
+        "production_usd": float(PRODUCTION_USD),
+        "productions": productions,
+        "enough": productions > 0 if productions is not None else None,
+        "line": _budget_line(left, limit, productions, resets, keyed=bool(sources["OPENALEX_API_KEY"])),
+    }
 
 
 def crossref_search(query: str, *, since: int | None = None, limit: int = 25) -> dict:
@@ -242,8 +280,11 @@ def _openalex_get(url: str, params: dict) -> web.Response:
 
 
 def _key(name: str) -> str | None:
-    """An index's free key from the environment variable `name`, or None. Never shown in any message."""
-    return os.environ.get(name) or None
+    """An index's free key from the environment variable `name`, or None. Never shown in any message.
+
+    A key saved after this process started is read from the Windows user environment (`api_keys`).
+    """
+    return api_keys.get(name)
 
 
 def _filter_text(query: str) -> str:
@@ -304,8 +345,70 @@ def _until(response: web.Response) -> datetime | None:
     wait = web.retry_after(response)
     if wait is not None:
         return now + timedelta(seconds=wait)
+    return _next_midnight_utc(now)
+
+
+def _next_midnight_utc(now: datetime) -> datetime:
+    """When OpenAlex's daily budget resets after `now`, in `now`'s time zone."""
     tomorrow = now.astimezone(timezone.utc).date() + timedelta(days=1)
     return datetime.combine(tomorrow, time(0, tzinfo=timezone.utc)).astimezone(now.tzinfo)
+
+
+def _budget_resets(response: web.Response) -> datetime:
+    """After the reply's X-RateLimit-Reset (seconds), or else at the next midnight UTC."""
+    now = datetime.fromisoformat(clock.now())
+    seconds = _amount(response.headers.get("x-ratelimit-reset"))
+    return now + timedelta(seconds=float(seconds)) if seconds is not None else _next_midnight_utc(now)
+
+
+def _usd(response: web.Response, usd_header: str, credits_header: str) -> Decimal | None:
+    """A budget header in USD, else its count in credits turned into USD, else None."""
+    usd = _amount(response.headers.get(usd_header))
+    if usd is not None:
+        return usd
+    credits = _amount(response.headers.get(credits_header))
+    return credits * CREDIT_USD if credits is not None else None
+
+
+def _amount(text: str | None) -> Decimal | None:
+    """A header's number, or None when it's missing, negative or not a number."""
+    try:
+        value = Decimal((text or "").strip())
+    except InvalidOperation:
+        return None
+    return value if value.is_finite() and value >= 0 else None
+
+
+def _budget_line(
+    left: Decimal | None, limit: Decimal | None, productions: int | None, resets: datetime, *, keyed: bool
+) -> str:
+    """One line for the creator: what's left, whether it covers a Production's research, and when it resets."""
+    whose = "the daily budget of the key in OPENALEX_API_KEY" if keyed else "the free daily budget for this network"
+    if left is None:
+        return (
+            f"OpenAlex didn't say how much of {whose} is left. Research goes ahead; "
+            "if the budget runs out, the first refused search says when it resets."
+        )
+    per_day = f" ({_dollars(limit)} a day)" if limit is not None else ""
+    said = f"OpenAlex has {_dollars(left)} left of {whose}{per_day}"
+    when = f"It resets at {_local(resets)}."
+    if productions:
+        covers = "1 Production's research" if productions == 1 else f"{productions} Productions' research"
+        return f"{said}, enough for {covers}. {when}"
+    if keyed:
+        wait = "Research waits until then."
+    else:
+        wait = (
+            "Research waits until then, or until a free OpenAlex key is saved in the OPENALEX_API_KEY "
+            "environment variable ($1.00 a day of its own; see the README's Running section)."
+        )
+    return f"{said}, less than one Production's research needs ({_dollars(PRODUCTION_USD)}). {when} {wait}"
+
+
+def _dollars(amount: Decimal) -> str:
+    """$1.00, $0.10, $0.874: always the cents, and smaller amounts to a hundredth of a cent."""
+    whole, _, cents = f"{amount:.4f}".rstrip("0").partition(".")
+    return f"${whole}.{cents.ljust(2, '0')}"
 
 
 def _local(moment: datetime) -> str:
