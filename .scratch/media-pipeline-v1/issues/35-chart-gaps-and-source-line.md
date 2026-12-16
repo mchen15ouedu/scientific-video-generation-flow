@@ -4,14 +4,14 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done 2026-12-16
 
-- [ ] A line chart breaks its line wherever one or more periods (years for annual, months for monthly) are missing between two values, whether the provider had no data or the 80% rule left them out
-- [ ] A gap longer than a set span (for example 5 years) gets a faint "no data" label, in both layouts
-- [ ] The source line never shows two retrieval dates:
+- [x] A line chart breaks its line wherever one or more periods (years for annual, months for monthly) are missing between two values, whether the provider had no data or the 80% rule left them out
+- [x] A gap longer than a set span (for example 5 years) gets a faint "no data" label, in both layouts
+- [x] The source line never shows two retrieval dates:
   - `graphics build` refuses (or strips, with a note) a citation that carries its own "retrieved" date
   - the research skill tells the agent not to put a retrieval date in an `agency-dataset` citation, because Graphics adds the real one
-- [ ] Tests cover a series with a gap and a citation carrying a date
+- [x] Tests cover a series with a gap and a citation carrying a date
 
 ## Comments
 
@@ -25,3 +25,19 @@
   - 1920 (only 7 months, so the 80% rule left it out)
 
   The plot draws 154 points for 155 years with data. Stills: `C:\media_pipeline_data\productions\P001\graphics\seg5.shot1.16x9.png` and `.9x16.png`. Spec 42 covers the script line that this gap contradicts.
+- 2026-12-16, built.
+  - **How it works:**
+    - `charts.gaps` lists each stretch of missing periods between two values (year, month or day, by the series), whether the provider had no value or the 80% rule left it out. Spec 42 can build its coverage report on it.
+    - `charts.lay_out` cuts the line into runs at every gap and thins each run on its own. The asset keeps `line` as the points and adds `breaks`, the index of each point after a gap. Assets built before this have no `breaks` and still draw as one line.
+    - **The set span is 5 years** (`charts.NO_DATA_YEARS`): a gap longer than 5 years gets a faint band and a "no data" label, in both layouts and for bar charts too. P001's 1879 to 1892 gap (14 years) gets one. Its one-year gaps (1861, and 1920 left out by the 80% rule) only break the line. I chose a fixed span over a share of the chart because it's easy to state and check against a script line. The label sits over the gap, inside the plot, on the side away from the values at the gap's edges.
+    - Each bar now takes the width of its own period, so a bar next to a gap stays in its year instead of spilling over.
+    - `remotion/src/Graphic.tsx` draws each run as its own path, traced left to right at one pace, so the pen lifts across each gap. A lone value between two gaps shows as a dot. The band and the label fade in with the other labels.
+    - **The source line:** `graphics build` strips the citation's own date rather than refusing it. `graphics._citation` takes out phrases like "(data retrieved 2026-12-02)", "Accessed 2 December 2026" and ", retrieved 2026-12-02", and the line keeps only the day the data was fetched. It doesn't refuse because the Research Brief can't change once a Production has Script Approval (`research._doc_ready`). A refusal would block the build until spec 37's reopen.
+    - The research skill's field rules (step 6) say an `agency-dataset` citation carries no retrieval or access date. The graphics skill (step 4) says to pass the build's notes on to the creator.
+  - **The record:** graphics.json gets `notes[]`, one per Source whose citation carried its own date. The same list is in the build's output and under "Notes from the build" in the doc's `## Graphics`. A chart asset gets `breaks` and `no_data[]` (`from`, `to`, `x`, `w`, `label`). README "Graphics" describes them.
+  - **Tests** (`tests/test_graphics.py`; `tests/fake_data.py` lets a tide station miss months or whole years):
+    - a line breaks wherever years have no data or were left out by the 80% rule, in both layouts (runs of 5, 4, 4 and 7 years)
+    - only the gap of more than 5 years gets a "no data" label, for a line and for bars. In both layouts the band covers exactly the missing years, nothing is drawn inside it, the label stays inside the plot and off the data, and each bar sits in its own year.
+    - the source line shows one date for three dated citation forms, and the note names the Source and the date taken out. An undated citation gives no notes.
+    - Remotion typecheck passes (dev-notes recipe). Nothing was rendered.
+    - the fast suite: 509 passed

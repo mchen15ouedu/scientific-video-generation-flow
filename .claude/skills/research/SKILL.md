@@ -124,6 +124,7 @@ EOF
 Field rules (the CLI enforces them):
 
 - **sources**: 5 to 15, with IDs `S1`, `S2`, ... in order. `type` is `paper`, `agency-report` or `agency-dataset`. A paper needs its `doi` (its link is made from it); an agency Source needs a `link` on the agency's own site (a government or intergovernmental agency's address; any other site is refused). `open_access` is OpenAlex's word for a paper (`gold`, `diamond`, `green`, `hybrid`, `bronze`, `closed`; it must match `lookup`), or `public` for an agency publication. An open paper needs `oa_url`. `full_text_read` is `true` only for a Source you saved with `research fetch`.
+- **citation** of an `agency-dataset`: no retrieval or access date ("data retrieved 2026-12-02", "accessed 2 December 2026"). Graphics prints the day it fetches the data on the graphic's source line, so a date in the citation would show a second, older one.
 - **finding**: one plain-language sentence a 9th grader follows, numbers rounded and with units.
 - **claims**: each one factual statement the script could say, citing the Source IDs whose findings support it. Every Source supports at least one claim.
 - **evidence_gaps**: `limits` and `open_questions` each need at least one item; `disagreements` may be empty when the Sources agree. Name Source IDs where they help. The open questions feed the Follow-up Questions later.

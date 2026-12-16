@@ -131,8 +131,9 @@ def test_a_line_chart_is_drawn_from_its_sources_dataset_natively_in_16_9_and_9_1
 def test_every_graphic_shows_its_source_and_when_its_data_was_retrieved(workspace, openalex, data_services, still_tools):
     graphics_ready_p001(workspace, openalex, one_chart_script())
 
-    build(workspace, {"graphics": [flow_chart()]}).json()
+    out = build(workspace, {"graphics": [flow_chart()]}).json()
 
+    assert out["notes"] == []
     for layout in SIZES:
         credit = text_of(asset(workspace, "seg3.shot1", layout)["credit"])
         assert credit.startswith(f"Source: {FLOW['citation']}")
@@ -143,6 +144,28 @@ def test_every_graphic_shows_its_source_and_when_its_data_was_retrieved(workspac
     assert (fetched["first"], fetched["last"], fetched["values"]) == ("2015-01-01", "2024-12-31", 3653)
     assert Path(fetched["raw"][0]).is_file()  # the response it was drawn from is kept beside it
     assert Path(fetched["raw"][0]).is_relative_to(graphics_folder(workspace))
+
+
+@pytest.mark.parametrize("citation, dated", [
+    (FLOW["citation"].removesuffix(".") + " (data retrieved 2026-12-02).", "data retrieved 2026-12-02"),
+    (FLOW["citation"] + " Accessed 2 December 2026.", "Accessed 2 December 2026"),
+    (FLOW["citation"].removesuffix(".") + ", retrieved 2026-12-02.", "retrieved 2026-12-02"),
+])
+def test_the_source_line_shows_one_retrieval_date_the_day_the_data_was_fetched(
+    workspace, openalex, data_services, still_tools, citation, dated
+):
+    brief = graphics_brief()
+    brief["sources"][5]["citation"] = citation  # S6 carries its own, older date
+    graphics_ready_p001(workspace, openalex, one_chart_script(), brief)
+
+    out = build(workspace, {"graphics": [flow_chart()]}).json()
+
+    for layout in SIZES:
+        credit = text_of(asset(workspace, "seg3.shot1", layout)["credit"])
+        assert re.fullmatch(rf"Source: {re.escape(FLOW['citation'])} Data retrieved \d{{4}}-\d{{2}}-\d{{2}}\.", credit)
+    [note] = out["notes"]
+    assert "S6" in note and dated in note
+    assert note in graphics_section(workspace)
 
 
 def test_provisional_data_is_labelled_on_the_graphic(workspace, openalex, data_services, still_tools):
@@ -224,6 +247,73 @@ def test_charts_can_be_drawn_from_noaa_and_nasa_datasets(workspace, openalex, da
     [fetched] = graphics_record(workspace)["shots"][0]["data"]
     assert {key: fetched[key] for key in expected} == expected
     assert asset(workspace, "seg3.shot1", "16:9")["line"]
+
+
+# Gaps: a line never runs straight across years with no data.
+
+
+BATTERY = {"provider": "noaa-coops", "station": "8518750", "start": "1990", "end": "2019"}
+BATTERY_GAPS = {"1995", *map(str, range(2000, 2008)), *(f"2012-{month:02d}" for month in range(1, 6))}
+
+
+def battery_with_gaps(workspace, openalex, data_services) -> None:
+    """P001 whose S6 is The Battery's tide-gauge record, which has no 1995, no 2000 to 2007, and
+    only 7 months of 2012 (too few for an annual mean)."""
+    data_services.coops_missing = set(BATTERY_GAPS)
+    brief = graphics_brief()
+    brief["sources"][5].update(
+        citation="NOAA Tides and Currents (2026). Sea level trends at The Battery, NY (station 8518750).",
+        link="https://tidesandcurrents.noaa.gov/sltrends/sltrends_station.shtml?id=8518750",
+    )
+    graphics_ready_p001(workspace, openalex, one_chart_script(), brief)
+
+
+def runs(drawn: dict) -> list[list[list[float]]]:
+    """The line's runs: it lifts at every index in `breaks`."""
+    cuts = [0, *drawn["breaks"], len(drawn["line"])]
+    return [drawn["line"][a:b] for a, b in zip(cuts, cuts[1:])]
+
+
+def test_a_line_breaks_wherever_years_are_missing_or_left_out(workspace, openalex, data_services, still_tools):
+    battery_with_gaps(workspace, openalex, data_services)
+
+    build(workspace, {"graphics": [flow_chart(data=dict(BATTERY), aggregate="annual-mean")]}).json()
+
+    for layout in SIZES:
+        drawn = asset(workspace, "seg3.shot1", layout)
+        # 1990-94, 1996-99, 2008-11, 2013-19: no data in 1995 or 2000-07, and too few months of 2012
+        assert [len(run) for run in runs(drawn)] == [5, 4, 4, 7]
+        for run, year in zip(runs(drawn), (1990, 1996, 2008, 2013)):
+            assert x_of_year(drawn, year) <= run[0][0] < x_of_year(drawn, year + 1)
+
+
+@pytest.mark.parametrize("chart", ["line", "bar"])
+def test_a_gap_of_more_than_5_years_gets_a_faint_no_data_label_in_both_layouts(
+    workspace, openalex, data_services, still_tools, chart
+):
+    battery_with_gaps(workspace, openalex, data_services)
+
+    build(workspace, {"graphics": [flow_chart(type=chart, data=dict(BATTERY), aggregate="annual-mean")]}).json()
+
+    years = [year for year in range(1990, 2020) if year not in (1995, *range(2000, 2008), 2012)]
+    for layout in SIZES:
+        drawn = asset(workspace, "seg3.shot1", layout)
+        plot = drawn["plot"]
+        [gap] = drawn["no_data"]  # 1995 and 2012 are one year each and need none
+        assert (gap["from"], gap["to"]) == ("2000", "2007")
+        assert gap["x"] == pytest.approx(plot["x"] + plot["w"] * 10 / 30, abs=1)  # the axis runs 1990 to 2020
+        assert gap["x"] + gap["w"] == pytest.approx(plot["x"] + plot["w"] * 18 / 30, abs=1)
+        assert not [x for x, _ in drawn["line"] if gap["x"] < x < gap["x"] + gap["w"]]
+        assert all(bar["x"] + bar["w"] <= gap["x"] or bar["x"] >= gap["x"] + gap["w"] for bar in drawn["bars"])
+        for bar, year in zip(drawn["bars"], years, strict=chart == "bar"):  # each bar in its own year
+            assert bar["x"] + bar["w"] / 2 == pytest.approx(plot["x"] + plot["w"] * (year - 1990 + 0.5) / 30, abs=1)
+        label = gap["label"]
+        assert (text_of(label), label["role"]) == ("no data", "muted")
+        box = text_box(label)
+        assert box["x"] + box["w"] / 2 == pytest.approx(gap["x"] + gap["w"] / 2, abs=1)
+        assert inside(plot, box["x"], box["y"]) and inside(plot, box["x"] + box["w"], box["y"] + box["h"])
+        assert not [(x, y) for x, y in drawn["line"] if inside(box, x, y)]
+        assert not [bar for bar in drawn["bars"] if overlaps(bar, box)]
 
 
 KEEP_CLEAR_9X16 = [  # what a phone puts over a Short (brand captions' keep_clear), and the captions' band
