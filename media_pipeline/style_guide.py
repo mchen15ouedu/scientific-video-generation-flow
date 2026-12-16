@@ -19,12 +19,19 @@ from media_pipeline.registry import Registry
 TITLE = "# Style Guide"
 # Each rule the draft must cover: its `## ` heading -> what the section says.
 RULES = {
-    "Voice": "first person, with the creator's own angle up front",
+    # The creator's decision of 2026-12-02 (docs/build-spec.md, "Channel format").
+    "Voice": (
+        "a curious narrator talking to 'you', in the storytelling manner of the Zenn channel; "
+        "facts carry the video; no creator credentials or personal story"
+    ),
     "Reading level": "about a 9th-grade reading level",
     "Analogies": "one analogy or local example per Segment",
     "Numbers": "numbers rounded, always with units",
     "No clickbait": "no clickbait superlatives",
-    "Uncertainty": "honest about uncertainty",
+    "Uncertainty": (
+        "honest about uncertainty: facts and hypotheses always sound different, "
+        "a plain statement with its Source against a marked hypothesis"
+    ),
     "Closing takeaway": "one closing takeaway",
     "Structure": (
         "the opening Question, the short answer within 30 s, evidence Segments, "

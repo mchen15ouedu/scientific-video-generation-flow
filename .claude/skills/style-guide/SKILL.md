@@ -1,7 +1,7 @@
 ---
 name: style-guide
 description: Style Guide draft. Drafts, once, the one-page Style Guide every Timed Script follows (voice, reading level, analogies, numbers, uncertainty, closing takeaway, structure), for the creator to edit and approve. Use when asked to draft the Style Guide, and when the script stage finds none.
-allowed-tools: Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline style-guide *), Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline research own-papers), Read
+allowed-tools: Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline style-guide *), Read
 ---
 
 # Style Guide
@@ -18,22 +18,23 @@ C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline style-guide che
 
 If `exists` is `true`, the guide may hold the creator's edits: report its `next` line and stop. Otherwise keep the `rules` it prints (each required `## ` heading and what that section must say) and `max_words`.
 
-## 2. Learn the creator's angle
+## 2. Learn the channel's storytelling model
 
-The guide speaks in the creator's own voice, so find out what they bring:
+Every video is told by a curious narrator talking to "you". Facts and clearly marked hypotheses carry it. It never leans on the creator's credentials, field or personal story (the creator's decision of 2026-12-02). Read `docs/build-spec.md`, section "Channel format": the channel's scope (Earth and environmental science, water as the home base), the storytelling model and the Master's structure.
 
-- `docs/build-spec.md`, section "Channel format": the channel's scope (Earth and environmental science, water as the home base) and the Master's structure.
-- Their papers, by DOI only (never search for their name):
+The model is the storytelling manner of the Zenn channel (@Zenn0009). Borrow its techniques, never its lines or topics:
 
-  ```bash
-  C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline research own-papers
-  ```
+- an "imagine you..." opening, or a role the viewer plays ("You run New York. The tide is coming.");
+- short fragments, numbers landed as punchlines, everyday analogies;
+- the common myth turned into a twist, which is how the short answer lands within 30 s;
+- callbacks, and a closing that reframes the opening image;
+- hypotheses marked lightly ("some researchers think..."), so they never sound like facts.
 
-Done when you can say in one line what angle the creator leads with: their field, the kind of data or fieldwork they know first-hand. With no papers listed, write the Voice section as a fill-in for the creator ("Open with what I have seen as a ___").
+Done when you can say in one line how a video opens, how it lands a fact, and how it marks a hypothesis.
 
 ## 3. Draft and write
 
-One page of Markdown: the title `# Style Guide`, then one section per heading in `rules`, in that order, each saying what its rule asks in a sentence or three, with a short example where it helps. Write it for the agent that scripts every Master, in the creator's first person.
+One page of Markdown: the title `# Style Guide`, then one section per heading in `rules`, in that order, each saying what its rule asks in a sentence or three, with a short example where it helps. Write it for the agent that scripts every Master, as rules for the narrator.
 
 ```bash
 C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline style-guide draft - <<'EOF'
@@ -41,7 +42,7 @@ C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline style-guide dra
 
 ## Voice
 
-First person. Open with my angle as ...
+A curious narrator, not an expert. Talk to the viewer as "you" and put them inside the story ...
 EOF
 ```
 
