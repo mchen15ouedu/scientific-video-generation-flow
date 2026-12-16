@@ -25,6 +25,11 @@ The creator touches it only five times: speaking the Idea, Script Approval, reco
   - Shorts 2–3: the two most surprising evidence Segments, each framed as its own small question.
 - **Threads.** Each Thread gets a YouTube playlist. Every video's description links to the video it follows from, and the earlier video gets a "Follow-up: …" link added when the follow-up is published.
 - **English only, voice only.** The creator records all Narration and chooses the music.
+- **Voice: a storytelling narrator, not the creator's credentials.** Decided by the creator on 2026-12-02, reviewing the first Style Guide draft: "don't put my personal creditability in there. It's just spilling out facts and hypothesis type of video."
+  - A curious narrator talks to "you". Facts carry the video, and hypotheses are clearly marked, so the two always sound different.
+  - No creator credentials, field or personal story. Research still puts the creator's own papers first when relevant: that is about evidence, not credibility.
+  - The storytelling follows the Zenn channel (@Zenn0009): an "imagine you..." opening or a role the viewer plays, numbers landed as punchlines, the common myth turned into a twist, callbacks and a closing reframe. Borrow its techniques, never its lines or topics.
+  - `style_guide.RULES` ("Voice", "Uncertainty") and the /style-guide skill follow this (spec 31).
 
 ## Pipeline
 
