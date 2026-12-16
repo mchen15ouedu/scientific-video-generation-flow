@@ -3,19 +3,45 @@
 Stored as JSON at <content root>/registry.json (see README.md, "Production
 registry"). It is the only place a Production's state lives. In particular,
 Script Approval is read only from here, never from a doc (ADR 0003).
+
+Several commands may write it at once: the morning run, or two research agents on
+different Productions. Each command loads the registry, changes it and saves. `save`
+takes the registry lock, reads the file again and writes only what this command
+changed since it loaded: each field of each Production, each Idea and each other
+top-level entry is one piece. If another command saved a different value for one of
+those pieces in between, `save` refuses and writes nothing. A new field needs nothing
+here, since the merge works on whatever fields a record has.
+
+The lock is an OS lock on one byte of <registry>.lock beside the file. The OS
+releases it when its process ends, so a command that crashes never leaves it held.
+Tests start real processes to hold it, and shorten LOCK_TIMEOUT_SECONDS.
 """
 
 from __future__ import annotations
 
+import copy
 import json
+import os
+import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from media_pipeline.errors import PipelineError
 from media_pipeline.files import write_text_atomic
+
+try:
+    import msvcrt
+except ImportError:  # not Windows
+    msvcrt = None
+    import fcntl
 
 RELEASE_APPROVAL = "Release Approval"  # the creator's second Gate: what a stage flags waits for it
 
 SCHEMA_VERSION = 1
+
+LOCK_TIMEOUT_SECONDS = 10.0  # seconds a save waits for the registry lock before it gives up
+LOCK_POLL_SECONDS = 0.02  # seconds between tries for the registry lock
 
 
 @dataclass(frozen=True)
@@ -41,17 +67,20 @@ class Registry:
     def __init__(self, path: Path, data: dict):
         self._path = path
         self._data = data
+        self._loaded = copy.deepcopy(data)  # the registry as this command read it
 
     @classmethod
     def load(cls, path: Path) -> Registry:
-        if path.exists():
-            data = json.loads(path.read_text(encoding="utf-8"))
-        else:
-            data = {"schema": SCHEMA_VERSION, "productions": {}, "ideas": {}}
-        return cls(path, data)
+        return cls(path, _read(path))
 
     def save(self) -> None:
-        write_text_atomic(self._path, json.dumps(self._data, indent=2, ensure_ascii=False) + "\n")
+        """Write this command's changes into the registry as it is now, keeping every change
+        another command saved since this one loaded it."""
+        with _locked(self._path):
+            merged = _merge(self._loaded, self._data, _read(self._path))
+            write_text_atomic(self._path, json.dumps(merged, indent=2, ensure_ascii=False) + "\n")
+        self._data = merged
+        self._loaded = copy.deepcopy(merged)
 
     # Productions
 
@@ -181,3 +210,118 @@ class Registry:
 
 def _code_number(code: str) -> int:
     return int(code[1:])
+
+
+# Reading and saving the file
+
+
+def _read(path: Path) -> dict:
+    if path.exists():
+        return json.loads(path.read_text(encoding="utf-8"))
+    return {"schema": SCHEMA_VERSION, "productions": {}, "ideas": {}}
+
+
+@contextmanager
+def _locked(path: Path):
+    """Hold the registry's lock: an OS lock on one byte of <registry>.lock, which the OS
+    releases when its process ends, so a command that crashes never leaves it held."""
+    lock = path.with_name(path.name + ".lock")
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    handle = os.open(lock, os.O_RDWR | os.O_CREAT)
+    try:
+        deadline = time.monotonic() + LOCK_TIMEOUT_SECONDS
+        while not _try_lock(handle):
+            if time.monotonic() >= deadline:
+                raise PipelineError(
+                    f"Could not save the registry: another command held its lock ({lock}) for "
+                    f"{LOCK_TIMEOUT_SECONDS:g} s. Let that command finish, or stop it if it hangs, then run "
+                    "this one again. Nothing recorded."
+                )
+            time.sleep(LOCK_POLL_SECONDS)
+        try:
+            yield
+        finally:
+            _unlock(handle)
+    finally:
+        os.close(handle)
+
+
+def _try_lock(handle: int) -> bool:
+    try:
+        if msvcrt:
+            os.lseek(handle, 0, os.SEEK_SET)
+            msvcrt.locking(handle, msvcrt.LK_NBLCK, 1)
+        else:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    return True
+
+
+def _unlock(handle: int) -> None:
+    if msvcrt:
+        os.lseek(handle, 0, os.SEEK_SET)
+        msvcrt.locking(handle, msvcrt.LK_UNLCK, 1)
+    else:
+        fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+_ABSENT = object()  # a merge unit that is not in the registry
+
+
+def _merge(loaded: dict, mine: dict, current: dict) -> dict:
+    """`current` with every merge unit this command changed since `loaded` set to its value in
+    `mine`, refused if another command changed one of those units in between."""
+    before, after, now_units = _units(loaded), _units(mine), _units(current)
+    merged = copy.deepcopy(current)
+    clashes = []
+    for unit in [*after, *(unit for unit in before if unit not in after)]:
+        value, was = after.get(unit, _ABSENT), before.get(unit, _ABSENT)
+        if value == was or value == now_units.get(unit, _ABSENT):
+            continue
+        if now_units.get(unit, _ABSENT) != was:
+            clashes.append(_name(unit))
+            continue
+        _set(merged, unit, value)
+    if clashes:
+        raise PipelineError(
+            "Another command changed the registry while this one ran, and both changed "
+            + ", ".join(clashes)
+            + ". Run the command again: it starts from the registry as it is now. Nothing recorded."
+        )
+    return merged
+
+
+def _name(unit: tuple) -> str:
+    if unit[0] == "productions":
+        return f"{unit[1]} {unit[2]}"
+    if unit[0] == "ideas":
+        return f"Idea {unit[1]}"
+    return unit[0]
+
+
+def _units(data: dict) -> dict[tuple, object]:
+    """The registry split into the pieces a merge keeps or takes whole: each field of each
+    Production, each Idea record, and each other top-level entry."""
+    units: dict[tuple, object] = {}
+    for key, value in data.items():
+        if key == "productions":
+            for code, record in value.items():
+                for field, field_value in record.items():
+                    units[("productions", code, field)] = field_value
+        elif key == "ideas":
+            for idea, record in value.items():
+                units[("ideas", idea)] = record
+        else:
+            units[(key,)] = value
+    return units
+
+
+def _set(data: dict, unit: tuple, value) -> None:
+    *parents, last = unit
+    for key in parents:
+        data = data.setdefault(key, {})
+    if value is _ABSENT:
+        data.pop(last, None)
+    else:
+        data[last] = copy.deepcopy(value)
