@@ -33,7 +33,13 @@ export type ChartAsset = Common & {
 	x_ticks: {x: number; label: string}[];
 	baseline: number | null;
 	line: [number, number][];
+	// Where the line lifts and starts again: the index in `line` of each point after a gap (missing
+	// periods). Assets built before gaps were drawn have none.
+	breaks?: number[];
 	bars: (Rect & {highlight: boolean})[];
+	// A faint band over each gap longer than 5 years, labelled "no data": its first and last missing
+	// period (YYYY, YYYY-MM or YYYY-MM-DD), where it lies, and the label.
+	no_data?: {from: string; to: string; x: number; w: number; label: Text}[];
 	highlight: {x: number; w: number; label: Text} | null;
 };
 
@@ -142,7 +148,9 @@ export const SAMPLE_GRAPHIC: GraphicProps = {
 			[1402, 350],
 			[1786, 560],
 		],
+		breaks: [3],
 		bars: [],
+		no_data: [{from: '2023', to: '2023', x: 1100, w: 220, label: text(['no data'], 1210, 815, 26, {align: 'center', w: 150})}],
 		highlight: null,
 	},
 };

@@ -45,6 +45,7 @@ class FakeDataServices:
         self.provisional_from: date | None = None  # daily values from this day on are Provisional
         self.page_size: int | None = None  # serve daily values in pages of this many, linked by `next`
         self.down: set[str] = set()  # hosts that answer 500
+        self.coops_missing: set[str] = set()  # tide-gauge months (YYYY-MM) or whole years (YYYY) with no value
         web.route(USGS, "/ogcapi/v1/collections/daily/items", self._daily)
         web.route(USGS, "/ogcapi/v1/collections/monitoring-locations/items/", self._site)
         web.route(WBD, "/arcgis/rest/services/wbd/MapServer/", self._wbd)
@@ -123,7 +124,8 @@ class FakeDataServices:
         first, last = int(params["begin_date"][:4]), int(params["end_date"][:4])
         rows = [{"year": str(year), "month": str(month), "MSL": f"{0.002 * (year - 2000) + 0.01 * month:.3f}",
                  "MHHW": "0.8", "inferred": "0"}
-                for year in range(first, last + 1) for month in range(1, 13)]
+                for year in range(first, last + 1) for month in range(1, 13)
+                if not {str(year), f"{year}-{month:02d}"} & self.coops_missing]
         return json_response({"metadata": {"id": params["station"], "name": "The Battery", "lat": "40.7006",
                                            "lon": "-74.0142"}, "data": rows})
 

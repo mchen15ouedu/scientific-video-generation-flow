@@ -3,10 +3,14 @@
 - `aggregate` turns daily or monthly values into monthly means or yearly means, maxima or
   totals. A month or year with less than `COVERAGE` of its values is left out rather
   than shown as a low bar.
-- `lay_out` draws a line chart (the series as a polyline over time) or a bar chart (one
-  bar per value) with "nice" y ticks (1, 2, 2.5 or 5 times a power of ten), time ticks on
+- `gaps` finds the periods missing between two values: ones the provider had no value for,
+  and ones `aggregate` left out.
+- `lay_out` draws a line chart (the series as a line over time, lifted across every gap, so
+  it never runs straight over years with no data) or a bar chart (one bar per value, in its
+  own period) with "nice" y ticks (1, 2, 2.5 or 5 times a power of ten), time ticks on
   year or month boundaries, a unit label, an optional highlighted time span, the title and
-  the credit. Values that are all zero or above are drawn from zero.
+  the credit. Values that are all zero or above are drawn from zero. A gap longer than
+  `NO_DATA_YEARS` gets a faint "no data" band and label.
 
 The result is the asset the Remotion project draws (remotion/src/Graphic.tsx): every
 coordinate is a pixel of its canvas, every colour a brand role.
@@ -17,7 +21,8 @@ from __future__ import annotations
 import calendar
 import math
 from collections import defaultdict
-from datetime import date
+from datetime import date, timedelta
+from itertools import accumulate
 
 from media_pipeline import layout
 from media_pipeline.datasets import Series
@@ -28,6 +33,8 @@ YEAR_STEPS = (1, 2, 5, 10, 20, 25, 50, 100)
 MONTH_STEPS = (1, 2, 3, 6)
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 MINUS = "−"
+NO_DATA_YEARS = 5  # years: a gap longer than this gets a faint "no data" label
+NO_DATA = "no data"
 
 
 # Summarising.
@@ -50,6 +57,29 @@ def aggregate(series: Series, how: str) -> Series:
 
 def _mean(values: list[float]) -> float:
     return sum(values) / len(values)
+
+
+def gaps(series: Series) -> list[tuple[str, str]]:
+    """Every stretch of periods missing between two values, oldest first, as its first and last
+    missing period (YYYY, YYYY-MM or YYYY-MM-DD): periods the provider had no value for, and
+    periods `aggregate` left out."""
+    points = series.points
+    return [(_step(points[n - 1][0], 1), _step(points[n][0], -1)) for n in _breaks(points)]
+
+
+def _breaks(points: list[tuple[str, float]]) -> list[int]:
+    """The index of every value that comes after a gap."""
+    return [n for n in range(1, len(points)) if _step(points[n - 1][0], 1) != points[n][0]]
+
+
+def _step(t: str, by: int) -> str:
+    """The period `by` periods after `t` (before it when negative), in `t`'s own form."""
+    if len(t) == 4:
+        return f"{int(t) + by:04d}"
+    if len(t) == 7:
+        months = int(t[:4]) * 12 + int(t[5:7]) - 1 + by
+        return f"{months // 12:04d}-{months % 12 + 1:02d}"
+    return (date.fromisoformat(t[:10]) + timedelta(days=by)).isoformat()
 
 
 def _expected(key: str, step: str) -> int:
@@ -79,6 +109,7 @@ def lay_out(series: Series, *, chart: str, title: str, y_label: str, credit: str
 
     spans = [_span(t, series.step) for t, _ in series.points]
     start, end = spans[0][0], spans[-1][1]
+    breaks = _breaks(series.points)
 
     def x_of(t: float) -> float:
         return round(plot["x"] + plot["w"] * (t - start) / (end - start), 1)
@@ -100,17 +131,28 @@ def lay_out(series: Series, *, chart: str, title: str, y_label: str, credit: str
                     for t, label in _time_ticks(start, end, series.step, canvas.max_x_ticks)],
         "baseline": y_of(0.0) if low <= 0 <= high else None,
         "line": [],
+        "breaks": [],
         "bars": [],
+        "no_data": [],
         "highlight": None,
     }
+    for n, missing in zip(breaks, gaps(series)):
+        first, last = spans[n - 1][1], spans[n][0]  # in fractional years
+        if last - first > NO_DATA_YEARS + 1e-9:
+            edges = (y_of(series.points[n - 1][1]), y_of(series.points[n][1]))
+            asset["no_data"].append({"from": missing[0], "to": missing[1],
+                                     **_no_data(x_of(first), x_of(last), edges, plot, tick_size)})
     lit = _highlit(spans, highlight)
     if chart == "line":
-        asset["line"] = _thin([[x_of((a + b) / 2), y_of(value)] for (a, b), (_, value) in zip(spans, series.points)],
-                              plot["w"])
+        points = [[x_of((a + b) / 2), y_of(value)] for (a, b), (_, value) in zip(spans, series.points)]
+        cuts = [0, *breaks, len(points)]
+        runs = _thin([points[a:b] for a, b in zip(cuts, cuts[1:])], plot["w"])
+        asset["line"] = [point for run in runs for point in run]
+        asset["breaks"] = list(accumulate(len(run) for run in runs[:-1]))  # where the line lifts and starts again
     else:
-        slot = plot["w"] / len(spans)
         base = y_of(max(low, min(0.0, high)))
         for (a, b), (_, value), on in zip(spans, series.points, lit):
+            slot = plot["w"] * (b - a) / (end - start)  # its own period, so a bar never spills into a gap
             top = y_of(value)
             asset["bars"].append({"x": round(x_of(a) + slot * 0.15, 1), "w": round(slot * 0.7, 1),
                                   "y": min(top, base), "h": round(abs(base - top), 1), "highlight": on})
@@ -162,10 +204,28 @@ def _highlight_band(highlight: dict, x_of, start: float, end: float, plot: dict,
                                  role="highlight", align="center")}
 
 
-def _thin(points: list[list[float]], width: float) -> list[list[float]]:
-    """At most `MAX_POINTS_PER_PIXEL` points per pixel column: each column's lowest and highest, in time order."""
-    if len(points) <= width * MAX_POINTS_PER_PIXEL:
-        return points
+def _no_data(x: float, right: float, edges: tuple[float, float], plot: dict, size: float) -> dict:
+    """A faint band over a gap (from `x` to `right`, in pixels) and its "no data" label, centred
+    over it and kept inside the plot, on the side of the plot away from the values at either edge
+    of the gap (their heights, `edges`)."""
+    w = layout.text_width(NO_DATA, size, "label")
+    centre = min(max((x + right) / 2, plot["x"] + w / 2), plot["x"] + plot["w"] - w / 2)
+    values_high = sum(edges) / 2 < plot["y"] + plot["h"] / 2
+    y = plot["y"] + plot["h"] - size * (layout.LINE_HEIGHT + 0.4) if values_high else plot["y"] + size * 0.4
+    return {"x": x, "w": round(max(right - x, 2.0), 1),
+            "label": layout.text(NO_DATA, x=centre, y=y, w=w + size, size=size, font="label", role="muted",
+                                 align="center")}
+
+
+def _thin(runs: list[list[list[float]]], width: float) -> list[list[list[float]]]:
+    """At most `MAX_POINTS_PER_PIXEL` points per pixel column: each run's lowest and highest in a
+    column, in time order."""
+    if sum(len(run) for run in runs) <= width * MAX_POINTS_PER_PIXEL:
+        return runs
+    return [_thin_run(run) for run in runs]
+
+
+def _thin_run(points: list[list[float]]) -> list[list[float]]:
     columns: dict[int, list[list[float]]] = defaultdict(list)
     for point in points:
         columns[int(point[0])].append(point)
