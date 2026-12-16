@@ -1,7 +1,8 @@
 // A chart or map Shot, drawn from the asset the Python Graphics stage laid out for this canvas
 // (see ./graphicTypes.ts) in the brand's colours and fonts. Its animation is fitted to how long the
 // Shot is on screen (`seconds`, from the Narration's real timings): the frame fades in, then the
-// data draws on (a line traced, bars rising, a basin's outline drawn), then the labels appear.
+// data draws on (a line traced left to right, lifting over gaps in the data; bars rising; a basin's
+// outline drawn), then the labels appear.
 import React from 'react';
 import {AbsoluteFill, Easing, interpolate, useCurrentFrame, useVideoConfig} from 'remotion';
 import {fontFamily} from './fonts';
@@ -15,6 +16,12 @@ export const pacing = (seconds: number) => {
 	const draw = Math.min(4.5, Math.max(0.6, seconds * 0.45));
 	const start = Math.min(0.5, seconds * 0.1);
 	return {frame: Math.min(0.5, seconds * 0.12) || 0.01, start, draw, labels: 0.5};
+};
+
+// The line's runs: it lifts at each index in `breaks`, so it never crosses a gap in the data.
+const runsOf = (line: [number, number][], breaks: number[]) => {
+	const cuts = [0, ...breaks, line.length];
+	return cuts.slice(1).map((end, i) => line.slice(cuts[i], end)).filter((run) => run.length > 0);
 };
 
 const colour = (style: GraphicStyle, role: Text['role']) =>
@@ -68,7 +75,12 @@ const Chart: React.FC<{asset: ChartAsset; style: GraphicStyle; t: number; second
 	const labels = interpolate(t, [pace.start + pace.draw, pace.start + pace.draw + pace.labels], [0, 1], clamp);
 	const {plot} = asset;
 	const tick = asset.tick_size;
-	const line = asset.line.map(([x, y], i) => `${i ? 'L' : 'M'}${x} ${y}`).join('');
+	// Each run is traced while the pen passes over its stretch of the time axis, so the line draws
+	// left to right at one pace and lifts across each gap.
+	const runs = runsOf(asset.line, asset.breaks ?? []);
+	const first = asset.line.length ? asset.line[0][0] : 0;
+	const span = asset.line.length ? asset.line[asset.line.length - 1][0] - first : 0;
+	const at = (x: number) => (span > 0 ? (x - first) / span : 0);
 	const bars = asset.bars.length;
 	return (
 		<>
@@ -107,6 +119,9 @@ const Chart: React.FC<{asset: ChartAsset; style: GraphicStyle; t: number; second
 						/>
 					))}
 				</g>
+				{(asset.no_data ?? []).map((gap) => (
+					<rect key={gap.x} x={gap.x} y={plot.y} width={gap.w} height={plot.h} fill={style.surface} opacity={0.5 * axes} />
+				))}
 				{asset.highlight ? (
 					<rect
 						x={asset.highlight.x}
@@ -117,19 +132,31 @@ const Chart: React.FC<{asset: ChartAsset; style: GraphicStyle; t: number; second
 						opacity={0.16 * labels}
 					/>
 				) : null}
-				{asset.chart === 'line' && asset.line.length > 1 ? (
-					<path
-						d={line}
-						fill="none"
-						stroke={style.accent}
-						strokeWidth={5 * unit}
-						strokeLinejoin="round"
-						strokeLinecap="round"
-						pathLength={1}
-						strokeDasharray="1 1"
-						strokeDashoffset={1 - drawn}
-					/>
-				) : null}
+				{asset.chart === 'line'
+					? runs.map((run, i) => {
+							const from = at(run[0][0]);
+							const to = at(run[run.length - 1][0]);
+							if (run.length === 1) {
+								// A lone value between two gaps: a dot, once the pen reaches it.
+								return <circle key={i} cx={run[0][0]} cy={run[0][1]} r={2.5 * unit} fill={style.accent} opacity={drawn >= from ? 1 : 0} />;
+							}
+							const traced = to > from ? interpolate(drawn, [from, to], [0, 1], clamp) : drawn >= from ? 1 : 0;
+							return (
+								<path
+									key={i}
+									d={run.map(([x, y], j) => `${j ? 'L' : 'M'}${x} ${y}`).join('')}
+									fill="none"
+									stroke={style.accent}
+									strokeWidth={5 * unit}
+									strokeLinejoin="round"
+									strokeLinecap="round"
+									pathLength={1}
+									strokeDasharray="1 1"
+									strokeDashoffset={1 - traced}
+								/>
+							);
+						})
+					: null}
 				{asset.bars.map((bar, i) => {
 					const rise = interpolate(drawn * (bars + 2) - i, [0, 2], [0, 1], clamp);
 					const up = asset.baseline === null || bar.y < asset.baseline - 0.5;
@@ -184,6 +211,9 @@ const Chart: React.FC<{asset: ChartAsset; style: GraphicStyle; t: number; second
 				/>
 			))}
 			<TextBlock text={asset.unit} style={style} opacity={axes} />
+			{(asset.no_data ?? []).map((gap) => (
+				<TextBlock key={gap.x} text={gap.label} style={style} opacity={0.75 * labels} />
+			))}
 			{asset.highlight ? <TextBlock text={asset.highlight.label} style={style} opacity={labels} outline /> : null}
 		</>
 	);

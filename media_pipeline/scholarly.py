@@ -6,7 +6,8 @@ A candidate is what Claude reads to judge relevance:
      "open_access": {"status", "url", "license"}, ...}
 
 `open_access.status` uses OpenAlex's words (gold, diamond, green, hybrid, bronze,
-closed), or null when the index does not know. Requests go through
+closed). Crossref never says, so its status is `unknown` (`OPEN_ACCESS_UNKNOWN`);
+Semantic Scholar's is null when it gives none. Requests go through
 `media_pipeline.web`, which refuses to send personal identifiers.
 
 When an index refuses, the error says why, when it takes requests again (in the
@@ -41,6 +42,8 @@ SEMANTIC_SCHOLAR = "https://api.semanticscholar.org/graph/v1/paper/search"
 S2_FIELDS = "title,year,venue,externalIds,abstract,tldr,citationCount,openAccessPdf,publicationTypes,authors"
 MAX_AUTHORS = 5
 DOI_BATCH = 50
+# The open-access status no index has given yet: Crossref's, or a draft brief's while OpenAlex is down.
+OPEN_ACCESS_UNKNOWN = "unknown"
 # The environment variable holding each index's free key, named in its refusals (None: the index has no key).
 INDEX_KEYS = {"OpenAlex": "OPENALEX_API_KEY", "Semantic Scholar": "S2_API_KEY", "Crossref": None}
 # One work, asked for by the budget check: a single work costs nothing, and every reply carries the budget headers.
@@ -196,8 +199,11 @@ def _from_crossref(item: dict) -> dict:
         "type": item.get("type"),
         "cited_by": item.get("is-referenced-by-count"),
         "abstract": _strip_tags(item.get("abstract")),
-        # Crossref does not say whether a free copy exists; `research lookup` asks OpenAlex.
-        "open_access": {"status": None, "url": None, "license": _crossref_license(item.get("license") or [])},
+        # Crossref does not say whether a free copy exists, so the status is unknown, never missing;
+        # `research lookup` asks OpenAlex.
+        "open_access": {
+            "status": OPEN_ACCESS_UNKNOWN, "url": None, "license": _crossref_license(item.get("license") or []),
+        },
     }
 
 

@@ -8,8 +8,9 @@
   short for a paper is refused (`_not_full_text`), and a PubMed Central PDF is
   followed by its article page.
 - An agency report or dataset page is fetched by URL, only from a government or
-  intergovernmental science agency's site (`AGENCY_DOMAINS`), and never from
-  PubMed Central, which holds papers.
+  intergovernmental science agency's site (`AGENCY_DOMAINS`, the agency site
+  list, whose additions the creator approves), and never from PubMed Central,
+  which holds papers. A refusal names the host and where the list lives.
 - In PDF text, characters a known symbol font garbles are repaired
   (`SYMBOL_FONTS`), and numbers that still look garbled are listed to check.
 
@@ -34,12 +35,31 @@ from media_pipeline.errors import PipelineError
 from media_pipeline.files import write_text_atomic
 from media_pipeline.paths import Paths
 
-# A host on one of these domains, or under it, is an agency site.
+# The agency site list: a host on one of these domains, or under it, is an agency site. The creator
+# approves each addition. A suffix goes in only when only governments can register under it; an agency
+# on a generic domain (.org, .de, .nl, ...) goes in as its exact host, with a comment naming the agency.
 AGENCY_DOMAINS = (
-    "gov", "gov.uk", "gov.au", "govt.nz", "gc.ca", "canada.ca", "gouv.fr", "go.jp", "gov.in",
+    # Domains only governments can register under.
+    "gov", "gov.uk", "gov.au", "govt.nz", "gc.ca", "gouv.fr", "go.jp", "gov.in",
+    "gov.it", "gob.es", "gov.br", "admin.ch",  # Italy, Spain, Brazil, the Swiss federal administration
+    "mil",  # the US military, and the US Army Corps of Engineers (usace.army.mil)
     "int",  # intergovernmental bodies: WMO, ECMWF, ...
-    "europa.eu", "copernicus.eu", "ipcc.ch", "un.org", "unep.org", "unesco.org", "fao.org",
-    "ucar.edu", "bgs.ac.uk", "ceh.ac.uk",
+    "europa.eu",  # the European Union's institutions
+    # Agencies on generic domains, by exact host.
+    "canada.ca",  # the Government of Canada
+    "copernicus.eu",  # the EU's Copernicus Earth observation programme
+    "ipcc.ch",  # the Intergovernmental Panel on Climate Change
+    "un.org",  # the United Nations
+    "unep.org",  # the UN Environment Programme
+    "unesco.org",  # UNESCO
+    "fao.org",  # the UN Food and Agriculture Organization
+    "ucar.edu",  # the University Corporation for Atmospheric Research, which runs NCAR for the US
+    "bgs.ac.uk",  # the British Geological Survey
+    "ceh.ac.uk",  # the UK Centre for Ecology & Hydrology
+    "historicengland.org.uk",  # Historic England, England's public body for historic places
+    "rijkswaterstaat.nl",  # Rijkswaterstaat, the Dutch national water and infrastructure agency
+    "knmi.nl",  # KNMI, the Royal Netherlands Meteorological Institute
+    "dwd.de",  # DWD, Germany's national weather service
 )
 
 # What a page says while it stands in for the document it should serve.
@@ -109,11 +129,18 @@ def fetch_open_access_paper(paths: Paths, code: str, doi: str) -> dict:
 
 
 def fetch_agency_page(paths: Paths, code: str, url: str) -> dict:
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise PipelineError(
+            f"{url} is not an http or https address. Give the page's full address, starting with https://. "
+            "Nothing written."
+        )
     if not is_agency_url(url):
         raise PipelineError(
             f"{url} is not on an agency site. `--url` reads only government or intergovernmental "
-            "agency pages. Read a paper with `--doi <DOI>`: it tries only the paper's open-access copies, "
-            "and only a `--doi` fetch lets a paper count as read. Nothing written."
+            f"agency pages. {not_on_agency_list(parts.hostname)} Read a paper with `--doi <DOI>`: it "
+            "tries only the paper's open-access copies, and only a `--doi` fetch lets a paper count as read. "
+            "Nothing written."
         )
     if PMC_PAGE.match(url):
         raise PipelineError(
@@ -133,6 +160,14 @@ def is_agency_url(url: str) -> bool:
     host = (parts.hostname or "").lower()
     return parts.scheme in ("http", "https") and any(
         host == domain or host.endswith("." + domain) for domain in AGENCY_DOMAINS
+    )
+
+
+def not_on_agency_list(host: str) -> str:
+    """What a refusal says about a host off the agency site list: where the list lives, and who adds to it."""
+    return (
+        f"{host} isn't on the agency site list (`AGENCY_DOMAINS` in media_pipeline/full_text.py). If it is a "
+        "government or intergovernmental agency's own site, the creator can approve adding it to that list."
     )
 
 

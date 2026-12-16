@@ -234,3 +234,70 @@ def test_the_lines_last_word_heard_just_after_the_take_joins_it():
 
     assert take.last == len(words) - 1  # "Avant Avenues." are in the take now, stumble and all
     assert take.until is None  # the heard word "Avenues." already ends where the aligner put it
+
+
+# Spec 55: a retake is found even when Whisper writes its numbers and units its own way. P001's
+# seg3.l9, as Whisper heard it in two recordings (word, start, end, score), 2026-12-15.
+
+SEDIMENT = "Between 1927 and 2002 it lost about 110 million cubic meters of sediment."
+OLDER = [("Between", 71.162, 71.623, 0.899), ("1927", 71.643, 71.784, 0.996), ("and", 73.75, 73.831, 0.962),
+         ("2002,", 73.851, 73.952, 0.938), ("it", 73.972, 74.013, 0.5), ("lost", 74.033, 74.174, 0.392),
+         ("about", 74.214, 74.396, 0.52), ("110", 76.693, 77.074, 0.702), ("millimeters", 77.615, 78.757, 0.835),
+         ("of", 78.837, 78.937, 0.77), ("sediment.", 79.017, 79.478, 0.967)]
+# The retake: "110 million cubic meters of sediment" heard as "110 m3 of celsius", squeezed to end
+# at 17.3 s, though the voice runs until about 19.3 s.
+NEWER = [("between", 11.208, 11.65, 0.936), ("1927", 11.671, 11.751, 0.706), ("and", 11.791, 11.892, 0.556),
+         ("2002.", 11.912, 12.012, 0.906), ("It", 15.55, 15.61, 0.304), ("lost", 15.65, 15.932, 0.901),
+         ("about", 15.992, 16.354, 0.807), ("110", 16.434, 16.756, 0.663), ("m3", 16.796, 16.836, 0.398),
+         ("of", 16.856, 16.896, 0.0), ("celsius.", 16.997, 17.318, 0.389)]
+
+
+def test_cubic_and_square_units_are_spelled_the_way_they_are_spoken():
+    assert takes.spoken_letters(["110", "m3"]) == ["110", "cubicmeters"]
+    assert takes.spoken_letters(["110", "m³."]) == ["110", "cubicmeters"]
+    assert takes.spoken_letters(["40", "m2,"]) == ["40", "squaremeters"]
+    assert takes.spoken_letters(["40", "m²"]) == ["40", "squaremeters"]
+    assert takes.spoken_letters(["5", "km2"]) == ["5", "squarekilometers"]
+    assert takes.spoken_letters(["5", "km²"]) == ["5", "squarekilometers"]
+
+
+def test_a_number_and_unit_without_its_scale_word_is_misheard_not_words_left_out():
+    line = "It lost about 110 million cubic meters of sediment."
+    take = takes.choose([("l1", line)], heard("It lost about 110 m3 of sediment."))["l1"].take
+
+    assert (take.clean, take.missing) == (True, (0, 0))
+
+
+def reading(voices: dict[int, tuple[float, float]], unsure: set[str]):
+    """An aligner for recordings whose voice runs from `voices[recording]` = (start, end). It
+    spreads a line's words evenly over the voice inside the span: surely (0.75, the `unsure` words
+    0.45) when the span holds the whole reading, unsurely (0.3) when the span cuts it off."""
+    asked = []
+
+    def verify(spans):
+        asked.extend(spans)
+        out = []
+        for recording, text, start, end in spans:
+            voice_start, voice_end = voices[recording]
+            whole = start <= voice_start + 0.1 and end >= voice_end - 0.1
+            first, last = max(start, voice_start), min(end, voice_end)
+            words = text.split()
+            step = (last - first) / len(words)
+            out.append([(word, (0.45 if word.strip(".,").lower() in unsure else 0.75) if whole else 0.3,
+                         round(first + k * step, 3), round(first + (k + 1) * step, 3))
+                        for k, word in enumerate(words)])
+        return out
+
+    return verify, asked
+
+
+def test_a_newer_take_heard_as_m3_with_its_end_squeezed_replaces_an_older_clean_take():
+    words = [Heard(0, *word) for word in OLDER] + [Heard(1, *word) for word in NEWER]
+    verify, _ = reading({0: (71.162, 79.478), 1: (11.208, 19.3)}, unsure={"it", "one"})
+    choice = takes.choose([("seg3.l9", SEDIMENT)], words, verify=verify)["seg3.l9"]
+
+    take = choice.take
+    assert choice.takes == 2
+    assert words[take.first].recording == 1 and (take.first, take.last) == (len(OLDER), len(words) - 1)
+    # Checked over 11.2 to 19.3 s: 17 of the 19 spelled-out words at 0.75, "it" and "one" at 0.45.
+    assert (take.clean, take.until, take.aligned) == (True, 19.3, 0.718)

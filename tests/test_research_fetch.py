@@ -6,7 +6,9 @@ OneDrive) for Claude to read.
 
 import json
 from pathlib import Path
+from urllib.parse import urlsplit
 
+import pytest
 from fake_web import body_response
 from research_samples import FILLER, brief_works, openalex_work, paper_pdf, paper_text, tiny_pdf, valid_brief
 from samples import handle_sample_inbox
@@ -290,6 +292,65 @@ def test_an_agency_page_serving_a_bot_check_placeholder_is_refused(workspace, we
     assert "Nothing written." in result.err
 
 
+def fetch_agency_page(workspace, web, url):
+    """`fetch --url` on `url`, whose host serves a short agency page."""
+    web.route(urlsplit(url).hostname, "/", body_response(b"<html><body><p>Storm barrier study.</p></body></html>", "text/html"))
+    return workspace.run("research", "fetch", "P001", "--url", url)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.usace.army.mil/Missions/Civil-Works/Project-Planning/nynjhats/",  # US Army Corps of Engineers
+        "https://www.isprambiente.gov.it/it/attivita/acqua/laguna-di-venezia",  # Italy's ISPRA
+        "https://www.miteco.gob.es/es/agua/temas/default.aspx",  # Spain's environment ministry
+        "https://www.gov.br/ana/pt-br/assuntos/monitoramento-e-eventos-criticos",  # Brazil's water agency
+        "https://www.meteoswiss.admin.ch/climate/the-climate-of-switzerland.html",  # MeteoSwiss
+    ],
+)
+def test_an_agency_on_a_government_only_domain_is_read(workspace, web, url):
+    handle_sample_inbox(workspace)
+
+    result = fetch_agency_page(workspace, web, url)
+
+    assert result.exit_code == 0, result.err
+    assert "Storm barrier study." in Path(result.json()["text_file"]).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://historicengland.org.uk/research/current/threats/flooding/",  # Historic England
+        "https://www.rijkswaterstaat.nl/water/waterbeheer/bescherming-tegen-het-water",  # the Dutch water agency
+        "https://opendata.dwd.de/climate_environment/CDC/",  # Germany's weather service
+        "https://www.knmi.nl/kennis-en-datacentrum/achtergrond/zeespiegelstijging",  # the Dutch weather institute
+    ],
+)
+def test_an_agency_on_a_generic_domain_is_read_by_its_exact_host(workspace, web, url):
+    handle_sample_inbox(workspace)
+
+    result = fetch_agency_page(workspace, web, url)
+
+    assert result.exit_code == 0, result.err
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.riverfacts.org.uk/flooding",  # same generic domain as Historic England
+        "https://www.weather-blog.de/dwd-forecasts",  # same country domain as the DWD
+        "https://notdwd.de/climate",  # a name that ends like the DWD's
+    ],
+)
+def test_a_site_on_the_same_generic_domain_as_a_listed_agency_is_refused(workspace, web, url):
+    handle_sample_inbox(workspace)
+
+    result = workspace.run("research", "fetch", "P001", "--url", url)
+
+    assert result.exit_code == 1
+    assert web.sent == []
+
+
 def test_a_page_that_is_not_an_agency_site_is_refused_and_not_requested(workspace, web):
     handle_sample_inbox(workspace)
 
@@ -297,4 +358,27 @@ def test_a_page_that_is_not_an_agency_site_is_refused_and_not_requested(workspac
 
     assert result.exit_code == 1
     assert "agency" in result.err
+    assert web.sent == []
+
+
+def test_the_refusal_names_the_host_and_where_the_agency_site_list_lives(workspace, web):
+    handle_sample_inbox(workspace)
+
+    result = workspace.run("research", "fetch", "P001", "--url", "https://www.comune.venezia.it/it/maree")
+
+    assert result.exit_code == 1
+    assert "www.comune.venezia.it isn't on the agency site list (`AGENCY_DOMAINS` in media_pipeline/full_text.py)" in result.err
+    assert "the creator can approve adding it" in result.err
+    assert result.err.rstrip().endswith("Nothing written.")
+
+
+def test_an_address_without_https_is_refused_with_how_to_write_it(workspace, web):
+    handle_sample_inbox(workspace)
+
+    result = workspace.run("research", "fetch", "P001", "--url", "www.usace.army.mil/Missions/Civil-Works/")
+
+    assert result.exit_code == 1
+    assert "not an http or https address" in result.err
+    assert "agency site list" not in result.err
+    assert "Nothing written." in result.err
     assert web.sent == []

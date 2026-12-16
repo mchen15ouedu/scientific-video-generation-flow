@@ -9,6 +9,10 @@ natively in 16:9 and 9:16 (`charts`, `maps`), renders a still of each layout for
 creator (`remotion`), and records it: registry, graphics.json (what later stages read),
 the doc's `## Graphics`. Assets go in `<data>/productions/P###/graphics/`.
 
+Every graphic's source line prints its Source's citation and the day the data was fetched.
+A citation that carries its own retrieval date has it left out of that line, with a note, so
+the line never shows two dates.
+
 A graphic is timeless: it is fitted to its Shot's real length only when a Master or Short
 is laid out from the Narration (`timeline`), where it replaces the Segment's title card.
 """
@@ -16,6 +20,7 @@ is laid out from the Narration (`timeline`), where it replaces the Segment's tit
 from __future__ import annotations
 
 import json
+import re
 from datetime import date
 from pathlib import Path
 
@@ -40,6 +45,10 @@ CHART_FIELDS = ("type", "data", "aggregate", "y_label", "highlight")
 MAX_TITLE, MAX_LABEL, MAX_HIGHLIGHT = 70, 40, 30
 MAX_BASINS, MAX_CONTEXT, MAX_POINTS, MAX_BARS = 6, 3, 12, 80
 STILL_SECONDS, STILL_FPS = 6, 30  # each still is the last frame of a 6-second Shot: the graphic fully drawn
+_MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
+_DATE = rf"(?:\d{{4}}-\d{{1,2}}(?:-\d{{1,2}})?|\d{{1,2}}\s+{_MONTH},?\s+\d{{4}}|{_MONTH}\s+\d{{1,2}},?\s+\d{{4}}|{_MONTH}\s+\d{{4}})"
+_RETRIEVED = rf"(?:data\s+)?(?:retrieved|accessed|downloaded)(?:\s+on)?:?\s+{_DATE}"
+RETRIEVAL_DATE = re.compile(rf"\s*\(\s*({_RETRIEVED})\s*\)|[,;]?\s*\b({_RETRIEVED})\b", re.IGNORECASE)  # "(data retrieved 2026-12-02)"
 
 
 def plan(paths: Paths, production: Production) -> dict:
@@ -112,6 +121,7 @@ def build(paths: Paths, production: Production, spec) -> dict:
                 failures.append(f"{shot['id']}: {error}")
     if failures:
         raise PipelineError("Some graphics can't be drawn from their data. Nothing written.\n- " + "\n- ".join(failures))
+    notes = _citation_notes(shots, items)
 
     folder = paths.graphics_dir(code)
     staging = staging_dir(folder)
@@ -162,7 +172,7 @@ def build(paths: Paths, production: Production, spec) -> dict:
     swap_folder(staging, folder, "the graphics", holder="viewer")
 
     record = {"schema": SCHEMA_VERSION, "code": code, "built": at, "shots": built, "skipped": skipped,
-              "peak_memory_gb": peak}
+              "notes": notes, "peak_memory_gb": peak}
     registry = Registry.load(paths.registry)
     registry.record_graphics(code, at, len(built), len(skipped))
     registry.save()
@@ -170,7 +180,7 @@ def build(paths: Paths, production: Production, spec) -> dict:
     doc = paths.production_doc(code)
     write_text_atomic(doc, write_section(read_text_exact(doc), SECTION, render_section(record), after=AFTER))
     return {"code": code, "built": [shot["id"] for shot in built], "skipped": [shot["id"] for shot in skipped],
-            "folder": str(folder), "peak_memory_gb": peak, "doc": str(doc)}
+            "notes": notes, "folder": str(folder), "peak_memory_gb": peak, "doc": str(doc)}
 
 
 # What later stages read: the Master's timeline, and Shorts (ticket 14).
@@ -406,7 +416,8 @@ def _draw(shot: dict, item: dict, found: list[datasets.Fetched], at: str) -> tup
     notes = [note for fetch in found if isinstance(fetch.data, datasets.Series) for note in fetch.data.notes]
     if "map" in item and "watershed boundary" not in shot["source"]["citation"].lower():
         notes.append("Basin outlines: USGS Watershed Boundary Dataset.")
-    credit = " ".join([f"Source: {_sentence(shot['source']['citation'])}", f"Data retrieved {at[:10]}.", *notes])
+    citation, _ = _citation(shot["source"]["citation"])
+    credit = " ".join([f"Source: {_sentence(citation)}", f"Data retrieved {at[:10]}.", *notes])
     title = item["title"].strip()
     assets = {}
     if "chart" in item:
@@ -436,6 +447,33 @@ def _draw(shot: dict, item: dict, found: list[datasets.Fetched], at: str) -> tup
     return credit, assets
 
 
+def _citation(text: str) -> tuple[str, str | None]:
+    """A Source's citation as the source line prints it, without a retrieval date of its own (the
+    line adds the day the data was fetched), and the date phrases left out, if any."""
+    found = [match.group(1) or match.group(2) for match in RETRIEVAL_DATE.finditer(text)]
+    if not found:
+        return text.strip(), None
+    cut = RETRIEVAL_DATE.sub("", text)
+    for pattern, tidy in ((r"\(\s*[,;]\s*", "("), (r"\s*[,;]\s*\)", ")"), (r"\(\s*\)", ""), (r"\s+([.,;)])", r"\1"),
+                          (r"\.(\s*\.)+", "."), (r"\s{2,}", " ")):
+        cut = re.sub(pattern, tidy, cut)
+    return cut.strip().rstrip(",;").strip(), "; ".join(phrase.strip() for phrase in found)
+
+
+def _citation_notes(shots: list[dict], items: dict) -> list[str]:
+    """A note for each built graphic's Source whose citation carries its own retrieval date."""
+    notes: dict[str, str] = {}
+    for shot in shots:
+        source = shot["source"]
+        _, dated = _citation(source["citation"])
+        if dated and "skip" not in items[shot["id"]] and source["id"] not in notes:
+            notes[source["id"]] = (
+                f"{source['id']}'s citation carries its own retrieval date ({dated}). The source line leaves it out "
+                "and shows the day the data was fetched. Leave retrieval dates out of dataset citations."
+            )
+    return list(notes.values())
+
+
 # The record and the doc.
 
 
@@ -461,6 +499,9 @@ def render_section(record: dict) -> str:
             "",
         ]
         out += [f"- {skip['id']} ({skip['kind']}, {skip['source']}): {skip['reason']}" for skip in record["skipped"]]
+        out.append("")
+    if record.get("notes"):
+        out += ["**Notes from the build:**", ""] + [f"- {note}" for note in record["notes"]]
     return "\n".join(out).rstrip("\n") + "\n"
 
 
