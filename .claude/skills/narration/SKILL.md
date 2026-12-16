@@ -40,6 +40,7 @@ Whisper mishears some words however well they are read ("tunnels" as "Eternals")
 Tell the creator, per Production, briefly:
 
 - the Narration's length and the measured pace (`pace.words_per_minute`), and the pace future Timed Scripts will use (`pace.used_for_estimates`; `null` means the measurement looked wrong and was not used);
+- after a reopen, the lines the creator changed are expected among the unmatched ones until they record them: `narration sheet P###` writes a sheet of only those lines (`changed_lines`), and the takes of every unchanged line are kept;
 - every unmatched line, quoted, with what was heard closest to it (`closest`: a skipped or changed phrase, or nothing), and the fix: record just those lines into a new file whose name starts with the Production code and drop it in the Narration Drop, then run this again (the newest clean take of each line wins);
 - every unclean line, quoted, to listen to before rendering (say so when it may be cut short, `cut_short`);
 - where the report is (the doc's `## Narration` section).

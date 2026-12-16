@@ -109,8 +109,9 @@ def _doc_ready(paths: Paths, production: Production) -> str:
     """The Production Doc's text, once it is known the Research Brief may be written into it."""
     if production.script_approved:
         raise PipelineError(
-            f"{production.code} already has Script Approval, which covers its Research Brief; "
-            "the Brief can no longer change. Nothing written."
+            f"{production.code} already has Script Approval, which covers its Research Brief, so the Brief can't "
+            f"change now. Only the creator can reopen it, with /reopen-script {production.code} or their own "
+            "request in chat (ADR 0006). Nothing written."
         )
     doc = paths.production_doc(production.code)
     if not doc.exists():

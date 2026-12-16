@@ -13,7 +13,7 @@ Graphics cost nothing and are built before the Narration exists: each is timed t
 
 ## 1. Pick the Productions
 
-If `$ARGUMENTS` is a code such as `P001`, build that one. Otherwise run `C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline status` and take every Production whose `script_approved` is `true` and whose `graphics` is `null`. Done when you have a list of codes; if it is empty, report that and stop.
+If `$ARGUMENTS` is a code such as `P001`, build that one. Otherwise run `C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline status` and take every Production whose `script_approved` is `true` and whose `graphics` is `null`, or whose `stale` holds `graphics` (built before the creator reopened the script). Done when you have a list of codes; if it is empty, report that and stop.
 
 Do steps 2 to 5 for one Production at a time.
 
@@ -41,6 +41,10 @@ A graphic is built only from its Shot's own Source, and only when that Source is
 - **Titles** say plainly what is shown, in at most 70 characters, with no number the data doesn't show and no claim the lines don't make. Every graphic prints its Source's citation and the date its data was retrieved; you never write that line.
 
 Done when every Shot from `plan` is either a graphic or a skip.
+
+### After a reopen
+
+When the creator reopened the Timed Script (ADR 0006) after Graphics were built, `plan` marks each chart and map Shot whose graphic the old build already made with `reuse` (the old Shot's ID): its kind, direction, lines and Source dataset are unchanged, matched across renumbered Source IDs. Leave those Shots out of the spec: `build` keeps their graphics, data and stills without fetching or rendering again. Give an entry only for the Shots without `reuse`, which changed or are new. Give a `reuse` Shot an entry only to build it again on purpose.
 
 ## 4. Build
 
@@ -80,7 +84,7 @@ First write each Production's Reading Sheet, the approved script's lines and Hoo
 C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline narration sheet P###
 ```
 
-It prints the `sheet` path (beside the Production Doc) and the Narration Drop (`drop`), which it creates. Running it again rewrites the sheet.
+It prints the `sheet` path (beside the Production Doc) and the Narration Drop (`drop`), which it creates. Running it again rewrites the sheet. After a reopen, while the Narration is stale, it also prints `changed_lines`: a second sheet of only the lines no kept take holds (`lines`), and how many lines keep their takes (`kept`). Tell the creator to record only those lines, into a new file in the Drop.
 
 Tell the creator, per Production, briefly: each graphic built (Shot, what it shows, its Source), and each Shot skipped with its reason, saying it shows a title card instead and is flagged for Release Approval. The stills are linked in the doc's `## Graphics` section. Then say where the Reading Sheet is (`sheet`), that the Narration waits for their recording in the Drop (`drop`), and that the sheet is a generated copy: the script's words are edited in the doc's `## Timed Script`, not in the sheet. Done when the creator has the report and the sheet's path.
 

@@ -129,8 +129,9 @@ def _check_ready(paths: Paths, production: Production) -> dict:
     code = production.code
     if production.script_approved:
         raise PipelineError(
-            f"{code} already has Script Approval, which covers its Timed Script; the Timed Script can no "
-            "longer change. Nothing written."
+            f"{code} already has Script Approval, which covers its Timed Script, so the Timed Script can't change "
+            f"now. Only the creator can reopen it, with /reopen-script {code} or their own request in chat "
+            "(ADR 0006). Nothing written."
         )
     research = production.research
     if research is None:
