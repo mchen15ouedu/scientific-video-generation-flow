@@ -351,8 +351,10 @@ def _add_research_commands(commands) -> None:
     )
     fetch.add_argument("code", help="Production code, such as P001")
     source = fetch.add_mutually_exclusive_group(required=True)
-    source.add_argument("--doi", help="A paper's DOI; only its open-access copies are read")
-    source.add_argument("--url", help="A government or intergovernmental agency page")
+    source.add_argument(
+        "--doi", help="A paper's DOI; only its open-access copies are read. The only fetch that lets a paper count as read"
+    )
+    source.add_argument("--url", help="A government or intergovernmental agency page; never a paper")
     fetch.set_defaults(handler=_research_fetch)
 
     write = steps.add_parser("write", help="Check a Research Brief JSON and write it into the Production Doc")

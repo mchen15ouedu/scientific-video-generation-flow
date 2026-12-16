@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from fake_web import body_response
-from research_samples import brief_works, tiny_pdf, valid_brief
+from research_samples import brief_works, paper_pdf, valid_brief
 from samples import doc_of, handle_sample_inbox, sections
 from script_samples import approve_style_guide, valid_script, write_script
 
@@ -343,7 +343,7 @@ def test_a_brief_that_is_not_the_expected_shape_is_refused_with_a_clear_message(
 
 
 def test_a_source_read_in_full_through_research_fetch_is_shown_as_read(p001, web):
-    web.route("esurf.copernicus.org", "/articles/", body_response(tiny_pdf("Bare banks erode fast."), "application/pdf"))
+    web.route("esurf.copernicus.org", "/articles/", body_response(paper_pdf("Bare banks erode fast."), "application/pdf"))
     web.route("pubs.usgs.gov", "/fs/2019/3001/", body_response(b"<p>Water is fastest outside a bend.</p>", "text/html"))
     p001.run("research", "fetch", "P001", "--doi", "10.5194/esurf-8-1-2020")
     p001.run("research", "fetch", "P001", "--url", "https://pubs.usgs.gov/fs/2019/3001/")

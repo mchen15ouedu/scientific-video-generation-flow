@@ -1,13 +1,21 @@
 """Full text for the research stage, read only from open-access copies or agency sites.
 
-- A paper is fetched by DOI. OpenAlex says whether it is open access and where
-  the open copies are; a closed paper is refused, and its publisher is never
-  asked for it. Claude works from the abstract instead.
+- A paper is fetched by DOI, the only route that lets a paper count as read in
+  the Research Brief. OpenAlex says whether it is open access and where the open
+  copies are; a closed paper is refused, and its publisher is never asked for it.
+  Claude works from the abstract instead. The copies are tried in turn until one
+  gives the paper's full text: a download placeholder, a landing page or text too
+  short for a paper is refused (`_not_full_text`), and a PubMed Central PDF is
+  followed by its article page.
 - An agency report or dataset page is fetched by URL, only from a government or
-  intergovernmental science agency's site (`AGENCY_DOMAINS`).
+  intergovernmental science agency's site (`AGENCY_DOMAINS`), and never from
+  PubMed Central, which holds papers.
+- In PDF text, characters a known symbol font garbles are repaired
+  (`SYMBOL_FONTS`), and numbers that still look garbled are listed to check.
 
 The text is saved under the Production's media folder (outside OneDrive), and
 every copy read is logged there so the Research Brief can be checked against it.
+Every request goes through `web.get`, which tests replace with a fake web.
 """
 
 from __future__ import annotations
@@ -16,6 +24,7 @@ import io
 import json
 import logging
 import re
+from dataclasses import dataclass
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
@@ -33,6 +42,39 @@ AGENCY_DOMAINS = (
     "ucar.edu", "bgs.ac.uk", "ceh.ac.uk",
 )
 
+# What a page says while it stands in for the document it should serve.
+PLACEHOLDER_PHRASES = (
+    "Preparing to download",  # PubMed Central's PDF interstitial
+    "Just a moment", "Checking your browser", "Verify you are human", "Enable JavaScript",  # bot checks
+)
+PLACEHOLDER_MAX_CHARACTERS = 2000  # characters; a page this short showing one of the phrases is only a placeholder
+# Characters; the shortest real papers read so far ran past 30,000, while the placeholders and landing
+# pages saved as full text ran 80 to 3,401.
+MIN_PAPER_CHARACTERS = 5000
+# A paper's body: section headings at the start of a line, numbered or not. A landing page has none.
+BODY_HEADING = re.compile(
+    r"^[ \t]*(?:\d+(?:\.\d+)*\.?[ \t]*)?(introduction|background|materials and methods|methods|methodology|"
+    r"study area|results|discussion|conclusions?|references|acknowledge?ments)\b",
+    re.IGNORECASE | re.MULTILINE,
+)
+MIN_BODY_HEADINGS = 2  # different headings; a letter with only Methods and References still has two
+# A PubMed Central PDF link, on the current host or the old one. It often serves a "Preparing to
+# download" page to scripts, so its article page (the same paper as HTML) is tried next.
+PMC_PDF = re.compile(r"https?://(?:pmc\.ncbi\.nlm\.nih\.gov|www\.ncbi\.nlm\.nih\.gov/pmc)/articles/(PMC\d+)/pdf\b", re.I)
+# Any PubMed Central page. PMC is on nih.gov, an agency site, but it holds papers, read only through `--doi`.
+PMC_PAGE = re.compile(r"https?://(?:pmc\.ncbi\.nlm\.nih\.gov|www\.ncbi\.nlm\.nih\.gov/pmc)(?:[/?#]|$)", re.I)
+MINUS, PLUS_MINUS = "\u2212", "\u00b1"  # the true minus sign (not a hyphen) and the plus-minus sign
+# Math fonts in publishers' PDFs whose character codes pypdf reads as plain digits, by font name (a
+# subset's "ABCDEF+" prefix dropped): what each code really draws. Only codes seen garbled in real papers.
+SYMBOL_FONTS = {
+    "MathematicalPi-One": {"2": MINUS, "6": PLUS_MINUS},
+}
+# What such a font leaves in text when it is not in `SYMBOL_FONTS`, as in Tosi et al. 2013:
+# "0.9 6 0.7" for "0.9 ± 0.7" (a decimal on one side, and not inside a row of numbers) ...
+PLUS_MINUS_AS_6 = re.compile(r"(?<![\d.] )(?<![\d.])(\d+(?:\.\d+)?) 6 (\d+(?:\.\d+)?)(?![\d.])(?! \d)")
+# ... and "from 210 to 2" for "from −10 to 2" (a range that starts with 2 and runs downward).
+MINUS_AS_2 = re.compile(r"\bfrom 2(\d+(?:\.\d+)?) to (\d+(?:\.\d+)?)\b")
+
 
 def fetch_open_access_paper(paths: Paths, code: str, doi: str) -> dict:
     work = scholarly.openalex_lookup(doi)
@@ -46,29 +88,44 @@ def fetch_open_access_paper(paths: Paths, code: str, doi: str) -> dict:
             "open-access copies; work from the abstract and record it as not read."
         )
     failures = []
-    for copy in copies:
-        text, problem = _read(copy["url"])
-        if text:
-            saved = _save(paths, code, copy["url"], text, doi=work["doi"])
+    for url, copy in _addresses(copies):
+        reading = _read(url)
+        problem = reading.problem or _not_full_text(reading.text)
+        if not problem:
+            saved = _save(paths, code, url, reading.text, doi=work["doi"])
             return {
                 **saved,
                 "doi": work["doi"],
                 "open_access": {"status": status, "license": copy["license"], "version": copy["version"]},
+                "failed_copies": failures,
+                **reading.symbol_report(),
             }
-        failures.append(f"{copy['url']}: {problem}")
-    raise PipelineError(f"No open-access copy of {work['doi']} could be read:\n  " + "\n  ".join(failures))
+        failures.append({"url": url, "problem": problem})
+    raise PipelineError(
+        f"No open-access copy of {work['doi']} gave the paper's full text:\n  "
+        + "\n  ".join(f"{failure['url']}: {failure['problem']}" for failure in failures)
+        + "\nWork from the abstract and set full_text_read to false. Nothing written."
+    )
 
 
 def fetch_agency_page(paths: Paths, code: str, url: str) -> dict:
     if not is_agency_url(url):
         raise PipelineError(
             f"{url} is not on an agency site. `--url` reads only government or intergovernmental "
-            "agency pages; read a paper with `--doi` so only its open-access copies are used."
+            "agency pages. Read a paper with `--doi <DOI>`: it tries only the paper's open-access copies, "
+            "and only a `--doi` fetch lets a paper count as read. Nothing written."
         )
-    text, problem = _read(url)
-    if not text:
-        raise PipelineError(f"Could not read {url}: {problem}")
-    return _save(paths, code, url, text, doi=None)
+    if PMC_PAGE.match(url):
+        raise PipelineError(
+            f"{url} is a paper's copy on PubMed Central. Papers are read only with `--doi <DOI>`, which tries "
+            "the PMC copy among the paper's open-access copies; only a `--doi` fetch lets a paper count as read. "
+            "Nothing written."
+        )
+    reading = _read(url)
+    problem = reading.problem or _placeholder_problem(reading.text)
+    if problem:
+        raise PipelineError(f"Could not read {url}: {problem}. Nothing written.")
+    return {**_save(paths, code, url, reading.text, doi=None), **reading.symbol_report()}
 
 
 def is_agency_url(url: str) -> bool:
@@ -84,38 +141,128 @@ def fetched_copies(paths: Paths, code: str) -> list[dict]:
     return json.loads(log.read_text(encoding="utf-8"))["copies"] if log.exists() else []
 
 
-def _read(url: str) -> tuple[str | None, str]:
-    """(text, "") on success, else (None, what went wrong)."""
+@dataclass
+class _Reading:
+    """What one address gave: its text, or the problem that stopped it."""
+
+    text: str = ""
+    problem: str = ""
+    pdf: bool = False
+    symbols_repaired: int = 0  # characters drawn in a symbol font, translated back (`SYMBOL_FONTS`)
+
+    def symbol_report(self) -> dict:
+        return {
+            "symbols_repaired": self.symbols_repaired,
+            "check_numbers": _numbers_to_check(self.text) if self.pdf else [],
+        }
+
+
+def _read(url: str) -> _Reading:
     try:
         response = web.get(url)
     except PipelineError as error:
-        return None, str(error)
+        return _Reading(problem=str(error))
     if not response.ok:
-        return None, f"HTTP {response.status}"
-    if response.content_type == "application/pdf" or response.body.startswith(b"%PDF"):
-        text = _pdf_text(response.body)
+        return _Reading(problem=f"HTTP {response.status}")
+    repaired = 0
+    pdf = response.content_type == "application/pdf" or response.body.startswith(b"%PDF")
+    if pdf:
+        text, repaired = _pdf_text(response.body)
     elif response.content_type in ("text/html", "application/xhtml+xml"):
         text = _html_text(response.body.decode(_charset(response), "replace"))
     elif response.content_type.startswith("text/"):
         text = response.body.decode(_charset(response), "replace")
     else:
-        return None, f"not text or PDF ({response.content_type or 'no content type'})"
+        return _Reading(problem=f"not text or PDF ({response.content_type or 'no content type'})")
     text = text.strip()
     if not text:
-        return None, "no readable text"
-    return text, ""
+        return _Reading(problem="no readable text")
+    return _Reading(text=text, pdf=pdf, symbols_repaired=repaired)
 
 
-def _pdf_text(body: bytes) -> str:
+def _addresses(copies: list[dict]):
+    """(address, copy) to try in turn. A PMC PDF is followed by its article page, which serves the same paper."""
+    tried = set()
+    for copy in copies:
+        pmc = PMC_PDF.match(copy["url"])
+        for url in (copy["url"], pmc and f"https://pmc.ncbi.nlm.nih.gov/articles/{pmc.group(1)}/"):
+            if url and url not in tried:
+                tried.add(url)
+                yield url, copy
+
+
+def _not_full_text(text: str) -> str:
+    """Why `text` is not a paper's full text, or "" when it is."""
+    placeholder = _placeholder_problem(text)
+    if placeholder:
+        return placeholder
+    if len(text) < MIN_PAPER_CHARACTERS:
+        return f"too short for a paper's full text ({len(text):,} characters; a paper has at least {MIN_PAPER_CHARACTERS:,})"
+    headings = {match.group(1).lower() for match in BODY_HEADING.finditer(text)}
+    if len(headings) < MIN_BODY_HEADINGS:
+        return (
+            "a landing page, not the paper: a title and abstract but no body sections "
+            "(Introduction, Methods, Results, Discussion, References)"
+        )
+    return ""
+
+
+def _placeholder_problem(text: str) -> str:
+    """Why `text` is a page standing in for its document, or "" when it is not."""
+    if len(text) > PLACEHOLDER_MAX_CHARACTERS:
+        return ""
+    lowered = text.lower()
+    phrase = next((phrase for phrase in PLACEHOLDER_PHRASES if phrase.lower() in lowered), "")
+    return f'a download placeholder ("{phrase}"), not the document' if phrase else ""
+
+
+def _pdf_text(body: bytes) -> tuple[str, int]:
+    """The PDF's text, and how many symbol-font characters were repaired in it."""
     from pypdf import PdfReader
     from pypdf.errors import PdfReadError
 
     logging.getLogger("pypdf").setLevel(logging.ERROR)  # font warnings would flood stderr
     try:
-        reader = PdfReader(io.BytesIO(body))
-        return "\n\n".join(page.extract_text() or "" for page in reader.pages)
+        pages = [_page_text(page) for page in PdfReader(io.BytesIO(body)).pages]
     except (PdfReadError, ValueError, KeyError):
-        return ""
+        return "", 0
+    return "\n\n".join(text for text, _ in pages), sum(repaired for _, repaired in pages)
+
+
+def _page_text(page) -> tuple[str, int]:
+    """One page's text with symbol-font characters translated, and how many were.
+
+    pypdf reads each run of text in its own font. A run in a font `SYMBOL_FONTS` knows is translated
+    character by character. A page whose runs don't add up to pypdf's own text is left as pypdf read it.
+    """
+    runs: list[tuple[str, dict[str, str]]] = []
+    text = page.extract_text(visitor_text=lambda run, cm, tm, font, size: runs.append((run, _symbol_table(font))))
+    text = text or ""
+    if not any(table for _, table in runs) or "".join(run for run, _ in runs) != text:
+        return text, 0
+    repaired = sum(character in table for run, table in runs for character in run)
+    return "".join("".join(table.get(character, character) for character in run) for run, table in runs), repaired
+
+
+def _numbers_to_check(text: str) -> list[str]:
+    """Numbers in PDF text that look like a symbol font a repair missed, each with its likely reading."""
+    found = [
+        (match.start(), f'"{match.group(0)}" may be "{match.group(1)} {PLUS_MINUS} {match.group(2)}"')
+        for match in PLUS_MINUS_AS_6.finditer(text)
+        if "." in match.group(1) + match.group(2)
+    ]
+    found += [
+        (match.start(), f'"{match.group(0)}" may be "from {MINUS}{match.group(1)} to {match.group(2)}"')
+        for match in MINUS_AS_2.finditer(text)
+        if float("2" + match.group(1)) > float(match.group(2))
+    ]
+    return [note for _, note in sorted(found)]
+
+
+def _symbol_table(font) -> dict[str, str]:
+    """What each character pypdf read in `font` really draws, for a font `SYMBOL_FONTS` knows."""
+    name = str(font.get("/BaseFont", "")) if isinstance(font, dict) else ""
+    return SYMBOL_FONTS.get(re.sub(r"^/?([A-Z]{6}\+)?", "", name), {})
 
 
 class _TextOnly(HTMLParser):
@@ -160,7 +307,8 @@ def _save(paths: Paths, code: str, url: str, text: str, *, doi: str | None) -> d
     name = re.sub(r"[^a-z0-9]+", "-", (doi or urlsplit(url).netloc + urlsplit(url).path).lower()).strip("-")
     text_file = paths.research_dir(code) / f"{name[:100]}.txt"
     write_text_atomic(text_file, text + "\n")
-    record = {"doi": doi, "url": url, "text_file": str(text_file), "characters": len(text), "at": now()}
+    # full_text: the text passed the checks above; copies logged before fetch checked them lack it.
+    record = {"doi": doi, "url": url, "text_file": str(text_file), "characters": len(text), "at": now(), "full_text": True}
     copies = [c for c in fetched_copies(paths, code) if c["text_file"] != record["text_file"]]
     write_text_atomic(paths.research_log(code), json.dumps({"copies": [*copies, record]}, indent=2) + "\n")
     return {"production": code, "url": url, "text_file": str(text_file), "characters": len(text)}
