@@ -79,6 +79,11 @@ class Paths:
         """The checked Timed Script as JSON, which later stages read (never the doc)."""
         return self.content_root / "productions" / code / "timed-script.json"
 
+    def reading_sheet(self, code: str) -> Path:
+        """The Reading Sheet: the approved Timed Script's words for the creator to read aloud.
+        Generated beside the doc (synced to the phone), rewritten whole each time, never edited."""
+        return self.content_root / "productions" / code / "reading-sheet.md"
+
     def narration_record(self, code: str) -> Path:
         """The Narration stage's record: each Segment's and Hook's clean Narration, its line
         timings, and the lines not found. Later stages read it (never the doc)."""

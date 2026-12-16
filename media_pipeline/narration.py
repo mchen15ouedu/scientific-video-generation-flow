@@ -77,7 +77,9 @@ def parts_by_id(record: dict) -> dict[str, dict]:
 
 def list_drop(paths: Paths, registry: Registry) -> dict:
     """What is in the Narration Drop: per Production, its recordings, whether they are new since
-    its Narration was last made, and whether it is ready for Narration."""
+    its Narration was last made, and whether it is ready for Narration. Creates the Drop if it
+    is missing, so the folder it names is there to put recordings in."""
+    paths.narration_drop.mkdir(parents=True, exist_ok=True)
     productions, unknown = [], []
     for code, files in recordings_by_production(paths).items():
         production = registry.get(code)

@@ -21,6 +21,7 @@ from media_pipeline import (
     master,
     narration,
     pickup,
+    reading_sheet,
     research,
     scenes,
     scholarly,
@@ -310,6 +311,14 @@ def _add_narration_commands(commands) -> None:
     )
     listing.set_defaults(handler=_narration_list)
 
+    sheet = steps.add_parser(
+        "sheet",
+        help="Write the Reading Sheet beside the Production Doc: the approved Timed Script's lines and Hooks, "
+        "and how to record them (rewritten each run; needs Script Approval)",
+    )
+    sheet.add_argument("code", help="Production code, such as P001")
+    sheet.set_defaults(handler=_narration_sheet)
+
     process = steps.add_parser(
         "process",
         help="Transcribe a Production's recordings, keep the last clean take of each line, cut, clean and level "
@@ -325,6 +334,12 @@ def _add_narration_commands(commands) -> None:
 def _narration_list(args) -> int:
     paths = load_paths()
     _print_json(narration.list_drop(paths, Registry.load(paths.registry)))
+    return 0
+
+
+def _narration_sheet(args) -> int:
+    paths, production = _production(args.code)
+    _print_json(reading_sheet.write(paths, production))
     return 0
 
 

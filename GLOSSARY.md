@@ -78,6 +78,10 @@ _Avoid_: Attempt, version
 The folder where the creator puts Narration recordings, each named after its Production (`P001-....m4a`).
 _Avoid_: Inbox, upload folder
 
+**Reading Sheet**:
+The page the creator reads aloud while recording: an approved Timed Script's lines, numbered per Segment, and its Hooks, with nothing else. Generated beside the Production Doc and never edited; the script's words are edited in the doc's Timed Script.
+_Avoid_: Teleprompter, script printout, cue sheet
+
 **Shot**:
 One continuous visual laid under a Segment's Narration: a chart animation, a map, an AI-generated clip, or stock footage.
 _Avoid_: Clip, b-roll (b-roll is one kind of Shot)
