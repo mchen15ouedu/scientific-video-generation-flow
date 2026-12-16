@@ -1,8 +1,8 @@
 ---
 name: graphics
-description: Graphics stage. Builds a Production's chart and map Shots from the datasets its Research Brief names, natively in 16:9 and 9:16, right after Script Approval (maps outline basins by their USGS watershed boundaries, never boxes), and records them in the Production Doc. Use when asked to build a Production's graphics, charts or maps, and as the step after Script Approval in the morning run.
+description: Graphics stage. Builds a Production's chart and map Shots from the datasets its Research Brief names, natively in 16:9 and 9:16, right after Script Approval (maps outline basins by their USGS watershed boundaries, never boxes), and records them in the Production Doc, then writes the Reading Sheet the creator records from. Use when asked to build a Production's graphics, charts or maps, and as the step after Script Approval in the morning run.
 argument-hint: "[P###]"
-allowed-tools: Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline graphics *), Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline status*), Read
+allowed-tools: Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline graphics *), Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline narration sheet *), Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline status*), Read
 ---
 
 # Graphics
@@ -74,6 +74,14 @@ Read every still the doc's `## Graphics` table links (`<shot>.16x9.png` and `<sh
 
 ## 6. Report
 
-Tell the creator, per Production, briefly: each graphic built (Shot, what it shows, its Source), and each Shot skipped with its reason, saying it shows a title card instead and is flagged for Release Approval. The stills are linked in the doc's `## Graphics` section.
+First write each Production's Reading Sheet, the approved script's lines and Hooks with nothing else, for the creator to record from:
+
+```bash
+C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline narration sheet P###
+```
+
+It prints the `sheet` path (beside the Production Doc) and the Narration Drop (`drop`), which it creates. Running it again rewrites the sheet.
+
+Tell the creator, per Production, briefly: each graphic built (Shot, what it shows, its Source), and each Shot skipped with its reason, saying it shows a title card instead and is flagged for Release Approval. The stills are linked in the doc's `## Graphics` section. Then say where the Reading Sheet is (`sheet`), that the Narration waits for their recording in the Drop (`drop`), and that the sheet is a generated copy: the script's words are edited in the doc's `## Timed Script`, not in the sheet. Done when the creator has the report and the sheet's path.
 
 Never edit the Research Brief, the Timed Script or the doc yourself.
