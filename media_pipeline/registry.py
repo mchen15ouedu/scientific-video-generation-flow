@@ -50,7 +50,7 @@ class Production:
     question: str
     ideas: list[str]
     created: str
-    script_approval: dict | None  # {"at": timestamp, "via": "/approve-script"} once recorded
+    script_approval: dict | None  # {"at", "via": "/approve-script"} or {"at", "via": "chat", "quote"} once recorded
     research: dict | None = None  # {"at", "sources"} once a Research Brief is written, or {"at", "parked"}
     script: dict | None = None  # {"at", "seconds", "flagged"} once a Timed Script is written
     narration: dict | None = None  # {"at", "recordings", "seconds", "unmatched", "words_per_minute"} once made
@@ -103,10 +103,11 @@ class Registry:
             record.setdefault("productions", []).append(code)
         return code
 
-    def record_script_approval(self, code: str, at: str) -> None:
-        """Record Script Approval. The `approve-script` CLI command is the only caller,
-        and only the creator's /approve-script skill runs that (ADR 0003)."""
-        self._data["productions"][code]["script_approval"] = {"at": at, "via": "/approve-script"}
+    def record_script_approval(self, code: str, at: str, given: dict) -> None:
+        """Record Script Approval, with how the creator gave it (`gates.approval_given`). The
+        `approve-script` CLI command is the only caller, run for the creator's /approve-script or
+        their own yes in chat (ADR 0003)."""
+        self._data["productions"][code]["script_approval"] = {"at": at, **given}
 
     def record_research(self, code: str, at: str, sources: int) -> None:
         self._data["productions"][code]["research"] = {"at": at, "sources": sources}
@@ -158,14 +159,15 @@ class Registry:
     # The Style Guide
 
     def style_guide_approval(self) -> dict | None:
-        """{"at", "via": "/approve-style-guide", "sha256"} of the approved text, or None."""
+        """{"at", "via", "sha256"} of the approved text, `via` being "/approve-style-guide" or
+        "chat" (then with the creator's "quote"), or None."""
         return self._data.get("style_guide_approval")
 
-    def record_style_guide_approval(self, at: str, sha256: str) -> None:
-        """Record the creator's approval of the Style Guide text with this fingerprint. The
-        `approve-style-guide` CLI command is the only caller, run only by the creator's
-        /approve-style-guide skill (ADR 0003)."""
-        self._data["style_guide_approval"] = {"at": at, "via": "/approve-style-guide", "sha256": sha256}
+    def record_style_guide_approval(self, at: str, sha256: str, given: dict) -> None:
+        """Record the creator's approval of the Style Guide text with this fingerprint, with how
+        they gave it (`gates.approval_given`). The `approve-style-guide` CLI command is the only
+        caller, run for the creator's /approve-style-guide or their own yes in chat (ADR 0003)."""
+        self._data["style_guide_approval"] = {"at": at, **given, "sha256": sha256}
 
     # Ideas
 

@@ -74,6 +74,22 @@ def test_a_skill_claude_can_run_names_each_cli_command_and_none_records_an_appro
     assert "media_pipeline approve-" not in (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("skill", [skill for skill in all_skills() if not creator_only(skill)])
+def test_no_skill_claude_can_run_pre_approves_a_gate_command_given_in_chat(skill):
+    chat_forms = [f"{command} --via chat --quote yes" for command in approval_commands()]
+    for pattern in cli_patterns(skill):
+        allowed = [form for form in chat_forms if fnmatch.fnmatchcase(form, pattern)]
+        assert not allowed, f"{skill}: {pattern!r} would let Claude run {allowed}"
+
+
+@pytest.mark.parametrize("skill", [skill for skill in all_skills() if creator_only(skill)])
+def test_each_gate_skill_says_the_creators_own_chat_message_also_counts(skill):
+    text = (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8")
+
+    assert "--via chat --quote" in text and "ADR 0003" in text
+    assert "only way" not in text
+
+
 def cli_commands_used_by_skills():
     for skill_md in sorted(SKILLS.glob("*/SKILL.md")):
         text = skill_md.read_text(encoding="utf-8")

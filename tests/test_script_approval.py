@@ -1,6 +1,6 @@
-"""Script Approval: recorded only by `approve-script P###`, which only the
-creator's /approve-script command runs (ADR 0003), and only for a Production
-with a Timed Script to approve."""
+"""Script Approval: recorded only by `approve-script P###`, run for the creator's
+/approve-script command or their own yes in chat (ADR 0003), and only for a
+Production with a Timed Script to approve."""
 
 from pathlib import Path
 
@@ -34,6 +34,41 @@ def test_approve_script_records_script_approval_for_that_production_only(scripte
     assert result.exit_code == 0, result.err
     assert script_approved(scripted, "P001") is True
     assert script_approved(scripted, "P002") is False
+
+
+def test_a_yes_the_creator_gave_in_chat_is_recorded_as_a_chat_approval_with_their_words(scripted):
+    result = scripted.run("approve-script", "P001", "--via", "chat", "--quote", "Looks good, go ahead with P001.")
+
+    assert result.exit_code == 0, result.err
+    approval = scripted.run("status", "P001").json()["script_approval"]
+    assert approval["via"] == "chat"
+    assert approval["quote"] == "Looks good, go ahead with P001."
+    assert approval["at"]
+
+
+def test_a_yes_from_the_slash_command_is_recorded_as_the_slash_command(scripted):
+    scripted.run("approve-script", "P001")
+
+    approval = scripted.run("status", "P001").json()["script_approval"]
+    assert approval["via"] == "/approve-script"
+    assert "quote" not in approval
+
+
+@pytest.mark.parametrize(
+    "options, said",
+    [
+        (["--via", "chat"], "--quote"),  # a chat yes without the creator's words
+        (["--via", "chat", "--quote", "   "], "--quote"),
+        (["--quote", "yes"], "--via chat"),  # words without saying they came in chat
+        (["--via", "doc", "--quote", "APPROVED"], "--via chat"),  # only chat or the slash command
+    ],
+)
+def test_a_chat_approval_without_the_creators_words_or_a_stray_quote_is_refused(scripted, options, said):
+    result = scripted.run("approve-script", "P001", *options)
+
+    assert result.exit_code == 1
+    assert said in result.err and "Nothing recorded." in result.err
+    assert script_approved(scripted, "P001") is False
 
 
 def test_approving_an_unknown_production_fails_and_records_nothing(scripted):
