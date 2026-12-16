@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from fake_web import FakeWeb, json_response
 
 
@@ -188,15 +190,56 @@ def valid_brief() -> dict:
 
 def tiny_pdf(text: str) -> bytes:
     """A valid one-page PDF whose only content is `text`."""
-    content = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET".encode("latin-1")
+    return text_pdf(text)
+
+
+FILLER = "Rivers carry sediment from the mountains to the sea, and each channel records how that load moved."
+
+
+def paper_text(finding: str) -> str:
+    """A whole paper's text around `finding`: title, authors, abstract, body sections and references.
+
+    About 6,000 characters, like the shortest real papers.
+    """
+    lines = ["Meander migration rates in alluvial rivers", "Ana Ruiz and Ben Ito", "Abstract", finding]
+    for heading in ("1. Introduction", "2. Methods", "3. Results", "4. Discussion", "References"):
+        lines += [heading, *[FILLER] * 12]
+        if heading == "3. Results":
+            lines.append(finding)
+    return "\n".join(lines)
+
+
+def paper_pdf(finding: str, *extra_lines: str) -> bytes:
+    """A PDF of a whole paper (`paper_text`). `extra_lines` go into its Results; see `text_pdf` for `{...}`."""
+    return text_pdf(paper_text(finding).replace("3. Results", "\n".join(("3. Results", *extra_lines))))
+
+
+SYMBOL_FONT = "ABCDEF+MathematicalPi-One"  # a subset math font: its code "2" draws a minus sign, "6" draws "±"
+LINES_PER_PAGE = 48
+
+
+def text_pdf(text: str) -> bytes:
+    """A valid PDF of `text`, one PDF line per line of text, as many pages as it takes.
+
+    Characters inside `{...}` are drawn in `SYMBOL_FONT`, the way publishers' PDFs set minus
+    and plus-minus signs. A text extractor that ignores the font reads them as "2" and "6".
+    """
+    lines = text.split("\n")
+    pages = [lines[start:start + LINES_PER_PAGE] for start in range(0, len(lines), LINES_PER_PAGE)]
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
-        b"/Resources << /Font << /F1 5 0 R >> >> >>",
-        b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream",
+        b"<< /Type /Pages /Kids [%s] /Count %d >>"
+        % (b" ".join(b"%d 0 R" % (5 + 2 * n) for n in range(len(pages))), len(pages)),
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /%s >>" % SYMBOL_FONT.encode("ascii"),
     ]
+    for n, page in enumerate(pages):
+        content = b"BT 14 TL 72 760 Td " + b" T* ".join(_pdf_line(line) for line in page) + b" ET"
+        objects += [
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents %d 0 R "
+            b"/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>" % (6 + 2 * n),
+            b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream",
+        ]
     out = bytearray(b"%PDF-1.4\n")
     offsets = []
     for number, body in enumerate(objects, 1):
@@ -208,6 +251,16 @@ def tiny_pdf(text: str) -> bytes:
         out += b"%010d 00000 n \n" % offset
     out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
     return bytes(out)
+
+
+def _pdf_line(line: str) -> bytes:
+    """One line of `text_pdf` as PDF text operators, switching to the symbol font for `{...}`."""
+    runs = []
+    for n, part in enumerate(re.split(r"[{}]", line)):
+        escaped = part.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+        if part:
+            runs.append(b"/F%d 12 Tf (%s) Tj" % (2 if n % 2 else 1, escaped.encode("latin-1")))
+    return b" ".join(runs) or b"/F1 12 Tf () Tj"
 
 
 class FakeOpenAlex:
