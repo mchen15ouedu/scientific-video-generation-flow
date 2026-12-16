@@ -107,6 +107,20 @@ def no_network(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def user_environment(monkeypatch) -> dict[str, str]:
+    """The Windows user environment (`HKCU\\Environment`), faked and empty, and no index key in the
+    process environment: no test reads the creator's real keys.
+
+    A test puts a fake key here to stand for one the creator saved after the process started.
+    """
+    saved: dict[str, str] = {}
+    for key in ("OPENALEX_API_KEY", "S2_API_KEY"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr("media_pipeline.api_keys._user_environment", saved.get)
+    return saved
+
+
+@pytest.fixture(autouse=True)
 def no_media_tools(monkeypatch):
     """Any test that did not arrange fakes through the `narration_tools` or `render_tools`
     fixture fails loudly instead of starting ffmpeg, Node or loading Whisper models."""
