@@ -137,7 +137,7 @@ def test_listing_the_narration_drop_creates_it(workspace):
 
     listing = workspace.run("narration", "list").json()
 
-    assert listing == {"drop": str(drop), "productions": [], "unknown": []}
+    assert listing == {"drop": str(drop), "productions": [], "unknown": [], "pace_sample": None}
     assert drop.is_dir()
 
 

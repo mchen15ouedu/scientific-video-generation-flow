@@ -2,7 +2,8 @@
 
 Claude writes the narration, visual direction, Shorts, Hooks and Follow-up
 candidates inside the /script skill, following the approved Style Guide.
-`prepare` checks the Production is ready and gives Claude its length budgets;
+`prepare` checks the Production is ready and gives Claude its length budgets and the
+speaking pace they use (on the default pace, a warning that asks for a Pace Sample);
 `write` checks the Timed Script, estimates its length and cost, and records it.
 """
 
@@ -10,7 +11,7 @@ from __future__ import annotations
 
 import json
 
-from media_pipeline import estimates, style_guide, timed_script
+from media_pipeline import estimates, pace_sample, style_guide, timed_script
 from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import read_text_exact, write_text_atomic
@@ -22,15 +23,18 @@ SECTION = "Timed Script"
 
 
 def prepare(paths: Paths, production: Production) -> dict:
-    """What Claude needs to write the Timed Script, once the Production is ready for one."""
+    """What Claude needs to write the Timed Script, once the Production is ready for one. With no
+    measured pace, it also writes the Pace Sample sheet its warning names."""
     _check_ready(paths, production)
     pace = estimates.load(paths).pace
+    if not pace.measured:
+        pace_sample.sheet(paths)
     return {
         "code": production.code,
         "question": production.question,
         "brief": str(paths.research_brief(production.code)),
         "style_guide": str(paths.style_guide),
-        "pace": {"words_per_minute": pace.words_per_minute, "measured": pace.measured},
+        "pace": _pace_used(paths, pace),
         "words": {
             "master_min": pace.words(timed_script.MASTER_SECONDS[0]),
             "master_max": pace.words(timed_script.MASTER_SECONDS[1]),
@@ -77,7 +81,7 @@ def write(paths: Paths, production: Production, script) -> dict:
     return {
         "code": production.code,
         "estimated_seconds": record["estimated_seconds"],
-        "pace": record["pace"],
+        "pace": _pace_used(paths, inputs.pace),
         "flagged": record["flags"],
         "cost": {key: record["cost"][key] for key in ("ai_seconds", "expected_usd", "worst_case_usd")},
         "script": str(paths.timed_script(production.code)),
@@ -112,6 +116,21 @@ def check_approvable(paths: Paths, production: Production) -> None:
             f"{path} is not {code}'s Timed Script (schema {timed_script.SCHEMA_VERSION}); run /script {code} again, "
             "then approve. Nothing recorded."
         )
+
+
+def _pace_used(paths: Paths, pace: estimates.Pace) -> dict:
+    """The speaking pace a budget or estimate uses, and where it comes from. On the default pace, a
+    warning that asks for a Pace Sample and names the sheet it is read from (`prepare` writes it)."""
+    used = {"words_per_minute": pace.words_per_minute, "measured": pace.measured, "from": pace.basis}
+    if not pace.measured:
+        used["warning"] = (
+            f"No speaking pace has been measured yet, so this uses the default {pace.words_per_minute:g} words/min, "
+            f"which may not be the creator's. Ask the creator for a Pace Sample: they read the paragraph in "
+            f"{paths.pace_sample_sheet} "
+            f"aloud (about a minute) and save it in the Narration Drop ({paths.narration_drop}) as "
+            f"{pace_sample.NAME}.m4a; `narration pace-sample` measures it and sets their pace."
+        )
+    return used
 
 
 def _doc_text(paths: Paths, production: Production) -> str:
