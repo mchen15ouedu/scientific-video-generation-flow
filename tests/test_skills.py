@@ -90,6 +90,22 @@ def test_each_gate_skill_says_the_creators_own_chat_message_also_counts(skill):
     assert "only way" not in text
 
 
+def test_the_style_guide_skill_learns_the_channels_storytelling_model_not_the_creators_angle():
+    text = (SKILLS / "style-guide" / "SKILL.md").read_text(encoding="utf-8")
+
+    assert "## 2. Learn the channel's storytelling model" in text
+    assert "creator's angle" not in text and "my angle" not in text and "First person" not in text
+    assert "own-papers" not in text
+    assert "research own-papers" not in cli_patterns("style-guide")
+
+
+def test_the_script_skill_says_a_scenario_line_with_a_number_still_cites_its_source():
+    text = (SKILLS / "script" / "SKILL.md").read_text(encoding="utf-8")
+
+    assert "even when `factual` is `false`" in text
+    assert "You run New York, and the year is 1856." in text
+
+
 def cli_commands_used_by_skills():
     for skill_md in sorted(SKILLS.glob("*/SKILL.md")):
         text = skill_md.read_text(encoding="utf-8")

@@ -104,6 +104,23 @@ def test_the_gate_lists_the_rules_a_draft_must_cover(workspace):
     assert "within 30 s" in rules["## Structure"]
 
 
+def test_the_voice_rule_asks_for_a_curious_narrator_and_never_the_creators_credentials(workspace):
+    voice = gate(workspace)["rules"]["## Voice"]
+
+    assert "curious narrator" in voice and "'you'" in voice
+    assert "facts carry the video" in voice
+    assert "no creator credentials or personal story" in voice
+    assert "first person" not in voice.lower()
+
+
+def test_the_uncertainty_rule_asks_that_facts_and_hypotheses_always_sound_different(workspace):
+    uncertainty = gate(workspace)["rules"]["## Uncertainty"]
+
+    assert "facts and hypotheses always sound different" in uncertainty
+    assert "a plain statement with its Source" in uncertainty
+    assert "a marked hypothesis" in uncertainty
+
+
 def test_without_a_style_guide_the_gate_says_one_must_be_drafted_and_approval_is_refused(workspace):
     approval = workspace.run("approve-style-guide")
 
