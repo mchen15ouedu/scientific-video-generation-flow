@@ -400,6 +400,15 @@ def _add_research_commands(commands) -> None:
     write.add_argument("brief", help="Path to the Research Brief JSON file, or - for stdin")
     write.set_defaults(handler=_research_write)
 
+    check = steps.add_parser(
+        "check",
+        help="Run every check `write` runs except OpenAlex's, for when OpenAlex is down; write nothing, and print "
+        "as JSON the papers whose DOI and open-access status still need OpenAlex",
+    )
+    check.add_argument("code", help="Production code, such as P001")
+    check.add_argument("brief", help="Path to the Research Brief JSON file, or - for stdin")
+    check.set_defaults(handler=_research_check)
+
     park = steps.add_parser("park", help="Park a Question the evidence can't support, with a one-line reason")
     park.add_argument("code", help="Production code, such as P001")
     park.add_argument("reason", help="One line the creator can act on")
@@ -523,6 +532,12 @@ def _research_fetch(args) -> int:
 def _research_write(args) -> int:
     paths, production = _production(args.code)
     _print_json(research.write_brief(paths, production, _read_json(args.brief)))
+    return 0
+
+
+def _research_check(args) -> int:
+    paths, production = _production(args.code)
+    _print_json(research.check_brief(paths, production, _read_json(args.brief)))
     return 0
 
 
