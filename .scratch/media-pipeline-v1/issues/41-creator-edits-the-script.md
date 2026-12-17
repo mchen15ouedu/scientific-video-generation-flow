@@ -77,5 +77,5 @@
     - a sentence outside a numbered line is refused, and so are two sentences on one line
     - a new line marked as a conjecture is one
     - the header says what the creator edits, and `script write` brings an older doc's header up to date
-  - The fast suite: SUITE_COUNT.
+  - The fast suite, after merging the integration tip (spec 45): 825 passed, 19 deselected.
   - **For spec 47:** stopping a regeneration (`script write`, an adoption) from overwriting edits not yet imported is left to its stored hash, and so is checking the Reading Sheet against the Timed Script. `script_edits.read` is the function to call. The creator's hand-made sheets in `.scratch/media-pipeline-v1/reading/` are untouched.
