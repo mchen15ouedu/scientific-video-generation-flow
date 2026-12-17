@@ -70,11 +70,36 @@ C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline graphics build 
 EOF
 ```
 
-It takes a minute or so: it fetches every dataset, then bundles Remotion once and renders a still of each layout. Exit code 1 means nothing was written: the spec's problems are all listed (fix every one and build again), or a fetch failed (check the request; if the service is down, try again later or skip the Shot saying so). Exit code 0 prints the Shots `built` and `skipped`, `notes`, the `folder` and the Production `doc`. A note says what the build changed on its own, such as a Source citation's own retrieval date left out of the source line (the line shows the day the data was fetched); pass each note on in your report. Building again replaces every graphic.
+It takes a minute or so: it fetches every dataset, then bundles Remotion once and renders a still of each layout. Exit code 1 means nothing was written: the spec's problems are all listed (fix every one and build again), or a fetch failed (check the request; if the service is down, try again later or skip the Shot saying so). Exit code 0 prints the Shots `built` and `skipped`, a `report` for each chart (step 5), `notes`, the `folder` and the Production `doc`. A note says what the build changed on its own, such as a Source citation's own retrieval date left out of the source line (the line shows the day the data was fetched); pass each note on in your report. Building again replaces every graphic.
 
 ## 5. Check the stills
 
 Read every still the doc's `## Graphics` table links (`<shot>.16x9.png` and `<shot>.9x16.png` in the folder). Check each against its Shot's direction and lines: the data says what the lines say, the highlight sits where the lines put it, the basin is the one the lines name, and no text overlaps or runs off the canvas. If one is wrong, fix its entry and build again. Done when every still is right.
+
+### Check what the lines say about the data
+
+The words were approved before anything fetched the data, so check them against it. For each chart, `build`'s `report` (also in `graphics.json` and the doc's `## Graphics`) holds:
+
+- `coverage`: the `first` and `last` period with a value, every stretch with none (`missing`), and every period the 80% rule left out of the chart (`dropped`, with how many values it had).
+- `summary`: from the data as the chart plots it, the `low` and `high`, the mean of two `spans` (the first and last 5 years), the `change` between them, and the `trend_per_decade`.
+- `checks`: the Shot's lines and its Source's `finding`, already compared with both. `coverage` lists each "every month", "every year", "continuously", "unbroken" or "since YYYY" the data doesn't bear out, with what the data shows. `numbers` lists each quantity quoted, what it was compared with (`data_is`) and whether it `matches` within the number's rounding.
+
+Then check them yourself, because the checks only catch these words:
+
+1. **Coverage words.** Read each line and the `finding` for any claim about how long or how fully the record runs, in any wording. Compare it with `coverage`. A line overstates coverage when it says "every month" and a month is missing, or "since 1856" and the data starts later.
+2. **Numbers.** For each change or level a line quotes ("about 50 centimeters higher"), find what the data gives. When a `numbers` entry compares it with the wrong thing (another span than the line means, a level read as a change), work it out from the data the chart plots:
+
+   ```bash
+   C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline graphics probe P### - <<'EOF'
+   {"data": <the chart's data request>, "aggregate": "<the chart's aggregate>",
+    "compare": [{"from": "1856", "to": "1860"}, {"from": "2020", "to": "2024"}],
+    "check": ["<the line, word for word>"]}
+   EOF
+   ```
+
+   It fetches the data again, builds no still and writes nothing. Note any difference beyond the line's rounding (50 is ± 5; 0.5 is ± 0.05).
+
+Never edit the script or the brief. Each line that overstates the data or quotes a number it doesn't give goes in your report (step 6): which line, what it says, and what the data shows. Fixing it needs the creator to reopen the Timed Script (`/reopen-script P###`, ADR 0006). Done when every chart's lines and finding are checked.
 
 ## 6. Report
 
@@ -86,6 +111,6 @@ C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline narration sheet
 
 It prints the `sheet` path (beside the Production Doc) and the Narration Drop (`drop`), which it creates. Running it again rewrites the sheet. After a reopen, while the Narration is stale, it also prints `changed_lines`: a second sheet of only the lines no kept take holds (`lines`), and how many lines keep their takes (`kept`). Tell the creator to record only those lines, into a new file in the Drop.
 
-Tell the creator, per Production, briefly: each graphic built (Shot, what it shows, its Source), and each Shot skipped with its reason, saying it shows a title card instead and is flagged for Release Approval. The stills are linked in the doc's `## Graphics` section. Then say where the Reading Sheet is (`sheet`), that the Narration waits for their recording in the Drop (`drop`), and that the sheet is a generated copy: the script's words are edited in the doc's `## Timed Script`, not in the sheet. Done when the creator has the report and the sheet's path.
+Tell the creator, per Production, briefly: each graphic built (Shot, what it shows, its Source), and each Shot skipped with its reason, saying it shows a title card instead and is flagged for Release Approval. Then each line or finding that says more than its data shows (step 5): the line, its words, and what the data shows. The stills are linked in the doc's `## Graphics` section. Then say where the Reading Sheet is (`sheet`), that the Narration waits for their recording in the Drop (`drop`), and that the sheet is a generated copy: the script's words are edited in the doc's `## Timed Script`, not in the sheet. Done when the creator has the report and the sheet's path.
 
 Never edit the Research Brief, the Timed Script or the doc yourself.
