@@ -1,10 +1,10 @@
 """What was heard against the script (spec 54): a kept take's words as heard in the whole
 recording and on its own, each compared with its line. Examples are P001's real lines and what
-Whisper heard in them on 2026-12-15."""
+Whisper heard in them on 2026-12-15. Then the spoken wording the creator can adopt (spec 39)."""
 
 import pytest
 
-from media_pipeline.stumbles import compare, describe
+from media_pipeline.stumbles import compare, describe, spoken
 
 
 def found(text: str, in_recording: str, alone: str | None = None) -> tuple[str, list[tuple[str, str]]] | None:
@@ -116,3 +116,97 @@ def test_a_line_takes_its_worst_difference_and_records_where_each_is():
         {"kind": "added", "script": "", "at": [11, 11], "heard": "for", "heard_alone": "for", "heard_in": "both",
          "group": "stumble"},  # the second "for", said before "streets"
     ]
+
+
+# The spoken wording the creator can adopt (spec 39).
+
+
+def said(text: str, in_recording: str, alone: str | None = None, **run_on):
+    """The spoken wording of a kept take of `text`, heard as `in_recording` (and on its own as
+    `alone`), as the Narration record keeps its differences."""
+    finding = compare(text, in_recording.split(), (in_recording if alone is None else alone).split())
+    return spoken(text, [] if finding is None else [d.as_record() for d in finding.differences], **run_on)
+
+
+def test_a_word_both_transcriptions_heard_added_is_the_spoken_wording():
+    wording = said("Plants change everything about how a river bends.",
+                   "Plants really change everything about how a river bends.")
+
+    assert wording.text == "Plants really change everything about how a river bends."
+    assert wording.marked == "Plants **really** change everything about how a river bends."
+
+
+@pytest.mark.parametrize("text, in_recording, text_said, marked", [
+    ("Venice isn't living with the water.", "Venice isn't living with water.",
+     "Venice isn't living with water.", "Venice isn't living with ~~the~~ water."),
+    ("Venice is the same: half its water rise is sinking ground.",
+     "Venice is the same, half of this water rise is sinking ground.",
+     "Venice is the same: half of this water rise is sinking ground.",
+     "Venice is the same: half ~~its~~ **of this** water rise is sinking ground."),
+    ("Plants change everything about how a river bends.", "Plants change everything about how a river turns.",
+     "Plants change everything about how a river turns.", "Plants change everything about how a river ~~bends~~ **turns**."),
+    ("Here is what we don't know yet.", "Here is what we don't know.",
+     "Here is what we don't know.", "Here is what we don't know ~~yet~~."),
+    ("Plants change everything about how a river bends.", "Plants change everything about how a river bends today.",
+     "Plants change everything about how a river bends today.",
+     "Plants change everything about how a river bends **today**."),
+    ("Plants change everything about how a river bends.", "Grasses change everything about how a river bends.",
+     "Grasses change everything about how a river bends.",
+     "~~Plants~~ **Grasses** change everything about how a river bends."),
+    ("Venice isn't living with the water.", "isn't living with the water.",
+     "Isn't living with the water.", "~~Venice~~ Isn't living with the water."),
+], ids=["left-out", "changed-keeps-punctuation", "last-word-changed", "last-word-left-out", "added-at-the-end",
+        "first-word-changed", "first-word-left-out"])
+def test_the_spoken_wording_keeps_the_lines_punctuation_and_capital(text, in_recording, text_said, marked):
+    wording = said(text, in_recording)
+
+    assert (wording.text, wording.marked) == (text_said, marked)
+
+
+@pytest.mark.parametrize("text, in_recording, alone", [
+    ("So say Manhattan lets the sea in, and canals replace its avenues.",
+     "So say Manhattan lets the sea in, and canals replace its av avenues.", None),  # a half-word
+    ("It's like a tree root slowly splitting a sidewalk.", "It's like a tree root slowly splitting a a sidewalk.", None),
+    ("That's about 44,000 Olympic swimming pools.", "That's about four 44,000 Olympic swimming pools.",
+     "That's about 4, forty-four thousand Olympic swimming pools."),  # a number started twice
+    ("It's built from steel and concrete, not wood and brick.",
+     "It's built from steel and copper concrete, not wood and brick.",
+     "It's built from steel and co concrete, not wood and brick."),  # each heard the restart its own way
+    ("Plants change everything about how a river bends.", "Plants change everything about how a stream bends.",
+     "Plants change everything about how a river bends."),  # heard only in the whole recording
+    ("Plants change everything about how a river bends.", "Plants change everything about how a stream bends.",
+     "Plants change everything about how a road bends."),  # heard differently by each
+], ids=["half-word", "repeat", "number-restarted", "restart-heard-two-ways", "heard-by-one", "heard-differently"])
+def test_restarts_and_what_only_one_transcription_heard_are_never_spoken_wording(text, in_recording, alone):
+    assert said(text, in_recording, alone) is None
+
+
+def test_of_a_take_with_a_restart_and_an_added_word_only_the_added_word_is_spoken_wording():
+    wording = said("So say Manhattan lets the sea in, and canals replace its avenues.",
+                   "So say Manhattan lets the sea right in, and canals replace its av avenues.")
+
+    assert wording.text == "So say Manhattan lets the sea right in, and canals replace its avenues."
+    assert wording.changes == [{"kind": "added", "script": "", "said": "right", "at": [6, 6]}]
+
+
+def test_words_that_ran_on_from_the_take_join_the_spoken_wording_unless_they_restart_it():
+    text = "Plants change everything about how a river bends."
+
+    assert said(text, text, after="really.").text == "Plants change everything about how a river bends really."
+    assert said(text, text, before="So,").marked == "**So** Plants change everything about how a river bends."
+    assert said(text, text, after="bends,") is None  # the line's last word said again
+    assert said(text, text, before="Pl") is None  # half of its first word
+    assert said(text, text) is None
+
+
+@pytest.mark.parametrize("text, in_recording, text_said", [
+    ("Some bends moved hundreds of metres in ninety years.", "Some bends moved hundreds of metres in 95 years.",
+     "Some bends moved hundreds of metres in 95 years."),
+    ("The bank moved about 40 metres.", "The bank moved about 45 metres.", "The bank moved about 45 metres."),
+    ("The bank moved about 45 metres.", "The bank moved about 46 metres.", "The bank moved about 46 metres."),
+    ("The bank moved about 45 metres.", "The bank moved about 40 metres.", None),
+], ids=["number-said-longer", "number-in-digits-longer", "number-changed", "number-said-shorter"])
+def test_a_number_said_differently_is_replaced_whole_or_not_offered(text, in_recording, text_said):
+    wording = said(text, in_recording)
+
+    assert (wording.text if wording else None) == text_said

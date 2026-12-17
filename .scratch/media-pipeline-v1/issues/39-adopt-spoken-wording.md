@@ -4,16 +4,16 @@
 
 **Blocked by:** Spec 37 (reopen an approved script), since adopting changes an approved Timed Script.
 
-**Status:** ready-for-agent
+**Status:** done 2026-12-17
 
-- [ ] **Narration reports the differences.** The Narration report lists, for each kept take, the scripted text next to what Whisper heard, highlighting the added, dropped and swapped words. Whisper's known spelling quirks are ignored: numbers, names, "10-fold" for "tenfold".
-- [ ] **Extra sentences are found too.** Speech between matched takes is transcribed and listed as "said but not scripted", so the creator knows it was cut and can choose to add it as a new line.
-- [ ] **The creator adopts by command.** `narration adopt P### <line ids>` (or a skill step) rewrites those lines in the Timed Script to the spoken words:
+- [x] **Narration reports the differences.** The Narration report lists, for each kept take, the scripted text next to what Whisper heard, highlighting the added, dropped and swapped words. Whisper's known spelling quirks are ignored: numbers, names, "10-fold" for "tenfold".
+- [x] **Extra sentences are found too.** Speech between matched takes is transcribed and listed as "said but not scripted", so the creator knows it was cut and can choose to add it as a new line.
+- [x] **The creator adopts by command.** `narration adopt P### <line ids>` (or a skill step) rewrites those lines in the Timed Script to the spoken words:
   - it re-runs the `script write` checks, so a new number without a Source is flagged;
   - captions are rebuilt from the new text;
   - only the creator's command adopts, never an automatic step, since it changes an approved script.
-- [ ] **The thresholds are explained.** The reading sheet and the Narration report say in plain words how much ad-libbing a clean take allows: about 1 word in 10, a 75% match, a take at most 25% longer than its line.
-- [ ] **Tests** cover a take with one extra word (clean, offered for adoption), an extra sentence between lines (listed, not cut in), and an adopted line carrying a new number (flagged).
+- [x] **The thresholds are explained.** The reading sheet and the Narration report say in plain words how much ad-libbing a clean take allows: about 1 word in 10, a 75% match, a take at most 25% longer than its line.
+- [x] **Tests** cover a take with one extra word (clean, offered for adoption), an extra sentence between lines (listed, not cut in), and an adopted line carrying a new number (flagged).
 
 ## Comments
 
@@ -26,3 +26,22 @@
 - 2026-12-11: the creator's reading-sheet edits put P001's opening plus short answer at 80 words. At the default 150 words/min, the 30-second check allows 75, so `script write` would refuse wording that was already recorded.
   - The check scales with the measured pace, and only Narration measures it, so I ran Narration first on the approved script. The three edited lines were then expected to come out unclean.
   - Adopting spoken wording should order this itself: measure first, then check the 30-second rule against the measured time of the real Narration, not the estimate.
+- 2026-12-17, built.
+  - How it works:
+    - `stumbles.spoken` writes a kept take's line as the creator said it, from spec 54's differences (`to_check[].differences[].at`, no second diff): only what both transcriptions heard the same way, never a restart, half-word or repeat. It keeps the line's punctuation and capital, and replaces a number said in words but heard as digits whole ("ninety" heard as "95" becomes "95"). Words said right after a line without a pause (within `takes.RUN_ON_GAP`) join it unless they restart it.
+    - `narration._spoken_wording` puts these in `narration.json` `spoken_wording`, and the report lists them under "Spoken wording you can adopt" (script, then what was said with added words in bold and left-out words struck, then the command). `narration._unclaimed` lists speech no take holds, 3 words or more and not a false start, under "Said but not scripted"; it is never cut in.
+    - `takes.allowance()` says the thresholds in plain words, from `SLIP_SHARE`, `TAKE_RATIO` and `WINDOW`, in the report's Lines to check and the Reading Sheet's how-to-record.
+    - `adopt.adopt` (CLI `adopt-wording P### <line IDs> [--via chat --quote]`, creator-only skill `/adopt-wording`) rewrites the lines, checks the script again with `timed_script.check` except its length rules (a rule broken at both the sized pace and double it is not a length rule), and rebuilds it with `timed_script.build`. A new number is flagged by the Timed Script's own rule when the line has no Source, otherwise unless a claim of its Sources states it. Length is the real Narration's (`lengths`, from `narration.lengths`), never refused, which settles the 2026-12-11 comment.
+    - The command is top-level `adopt-wording`, not `narration adopt`: a `narration *` command would be one the narration skill, which Claude runs, could call, and adopting is the creator's alone.
+    - Relation to Reopen (decided here; the creator didn't choose): adopting is its own creator Gate (`gates.ADOPT_WORDING`, ADR 0007) that keeps Script Approval, the creator's command being their yes to the words they said, and keeps a history entry the way a reopen does. It is not a reopen: nothing is recorded again, and Graphics and the Research Brief are untouched. Adding a said-but-not-scripted sentence as a new line goes through a reopen; `reopen.lines_to_record` then counts it as recorded, and Narration finds it in the same recording.
+    - After adopting, the Narration, Master and Shorts are marked (`adopted`), `narration list` shows the Narration as new, and renders refuse (`adopt.check_current`) until it is made again from the same recordings. Captions come from the Timed Script's words at render, so they show the adopted words.
+    - The creator edits words in the Production Doc (2026-12-16: "Production Doc"), and a chat yes names its Gate only for Release Approval, so any clear chat request adopts.
+  - The record: registry `adopted[]` (`{"at", "via", "quote"?, "lines": [{"line", "from", "to"}]}`) and `"adopted": <n>` on the `narration`, `master` and `shorts` records; the doc's `## Adopted wording`; `narration.json` `spoken_wording[]` (`line`, `part`, `text`, `spoken`, `marked`, `changes[]`, `clean`) and `unscripted[]` (`heard`, `recording`, `start`, `end`, `after`, `before`). New GLOSSARY term: **Spoken wording**. New ADR 0007, linked from ADR 0006.
+  - Tests:
+    - `tests/test_stumbles.py`: spoken wording from a word both heard, punctuation and capitals, restarts and one-transcription differences never offered, run-on words, numbers said differently.
+    - `tests/test_narration.py`: a take with one extra word is clean and offered, the report explains the thresholds, an extra sentence between lines is listed and not cut in, a false start or a word or two is not listed, run-on words join the line.
+    - `tests/test_reading_sheet.py`: the sheet explains the thresholds.
+    - `tests/test_adopt.py`: the happy path (Script Approval kept, history, doc), a new number flagged without a Source and when no claim states it, a longer opening not refused, the Narration made again with captions from the new words, the Reading Sheet rewritten, chat form, refusals writing nothing, and a said-but-not-scripted sentence added by a reopen needing no recording.
+    - `tests/test_skills.py`: `/adopt-wording` is creator-only, and the narration skill offers but never adopts.
+    - the fast suite: 745 passed.
+  - Follow-ups: spec 54's grouping still calls a non-small word added in a take a "stumble", so an ad-lib shows in Lines to check as well as in Spoken wording; the report says so. Untested on real recordings. Spec 47 can reuse the "Spoken wording you can adopt" report for its box 4.

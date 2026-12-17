@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 from media_pipeline import (
+    adopt,
     datasets,
     full_text,
     gates,
@@ -76,6 +77,17 @@ def _parser() -> argparse.ArgumentParser:
     reopen_cmd.add_argument("reason", help="Why, in one line, as the creator gave it; kept in the history")
     _add_chat_approval_options(reopen_cmd)
     reopen_cmd.set_defaults(handler=_reopen_script)
+
+    adopt_cmd = commands.add_parser(
+        "adopt-wording",
+        help="Rewrite lines of an approved Timed Script to the words the creator said, as the Narration report "
+        "lists them; Script Approval stays and the Narration is made again from the same recordings. Run for the "
+        "creator's /adopt-wording or their own request in chat (ADR 0007)",
+    )
+    adopt_cmd.add_argument("code", help="Production code, such as P001")
+    adopt_cmd.add_argument("lines", nargs="+", help="Line IDs whose spoken wording to adopt, such as seg4.l1 or short2.hook")
+    _add_chat_approval_options(adopt_cmd)
+    adopt_cmd.set_defaults(handler=_adopt_wording)
 
     status = commands.add_parser("status", help="Print Productions from the registry as JSON")
     status.add_argument("code", nargs="?", help="One Production code, such as P001")
@@ -604,6 +616,13 @@ def _reopen_script(args) -> int:
     return 0
 
 
+def _adopt_wording(args) -> int:
+    given = gates.approval_given(gates.ADOPT_WORDING, args.via, args.quote)
+    paths, production = _production(args.code)
+    _print_json(adopt.adopt(paths, production, given, args.lines))
+    return 0
+
+
 def _status(args) -> int:
     paths = load_paths()
     registry = Registry.load(paths.registry)
@@ -615,6 +634,7 @@ def _status(args) -> int:
 
 
 def _describe(paths, production) -> dict:
+    reopened, adopted = reopen.describe(paths, production), adopt.describe(production)
     return {
         "code": production.code,
         "question": production.question,
@@ -623,7 +643,9 @@ def _describe(paths, production) -> dict:
         "media": str(paths.media_dir(production.code)),
         "script_approved": production.script_approved,
         "script_approval": production.script_approval,
-        **reopen.describe(paths, production),
+        **reopened,
+        "adopted": adopted["adopted"],
+        "redo": reopened["redo"] + adopted["redo"],
         "research": production.research,
         "script": production.script,
         "narration": production.narration,
