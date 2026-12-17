@@ -117,7 +117,7 @@ Tell the creator, one line each: every Production scripted (code, estimated leng
 
 ### When the creator edits the words in the doc
 
-The creator can change the script's words themselves, in the Production Doc's `## Timed Script` (ADR 0008): the Segment titles in the `####` headings, the numbered lines with their Source tags, the Hooks, the questions of Shorts 2 and 3, and the Follow-up candidates. Tell them so when you report a script. The rest of the doc is regenerated. When they say they edited it, read their edits back before anything else:
+The creator can change the script's words themselves, in the Production Doc's `## Timed Script`, the one place they are edited (ADR 0008): the Segment titles in the `####` headings, the numbered lines with their Source tags, the Hooks, the questions of Shorts 2 and 3, and the Follow-up candidates. Tell them so when you report a script. The rest of the doc is regenerated. When they say they edited it, read their edits back before anything else:
 
 ```bash
 C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline script import P###
@@ -127,7 +127,7 @@ C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline script import P
 - Check every edited and added line against the Research Brief. For each line in `new_flags`, find the Source in the brief that supports it, or ask the creator. Look as well for what no flag catches: a fact the Sources don't support, a superlative with no Source, a conjecture that now reads as a fact about today, and unclear wording. Never accept or rewrite their words silently: tell the creator each problem and what you suggest. A fix goes into the doc's line (a tag such as `[S2]`, or new words they agree to), then `script import` again.
 - Say which Shots in `shots_dropped` lost all their lines.
 - Exit code 1 means nothing was written, and their edits stay in the doc. Pass on every problem it lists, such as a length limit with its word count, two sentences on one line, or a Segment moved or deleted, so the creator can fix it.
-- Never run `script write` over edits not yet imported: it rewrites the doc's `## Timed Script`, and their edits would be lost.
+- Never run `script write` over edits not yet imported. It refuses anyway: when the doc's `## Timed Script` holds words the Timed Script doesn't, or lines typed in or removed from the text around them, `script write` and `script import` stop, list each change, and write nothing. Import the words first. A line typed in the generated text (a Visual, a summary) can't be read back: tell the creator, carry what they meant into the script yourself, and ask them to put that line back.
 - After Script Approval, `script import` refuses. The words change only after the creator reopens the script (`/reopen-script`); you never reopen it on your own.
 
 Done when `script import` exits 0 and you have told the creator what changed and every problem found, with the approval question again.

@@ -1,6 +1,6 @@
 ---
 name: narration
-description: Narration stage. Turns the creator's recording in the Narration Drop into clean Narration for every Segment and Hook of an approved Timed Script (last clean take of each line, long silences inside a sentence shortened, light noise reduction, levelled volume), reports it in the Production Doc and updates the measured speaking pace. Use when asked to process, clean up or check a Narration recording or to measure the Pace Sample, and as a step of the morning run.
+description: Narration stage. Turns the creator's recording in the Narration Drop into clean Narration for every Segment and Hook of an approved Timed Script (last clean take of each line, long silences inside a sentence shortened, light noise reduction, levelled volume), reports it in the Production Doc and updates the measured speaking pace. Use when asked to process, clean up or check a Narration recording, to check the Reading Sheet before recording, or to measure the Pace Sample, and as a step of the morning run.
 argument-hint: "[P###]"
 allowed-tools: Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline narration *), Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline status*), Read
 ---
@@ -52,7 +52,7 @@ It is measured exactly as a Narration is, in about a minute plus loading Whisper
 Tell the creator, per Production, briefly:
 
 - the Narration's length and the measured pace (`pace.words_per_minute`), and the pace future Timed Scripts will use (`pace.used_for_estimates`; `null` means the measurement looked wrong and was not used);
-- after a reopen, the lines the creator changed are expected among the unmatched ones until they record them: `narration sheet P###` writes a sheet of only those lines (`changed_lines`), and the takes of every unchanged line are kept;
+- after a reopen, the lines the creator changed are expected among the unmatched ones until they record them: `narration sheet P###` writes the Reading Sheet with only those lines (`changed_lines`), and the takes of every unchanged line are kept;
 - every unmatched line, quoted, with what was heard closest to it (`closest`: a skipped or changed phrase, or nothing), and the fix: record just those lines into a new file whose name starts with the Production code and drop it in the Narration Drop, then run this again (the newest clean take of each line wins);
 - every unclean line, quoted, to listen to before rendering (say so when it may be cut short, `cut_short`);
 - every line in `to_check`, by `group`, quoting its `text` and what was heard (each difference's `note`):
@@ -61,9 +61,19 @@ Tell the creator, per Production, briefly:
   - `words differ`: both heard a small difference that keeps the meaning. Recording it again is optional.
 
   Give them the listening file (`listening.path`, its length in `listening.seconds`): it plays just these lines, in this order, with a pause between them, and each line's `listen_at` is where it starts, so they can check them in a few minutes without watching the Master. Recording again works as for unmatched lines. A line Whisper misheard a different way each time is left out on purpose: that is the transcription, not their reading;
-- every line in `spoken_wording`: the line as the creator said it, where both transcriptions heard the same words, quoting its `text` and the `spoken` words (`changes` lists each word added, left out or said instead). Words said right after a line without a pause count as part of it. Tell them they can adopt it into the Timed Script with `/adopt-wording P### <line IDs>`, so the captions and the Production Doc match the audio; Script Approval stays and the Narration is then made again from the same recordings. Only the creator adopts: you never run it, and you never suggest adopting a stumble (a half-word or repeat is never listed, but a word they added in a stumble can be). How much a take may differ is in the report's Lines to check;
+- every line in `spoken_wording`: the line as the creator said it, where both transcriptions heard the same words, quoting its `text` and the `spoken` words (`changes` lists each word added, left out or said instead). Words said right after a line without a pause count as part of it. A line they read from an edited sheet shows up here, beside the script's words: the edit never reached the Timed Script, since the sheet is a generated copy. Tell them they can adopt it into the Timed Script with `/adopt-wording P### <line IDs>`, so the captions and the Production Doc match the audio; Script Approval stays and the Narration is then made again from the same recordings. Only the creator adopts: you never run it, and you never suggest adopting a stumble (a half-word or repeat is never listed, but a word they added in a stumble can be). How much a take may differ is in the report's Lines to check;
 - every stretch in `unscripted`: what they said between lines that no line holds (`heard`, `after` and `before` the lines it came between). It is not in the Narration. To add one as a new line they reopen the Timed Script (`/reopen-script P###`), add it and approve it again; the Narration then finds it in the same recording;
 - the length at their pace (`lengths`): the Master against 4 to 7 minutes, when the short answer ends against 0:30, and each Short against 30 to 60 s. For anything outside its target, give the fixes the report names: render keeps every sentence and flags it for Release Approval, where the creator can accept the length; to shorten it, or to fix a late short answer, the creator reopens the Timed Script and records the changed lines again;
 - where the report is (the doc's `## Narration` section).
 
 Only the creator re-records. Never suggest leaving a line out of the script, and never edit the Timed Script, the doc or the audio yourself.
+
+## 4. Before the creator records
+
+When the creator says they are about to record, or asks whether their sheet is right, check every copy of the words against the Timed Script the Narration is matched to:
+
+```bash
+C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline narration check P###
+```
+
+It prints `ready` and each difference (`differences`): a line the Reading Sheet gives in other words, leaves out or adds, a sheet from before a reopen, or an edit in the Production Doc's `## Timed Script` (the one place the words are edited) not yet in the approved Timed Script. Quote each `note` and pass on `next`. An edit that never landed shows up here, not at render. Done when the creator knows the sheet matches, or what differs.

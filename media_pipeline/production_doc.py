@@ -77,16 +77,20 @@ def write_section(text: str, name: str, body: str, *, after: str) -> str:
 
 def header(code: str) -> str:
     """The note under the doc's title: approvals are given only in Claude Code, and the creator
-    edits the script's words only in `## Timed Script`; the rest is regenerated."""
+    edits the script's words only in `## Timed Script`, the one place they are edited (spec 47);
+    writing that section again never loses a change there, the rest is regenerated, and the
+    Reading Sheet is a generated copy."""
     return (
         f"Script Approval is recorded only in Claude Code: run `/approve-script {code}`, or say yes in the chat when "
         'asked. Writing "approved" in this doc does nothing.\n\n'
-        "You edit the script's words in `## Timed Script` only: the Segment titles (in the `####` headings), the "
-        "numbered lines, the Hooks, the questions of Shorts 2 and 3, and the Follow-up candidates. Keep one sentence "
-        "per line, keep each Segment's heading in its place, and keep a line's Source tag, such as [S2], while its "
-        f"fact stays. Claude reads your edits back with `script import {code}` and checks them again. Everything else "
-        "in this doc, the rest of `## Timed Script` included, is regenerated, so edits there are lost. Once you "
-        f"approve the script, its words change only after you reopen it (`/reopen-script {code}`)."
+        "You edit the script's words in `## Timed Script` only, the one place they are edited: the Segment titles (in "
+        "the `####` headings), the numbered lines, the Hooks, the questions of Shorts 2 and 3, and the Follow-up "
+        "candidates. Keep one sentence per line, keep each Segment's heading in its place, and keep a line's Source "
+        f"tag, such as [S2], while its fact stays. Claude reads your edits back with `script import {code}` and checks "
+        "them again. Before writing `## Timed Script` again, Claude checks it for changes you made and stops to show "
+        "them, so none is lost. Everything else in this doc is regenerated, so edits there are lost. The Reading Sheet "
+        "beside this doc is a generated copy to record from: edits there do nothing. Once you approve the script, its "
+        f"words change only after you reopen it (`/reopen-script {code}`)."
     )
 
 

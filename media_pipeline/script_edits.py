@@ -35,6 +35,13 @@ creator reopens it (ADR 0006), which Claude never does on its own; the edits wai
 until then. The Reading Sheet is made only for an approved Timed Script (spec 34), so
 `narration sheet` writes it again after the next Script Approval.
 
+Since the doc is the one copy the creator edits, writing it never loses their edits (spec 47).
+`keep` runs before every write of `## Timed Script` (`script write`, `script import`, an
+adoption): it refuses, writing nothing, when the doc holds words the Timed Script doesn't
+(`pending`), or lines typed in or removed from the text made around them (`copies.changes`).
+`check` (`narration check`) lists, before recording, every difference between the Timed Script
+and the copies the creator reads from or edits: the Reading Sheet and the doc.
+
 Reading and writing go through `files` and `script.write`: no seam of its own.
 """
 
@@ -43,11 +50,11 @@ from __future__ import annotations
 import difflib
 import re
 
-from media_pipeline import adopt, script, timed_script
+from media_pipeline import adopt, copies, estimates, reading_sheet, script, timed_script
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import read_record, read_text_exact
 from media_pipeline.paths import Paths
-from media_pipeline.production_doc import has_section, section_body
+from media_pipeline.production_doc import PLACEHOLDER, has_section, section_body
 from media_pipeline.registry import Production
 from media_pipeline.takes import normalize
 
@@ -73,13 +80,24 @@ def read(doc_text: str) -> dict:
     `follow_ups` [{"question", "drawn_from"}]. A line or Hook is {"text", "sources",
     "conjecture"}; `question` and `drawn_from` are None where the doc gives none. Refused with
     every problem found when the section can't be read."""
+    words, found = _read(doc_text)
+    if words is None:
+        raise PipelineError("\n".join(f"{problem} Nothing written." for problem in found))
+    if found:
+        raise PipelineError("The doc's Timed Script can't be read, nothing written:\n  - " + "\n  - ".join(found))
+    return words
+
+
+def _read(doc_text: str) -> tuple[dict | None, list[str]]:
+    """`read`'s words and every problem found reading them. The words are None when the section
+    or one of its `###` headings is missing."""
     if not has_section(doc_text, script.SECTION):
-        raise PipelineError(f"The Production Doc has no '## {script.SECTION}' heading; put it back. Nothing written.")
+        return None, [f"The Production Doc has no '## {script.SECTION}' heading; put it back."]
     parts = _parts(section_body(doc_text, script.SECTION))
-    found = [f"The doc's `## {script.SECTION}` has no '### {name}' heading; put it back. Nothing written."
+    found = [f"The doc's `## {script.SECTION}` has no '### {name}' heading; put it back."
              for name in ("Segments", "Hooks for the Shorts", "Follow-up candidates") if name not in parts]
     if found:
-        raise PipelineError("\n".join(found))
+        return None, found
     words = {"segments": [], "shorts": [], "follow_ups": []}
     for raw in parts["Segments"]:
         text = raw.strip()
@@ -116,9 +134,15 @@ def read(doc_text: str) -> dict:
         elif text and not _generated(text):
             found.append(f'"{text}" is not a numbered Follow-up candidate. Write each one as a numbered line, such as '
                          "`5. ...?`.")
-    if found:
-        raise PipelineError("The doc's Timed Script can't be read, nothing written:\n  - " + "\n  - ".join(found))
-    return words
+    return words, found
+
+
+def is_words(line: str) -> bool:
+    """Whether a line of the doc's `## Timed Script` holds words the creator edits and `read`
+    reads back: a Segment's `####` heading, a numbered line or Follow-up candidate, a Short's line
+    or its Hook."""
+    return bool(HEADING.fullmatch(line.strip()) or NUMBERED.fullmatch(line) or SHORT.fullmatch(line)
+                or HOOK.fullmatch(line))
 
 
 def _parts(body: str) -> dict[str, list[str]]:
@@ -172,22 +196,176 @@ def import_edits(paths: Paths, production: Production) -> dict:
     if not doc.exists():
         raise PipelineError(f"No Production Doc at {doc}; run `pickup apply` to recreate it. Nothing written.")
     record = read_record(paths.timed_script(code), f"{code}'s Timed Script", schema=timed_script.SCHEMA_VERSION)
-    words = read(read_text_exact(doc))
+    doc_text = read_text_exact(doc)
+    words = read(doc_text)
     found = _segment_problems(record, words) + _short_problems(record, words)
     if found:
         raise PipelineError("\n".join(found))
     old = timed_script.as_script(record)
     edit = _Edit(record)
     new = edit.apply(old, words)
-    if new == old:
+    if new == old:  # still say so if the creator changed the text around the words, which isn't read back
+        keep(paths, production, doc_text, timed_script.render(record, estimates.load(paths)), importing=True)
         return {"code": code, "changed": False, "doc": str(doc),
                 "note": "The doc's Timed Script holds the same words as timed-script.json. Nothing written."}
     brief = read_record(paths.research_brief(code), f"{code}'s Research Brief")
-    written = script.write(paths, production, new, flag=lambda built: edit.flags(built, brief))
+    written = script.write(paths, production, new, flag=lambda built: edit.flags(built, brief), importing=True)
     flagged_before = {(item["text"], item["reason"]) for item in record["flags"]}
     new_flags = [item for item in written["flagged"] if (item["text"], item["reason"]) not in flagged_before]
     before = {"estimated_seconds": record["estimated_seconds"], "expected_usd": record["cost"]["expected_usd"]}
     return {"code": code, "changed": True, **edit.changes, "new_flags": new_flags, "before": before, **written}
+
+
+# Edits not yet read back (spec 47): the doc is the one copy the creator edits, so writing it
+# again must never lose them.
+
+
+def keep(paths: Paths, production: Production, doc_text: str, new_body: str, *, importing: bool = False) -> None:
+    """Refuse to write `new_body` as the doc's `## Timed Script` over changes the creator made
+    there that it would lose: words the Timed Script doesn't hold yet (`pending`), and lines
+    typed in or removed from the text around them, which is made from the Timed Script
+    (`copies.changes`). `importing`: this write reads the words back (`script import`), so only
+    the changes around them count."""
+    code = production.code
+    if not paths.timed_script(code).exists() or not has_section(doc_text, script.SECTION):
+        return
+    body = section_body(doc_text, script.SECTION)
+    if body.startswith(PLACEHOLDER):
+        return  # no Timed Script in the doc yet, or a recreated doc: nothing the creator typed
+    found = copies.changes(paths, code, copies.DOC, body, new_body, ignore=is_words)
+    if found is not None and not found["changed"]:
+        return
+    words = [] if importing else pending(
+        read_record(paths.timed_script(code), f"{code}'s Timed Script", schema=timed_script.SCHEMA_VERSION), doc_text)
+    around = [f'"{line}" was typed in text made from the Timed Script.' for line in (found or {}).get("typed", [])]
+    around += [f'"{line}" was removed from text made from the Timed Script.' for line in (found or {}).get("removed", [])]
+    if not words and not around:
+        return
+    steps = []
+    if words and production.script_approved:
+        steps.append(f"They aren't in the approved Timed Script. To keep them, the creator reopens it (/reopen-script "
+                     f"{code}), then `script import {code}` reads them; or put the words back as the Timed Script has "
+                     "them.")
+    elif words:
+        steps.append(f"Run `script import {code}` first: it reads your words into the Timed Script and checks them "
+                     "again.")
+    if around:
+        steps.append("Only the Segment titles, the numbered lines, the Hooks, the questions of Shorts 2 and 3 and the "
+                     "Follow-up candidates are read back: tell Claude what to change, and put the other lines back as "
+                     "they were.")
+    notes = [item["note"] for item in words] + around
+    raise PipelineError(f"{code}'s Production Doc has changes in `## {script.SECTION}` that writing it again would "
+                        "lose:\n  - " + "\n  - ".join(notes) + "\n" + " ".join(steps) + " Nothing written.")
+
+
+def check(paths: Paths, production: Production) -> dict:
+    """Before recording: the copies of the words the creator reads from or edits, checked against
+    the Timed Script the Narration is matched to. `differences` lists the Reading Sheet's
+    (`reading_sheet.differences`) and the doc's edits not yet read back (`pending`); `ready` is
+    true once the script is approved and its sheet made, with no difference; `next` says what to do."""
+    code = production.code
+    if production.script is None or not paths.timed_script(code).exists():
+        raise PipelineError(f"{code} has no Timed Script yet, so there is nothing to record. /script {code} writes it. "
+                            "Nothing written.")
+    record = read_record(paths.timed_script(code), f"{code}'s Timed Script", schema=timed_script.SCHEMA_VERSION)
+    doc, sheet = paths.production_doc(code), paths.reading_sheet(code)
+    found = reading_sheet.differences(paths, production, record)
+    found += pending(record, read_text_exact(doc)) if doc.exists() else []
+    if not production.script_approved:
+        next_step = (f"{code}'s Timed Script has no Script Approval yet and can still change: record only after "
+                     f"/approve-script {code}.")
+    elif found:
+        next_step = (f"The Narration is matched to the Timed Script, so record its words, not these. A change on the "
+                     f"Reading Sheet does nothing; to keep one, put it in the doc's `## Timed Script`. A change in the "
+                     f"doc waits for the creator to reopen the script (/reopen-script {code}) and `script import "
+                     f"{code}`, then Script Approval again and `narration sheet {code}`.")
+    elif not sheet.exists():
+        next_step = f"There is no Reading Sheet yet: `narration sheet {code}` writes it."
+    else:
+        next_step = "Ready to record from the Reading Sheet."
+    return {"code": code, "sheet": str(sheet) if sheet.exists() else None,
+            "ready": production.script_approved and sheet.exists() and not found, "differences": found,
+            "next": next_step}
+
+
+def pending(record: dict, doc_text: str) -> list[dict]:
+    """The creator's edits in the doc's `## Timed Script` that the Timed Script record doesn't
+    hold yet, each as {"copy": "Production Doc", "line" (its line ID, or None), "says" (the
+    doc's words), "script" (the Timed Script's), "note" (a sentence saying it)}. Empty when the
+    doc holds the record's words."""
+    words, found = _read(doc_text)
+    if not found:
+        found = _segment_problems(record, words) + _short_problems(record, words)
+    if found:
+        return [_difference(None, None, None, f"{problem.removesuffix(' Nothing written.')}") for problem in found]
+    old = timed_script.as_script(record)
+    edit = _Edit(record)
+    new = edit.apply(old, words)
+    if new == old:
+        return []
+    changes = edit.changes
+    out = [_difference(None, item["to"], item["from"],
+                       f'Segment {item["segment"].removeprefix("seg")}\'s title: the doc says "{item["to"]}"; the '
+                       f'Timed Script says "{item["from"]}".') for item in changes["titles"]]
+    for item in changes["lines"]["edited"]:
+        line = item.get("was", item["line"])
+        out.append(_difference(line, item["to"], item["from"], f'{timed_script.line_label(line)}: the doc says '
+                                                                 f'"{item["to"]}"; the Timed Script says "{item["from"]}".'))
+    out += [_difference(item["line"], item["text"], None, f'{timed_script.line_label(item["line"])} is new in the '
+                                                          f'doc: "{item["text"]}".') for item in changes["lines"]["added"]]
+    out += [_difference(item["line"], None, item["text"], f'{timed_script.line_label(item["line"])}, "{item["text"]}", '
+                                                          "is not in the doc.") for item in changes["lines"]["removed"]]
+    out += [_difference(None, item["to"], item["from"],
+                        f'Short {item["short"].removeprefix("short")}\'s question: the doc says "{item["to"]}"; the '
+                        f'Timed Script says "{item["from"]}".') for item in changes["short_questions"]]
+    follow_ups = changes["follow_ups"]
+    out += [_difference(None, item["to"], item["from"], f'A Follow-up candidate: the doc says "{item["to"]}"; the '
+                                                        f'Timed Script says "{item["from"]}".')
+            for item in follow_ups["edited"]]
+    out += [_difference(None, question, None, f'"{question}" is a new Follow-up candidate in the doc.')
+            for question in follow_ups["added"]]
+    out += [_difference(None, None, question, f'The Follow-up candidate "{question}" is not in the doc.')
+            for question in follow_ups["removed"]]
+    out += _marks(old, new)
+    return out or [_difference(None, None, None, "The doc's words differ from the Timed Script's.")]
+
+
+def _marks(old: dict, new: dict) -> list[dict]:
+    """The lines and Hooks whose words stayed but whose Source tags or conjecture mark changed,
+    and the Follow-up candidates whose `_(from ...)_` changed."""
+    pairs = []
+    for n, (before, after) in enumerate(zip(old["segments"], new["segments"]), 1):
+        for i, j in _align([line["text"] for line in before["lines"]], [line["text"] for line in after["lines"]]):
+            if i is not None and j is not None:
+                pairs.append((f"seg{n}.l{i + 1}", before["lines"][i], after["lines"][j]))
+    pairs += [(f"short{n}.hook", before["hook"], after["hook"])
+              for n, (before, after) in enumerate(zip(old["shorts"], new["shorts"]), 1)]
+    out = []
+    for line, before, after in pairs:
+        if before["text"] != after["text"]:
+            continue
+        label = timed_script.line_label(line)
+        if before["sources"] != after["sources"]:
+            out.append(_difference(line, after["text"], before["text"],
+                                   f"{label}: the doc has {_tags(after)}; the Timed Script has {_tags(before)}."))
+        if bool(before.get("conjecture")) != bool(after.get("conjecture")):
+            marked = "marks it a conjecture" if after.get("conjecture") else "no longer marks it a conjecture"
+            out.append(_difference(line, after["text"], before["text"], f"{label}: the doc {marked}."))
+    for i, j in _align([item["question"] for item in old["follow_ups"]], [item["question"] for item in new["follow_ups"]]):
+        if i is not None and j is not None and old["follow_ups"][i]["drawn_from"] != new["follow_ups"][j]["drawn_from"]:
+            item = new["follow_ups"][j]
+            out.append(_difference(None, item["question"], old["follow_ups"][i]["question"],
+                                   f'The Follow-up candidate "{item["question"]}" is drawn from '
+                                   f'{timed_script.DRAWN_FROM[item["drawn_from"]]} in the doc.'))
+    return out
+
+
+def _tags(item: dict) -> str:
+    return f"[{', '.join(item['sources'])}]" if item["sources"] else "no Source tag"
+
+
+def _difference(line: str | None, says: str | None, script_says: str | None, note: str) -> dict:
+    return {"copy": "Production Doc", "line": line, "says": says, "script": script_says, "note": note}
 
 
 def _segment_problems(record: dict, words: dict) -> list[str]:

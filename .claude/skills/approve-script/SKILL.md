@@ -18,7 +18,7 @@ The creator typed `/approve-script $ARGUMENTS`. This command is one of the two w
    ```
 
 3. Report the command's output line to the creator as it is. On exit code 1, report the error; nothing was recorded.
-4. On success, remind the creator that approving locks the wording. From now on the words change only after they reopen the script (`/reopen-script P###`), or, once the Narration is made, by adopting the words they said (`/adopt-wording`). Edits they make in the Production Doc now wait there until a reopen.
+4. On success, remind the creator that approving locks the wording. From now on the words change only after they reopen the script (`/reopen-script P###`), or, once the Narration is made, by adopting the words they said (`/adopt-wording`). Edits they make in the Production Doc's `## Timed Script`, still the one place the words are edited, now wait there until a reopen; the Reading Sheet made next is a generated copy, and edits there do nothing.
 
 ## When the yes comes in chat
 

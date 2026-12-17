@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 
-from media_pipeline import estimates, pace_sample, style_guide, timed_script
+from media_pipeline import copies, estimates, pace_sample, style_guide, timed_script
 from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import read_text_exact, write_text_atomic
@@ -46,10 +46,15 @@ def prepare(paths: Paths, production: Production) -> dict:
     }
 
 
-def write(paths: Paths, production: Production, script, flag=None) -> dict:
+def write(paths: Paths, production: Production, script, flag=None, *, importing: bool = False) -> dict:
     """Check the whole Timed Script, then record it: registry first, then timed-script.json, then the doc.
     `flag`, given the record built, returns more flags for it (`script import` flags the lines new
-    to the creator's edit); each flagged line is marked as the record's own flags mark it."""
+    to the creator's edit); each flagged line is marked as the record's own flags mark it.
+    Refused, writing nothing, when the doc's `## Timed Script` holds changes the creator made that
+    writing it again would lose (`script_edits.keep`); `importing` says this write reads their
+    words back (`script import`)."""
+    from media_pipeline import script_edits  # imported here, not at the top: script_edits imports this module
+
     brief = _check_ready(paths, production)
     doc_text = _doc_text(paths, production)
     inputs = estimates.load(paths)
@@ -72,6 +77,8 @@ def write(paths: Paths, production: Production, script, flag=None) -> dict:
     )
     if flag is not None:
         _add_flags(record, flag(record))
+    body = timed_script.render(record, inputs)
+    script_edits.keep(paths, production, doc_text, body, importing=importing)
     registry = Registry.load(paths.registry)
     registry.record_script(production.code, at, record["estimated_seconds"], len(record["flags"]))
     registry.save()
@@ -80,8 +87,9 @@ def write(paths: Paths, production: Production, script, flag=None) -> dict:
     )
     write_text_atomic(
         paths.production_doc(production.code),
-        replace_section(refresh_header(doc_text, production.code), SECTION, timed_script.render(record, inputs)),
+        replace_section(refresh_header(doc_text, production.code), SECTION, body),
     )
+    copies.remember(paths, production.code, copies.DOC, body)
     return {
         "code": production.code,
         "estimated_seconds": record["estimated_seconds"],

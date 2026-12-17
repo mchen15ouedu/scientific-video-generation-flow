@@ -376,10 +376,18 @@ def _add_narration_commands(commands) -> None:
     sheet = steps.add_parser(
         "sheet",
         help="Write the Reading Sheet beside the Production Doc: the approved Timed Script's lines and Hooks, "
-        "and how to record them (rewritten each run; needs Script Approval)",
+        "and how to record them (needs Script Approval; refused rather than lose changes made in the sheet)",
     )
     sheet.add_argument("code", help="Production code, such as P001")
     sheet.set_defaults(handler=_narration_sheet)
+
+    check = steps.add_parser(
+        "check",
+        help="Before recording: list every difference between the Reading Sheet, the Production Doc's words and "
+        "the Timed Script the Narration is matched to, as JSON",
+    )
+    check.add_argument("code", help="Production code, such as P001")
+    check.set_defaults(handler=_narration_check)
 
     process = steps.add_parser(
         "process",
@@ -418,6 +426,12 @@ def _narration_list(args) -> int:
 def _narration_sheet(args) -> int:
     paths, production = _production(args.code)
     _print_json(reading_sheet.write(paths, production))
+    return 0
+
+
+def _narration_check(args) -> int:
+    paths, production = _production(args.code)
+    _print_json(script_edits.check(paths, production))
     return 0
 
 

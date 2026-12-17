@@ -99,8 +99,8 @@ The folder where the creator puts Narration recordings, each named after its Pro
 _Avoid_: Inbox, upload folder
 
 **Reading Sheet**:
-The page the creator reads aloud while recording: an approved Timed Script's lines, numbered per Segment, and its Hooks, with nothing else. Generated beside the Production Doc and never edited; the script's words are edited in the doc's Timed Script.
-_Avoid_: Teleprompter, script printout, cue sheet
+The page the creator reads aloud while recording: an approved Timed Script's lines, numbered per Segment, and its Hooks, with nothing else. After a reopen, while lines wait to be recorded again, it holds only those. Generated beside the Production Doc and read-only, the one sheet to read from; the script's words are edited in the doc's Timed Script, the one place they are edited.
+_Avoid_: Teleprompter, script printout, cue sheet, edit sheet, changed-lines sheet
 
 **Pace Sample**:
 About a minute of the creator reading a fixed paragraph, put in the Narration Drop as `pace-sample.*` before the first Timed Script. It is measured the way Narration is, and its pace times every Timed Script until a Narration has been measured.

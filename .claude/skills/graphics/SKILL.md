@@ -2,7 +2,7 @@
 name: graphics
 description: Graphics stage. Builds a Production's chart and map Shots from the datasets its Research Brief names, natively in 16:9 and 9:16, right after Script Approval (maps outline basins by their USGS watershed boundaries, never boxes), and records them in the Production Doc, then writes the Reading Sheet the creator records from. Use when asked to build a Production's graphics, charts or maps, and as the step after Script Approval in the morning run.
 argument-hint: "[P###]"
-allowed-tools: Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline graphics *), Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline narration sheet *), Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline status*), Read
+allowed-tools: Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline graphics *), Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline narration sheet *), Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline narration check *), Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline status*), Read
 ---
 
 # Graphics
@@ -109,8 +109,18 @@ First write each Production's Reading Sheet, the approved script's lines and Hoo
 C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline narration sheet P###
 ```
 
-It prints the `sheet` path (beside the Production Doc) and the Narration Drop (`drop`), which it creates. Running it again rewrites the sheet. After a reopen, while the Narration is stale, it also prints `changed_lines`: a second sheet of only the lines no kept take holds (`lines`), and how many lines keep their takes (`kept`). Tell the creator to record only those lines, into a new file in the Drop.
+It prints the `sheet` path (beside the Production Doc) and the Narration Drop (`drop`), which it creates. Running it again writes the sheet again. After a reopen, while the Narration is stale, it also prints `changed_lines`: the sheet then holds only the lines no kept take holds (`lines`), and `kept` says how many lines keep their takes. Tell the creator to record only those lines, into a new file in the Drop.
 
-Tell the creator, per Production, briefly: each graphic built (Shot, what it shows, its Source), and each Shot skipped with its reason, saying it shows a title card instead and is flagged for Release Approval. Then each line or finding that says more than its data shows (step 5): the line, its words, and what the data shows. The stills are linked in the doc's `## Graphics` section. Then say where the Reading Sheet is (`sheet`), that the Narration waits for their recording in the Drop (`drop`), and that the sheet is a generated copy: the script's words are edited in the doc's `## Timed Script`, not in the sheet. Done when the creator has the report and the sheet's path.
+Exit code 1 with "Reading Sheet was changed since it was written" means the creator changed the sheet, and writing it again would lose the change. It lists each one beside the Timed Script's words. Pass them on: edits in the sheet do nothing, and a change they want goes in the doc's `## Timed Script` after a reopen. Never delete the sheet yourself to get past it; only the creator decides to drop their changes.
+
+Then check every copy the creator reads from or edits against the Timed Script:
+
+```bash
+C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline narration check P###
+```
+
+It prints `ready`, each difference (`differences`: its `copy`, `line`, what the copy `says`, what the Timed Script says as `script`, and a `note`), and `next`. A difference in the `Production Doc` is an edit not yet in the approved Timed Script. Tell the creator each `note` before they record, since the Narration is matched to the Timed Script's words.
+
+Tell the creator, per Production, briefly: each graphic built (Shot, what it shows, its Source), and each Shot skipped with its reason, saying it shows a title card instead and is flagged for Release Approval. Then each line or finding that says more than its data shows (step 5): the line, its words, and what the data shows. The stills are linked in the doc's `## Graphics` section. Then say where the Reading Sheet is (`sheet`), that the Narration waits for their recording in the Drop (`drop`), and that the sheet is a generated copy: the script's words are edited in one place, the doc's `## Timed Script`, not in the sheet. Give any differences `narration check` listed. Done when the creator has the report and the sheet's path.
 
 Never edit the Research Brief, the Timed Script or the doc yourself.
