@@ -8,7 +8,8 @@ import json
 
 import pytest
 from samples import doc_of, sections
-from script_samples import approve_style_guide, filler, line, researched_p001, valid_script, write_script
+from research_samples import valid_brief
+from script_samples import approve_style_guide, filler, line, researched_p001, valid_script, write_file, write_script
 
 
 @pytest.fixture
@@ -219,6 +220,35 @@ def follow_up_from_an_unknown_place(script):
     script["follow_ups"][1]["drawn_from"] = "my notes"
 
 
+# The Reveal.
+
+
+def no_reveal_line(script):
+    for item in (segment(script, "seg2")["lines"][2], segment(script, "seg7")["lines"][0]):
+        del item["reveal"]
+
+
+def reveal_line_without_a_source(script):
+    segment(script, "seg7")["lines"][0].update(sources=[], factual=False)
+
+
+def reveal_hook_without_a_source(script):
+    script["shorts"][0]["hook"].update(sources=[], factual=False)
+
+
+def reveal_line_marked_as_a_conjecture(script):
+    segment(script, "seg2")["lines"][2].update(conjecture=True, factual=False)
+
+
+def no_short_opens_on_the_reveal(script):
+    del script["shorts"][0]["hook"]["reveal"]
+
+
+def reveal_hook_on_a_short_that_never_lands_it(script):
+    del script["shorts"][0]["hook"]["reveal"]
+    script["shorts"][1]["hook"]["reveal"] = True  # Short 2 covers seg4, which holds no Reveal line
+
+
 def assert_refused_and_nothing_written(workspace, result, *expected_in_error):
     assert result.exit_code == 1
     for text in expected_in_error:
@@ -268,6 +298,12 @@ def assert_refused_and_nothing_written(workspace, result, *expected_in_error):
         (follow_ups_mostly_new, ["Only 2 of 4", "What the evidence doesn't say"]),
         (follow_up_not_a_question, ["follow-up 1", "ending in '?'"]),
         (follow_up_from_an_unknown_place, ["follow-up 2", "'my notes'"]),
+        (no_reveal_line, ["no Reveal line", "the Research Brief's Reveal", '"reveal": true']),
+        (reveal_line_without_a_source, ["seg7 line 1", "the Reveal", "Source IDs"]),
+        (reveal_hook_without_a_source, ["Short 1 hook", "the Reveal", "Source IDs"]),
+        (reveal_line_marked_as_a_conjecture, ["seg2 line 3", "the Reveal", "not a conjecture"]),
+        (no_short_opens_on_the_reveal, ["No Short is built on the Reveal", "Hook"]),
+        (reveal_hook_on_a_short_that_never_lands_it, ["No Short is built on the Reveal", "Segment"]),
     ],
     ids=lambda value: getattr(value, "__name__", None),
 )
@@ -317,13 +353,13 @@ def test_a_factual_sentence_without_a_source_id_is_flagged_in_the_doc_not_refuse
 def test_a_sentence_with_a_number_but_no_source_id_is_flagged_even_if_not_marked_factual(ready):
     script = valid_script()
     segment(script, "seg7")["shots"][0]["direction"] = "Floodwater over a riverbank."
-    script["shorts"][0]["hook"] = line("About 90 percent of rivers bend, and here is why.")
+    script["shorts"][1]["hook"] = line("About 90 percent of rivers bend, and here is why.")
 
     write_script(ready, script)
 
     assert timed_script_json(ready)["flags"] == [
         {
-            "line": "short1.hook",
+            "line": "short2.hook",
             "text": "About 90 percent of rivers bend, and here is why.",
             "reason": "Has a number but cites no Source ID; if it states a fact, cite the Source.",
         }
@@ -388,6 +424,102 @@ def test_a_conjecture_is_not_a_fact(ready):
     result = write_script(ready, script)
 
     assert_refused_and_nothing_written(ready, result, "seg4 line 7", "a conjecture isn't a fact", "factual")
+
+
+# The Reveal: the belief a viewer likely holds, corrected by the evidence, called back at the close.
+
+
+def test_the_reveal_lines_are_recorded_with_their_sources_and_labelled_in_the_doc(ready):
+    result = write_script(ready, valid_script())
+
+    assert result.exit_code == 0, result.err
+    record = timed_script_json(ready)
+    assert record["segments"][1]["lines"][2] == {
+        "id": "seg2.l3", "text": "So a river bends because every bend keeps making itself bigger.",
+        "factual": True, "reveal": True, "sources": ["S1", "S4"], "words": 11,
+    }
+    assert "reveal" not in record["segments"][1]["lines"][0]
+    assert record["shorts"][0]["hook"]["reveal"] is True
+    text = timed_script_section(ready)
+    assert "3. So a river bends because every bend keeps making itself bigger. [S1, S4] _(the Reveal)_\n" in text
+    assert "   Hook: Rivers almost never run straight, and the reason is hiding in every bend. [S4] _(the Reveal)_\n" in (
+        text
+    )
+
+
+def test_a_script_that_never_calls_back_to_the_reveal_in_its_closing_segment_is_flagged(ready):
+    script = valid_script()
+    del segment(script, "seg7")["lines"][0]["reveal"]
+
+    result = write_script(ready, script)
+
+    assert result.exit_code == 0, result.err
+    assert timed_script_json(ready)["flags"] == [{
+        "segment": "seg7",
+        "text": "Coming up next",
+        "reason": "The closing Segment never comes back to the Reveal: close on it, in a line marked \"reveal\": true.",
+    }]
+    text = timed_script_section(ready)
+    assert "1 Segment flagged" in text
+    assert "- Segment 7: Coming up next _The closing Segment never comes back to the Reveal" in text
+
+
+def found_no_reveal(workspace):
+    """Research found no Reveal for P001 and said why (written over the sample brief, before any script)."""
+    brief = valid_brief()
+    link = brief["chain"][4]
+    del link["belief"], link["correction"]
+    link["no_reveal"] = "The Sources agree with what a viewer would assume about bends."
+    result = workspace.run("research", "write", "P001", write_file(workspace, "brief.json", json.dumps(brief)))
+    assert result.exit_code == 0, result.err
+
+
+def without_reveal_marks(script):
+    for item in [*(item for s in script["segments"] for item in s["lines"]), *(s["hook"] for s in script["shorts"])]:
+        item.pop("reveal", None)
+    return script
+
+
+def test_when_research_found_no_reveal_the_script_has_none_and_is_flagged_for_the_creator_to_decide(ready):
+    found_no_reveal(ready)
+
+    result = write_script(ready, without_reveal_marks(valid_script()))
+
+    assert result.exit_code == 0, result.err
+    assert timed_script_json(ready)["flags"] == [{
+        "script": "P001",
+        "text": "The Sources agree with what a viewer would assume about bends.",
+        "reason": "The Research Brief found no Reveal, so the script has none. You decide whether to go ahead "
+                  "without one: approve it as it is, or ask for more research.",
+    }]
+    text = timed_script_section(ready)
+    assert "no Reveal (yours to decide), no sentences flagged" in text
+    assert ("**No Reveal.** The Sources agree with what a viewer would assume about bends. _The Research Brief found "
+            "no Reveal, so the script has none. You decide whether to go ahead without one") in text
+    assert ready.run("status", "P001").json()["script"]["flagged"] == 1
+
+
+def test_a_line_saying_what_most_people_think_with_no_source_is_flagged(ready):
+    script = valid_script()
+    segment(script, "seg1")["lines"][1] = line("Most people think rivers bend to dodge the rocks in their way.")
+
+    result = write_script(ready, script)
+
+    assert result.exit_code == 0, result.err
+    assert timed_script_json(ready)["flags"] == [{
+        "line": "seg1.l2",
+        "text": "Most people think rivers bend to dodge the rocks in their way.",
+        "reason": "Says what most people think, with no Source: frame it as the viewer's own assumption "
+                  "(\"you'd think ...\"), or cite the survey that shows it.",
+    }]
+
+
+def test_when_research_found_no_reveal_no_line_is_marked_as_one(ready):
+    found_no_reveal(ready)
+
+    result = write_script(ready, valid_script())
+
+    assert_refused_and_nothing_written(ready, result, "found no Reveal", "The Sources agree", '"reveal": true')
 
 
 # The chain of questions: each evidence Segment asks one in its title and ends on a conjecture.
@@ -504,7 +636,7 @@ def test_each_segment_shows_its_target_times_visual_direction_and_the_source_ids
         "\n"
         "1. Water runs fastest on the outside of a bend, so it wears that bank away while sand piles up on the inside. [S4]\n"
         "2. Over the years, each bend grows and creeps sideways. [S1]\n"
-        "3. So a river bends because every bend keeps making itself bigger. [S1, S4]\n"
+        "3. So a river bends because every bend keeps making itself bigger. [S1, S4] _(the Reveal)_\n"
     ) in text
     assert (
         "- Visual: lines 1–4 · AI Shot: Stylised animation of a river loop pinching off into an oxbow lake; "
@@ -542,7 +674,7 @@ def test_the_hooks_for_the_three_shorts_come_after_the_segments_with_the_segment
     assert (
         "1. **Short 1** · Segments 1 (Why do rivers bend?), 2 (The short answer) · \"Why do rivers meander?\" "
         "· about 0:34\n"
-        "   Hook: Rivers almost never run straight, and the reason is hiding in every bend. [S4]\n"
+        "   Hook: Rivers almost never run straight, and the reason is hiding in every bend. [S4] _(the Reveal)_\n"
         "2. **Short 2** · Segment 4 (Do plants hold the banks?) · \"How much do plants slow a river down?\" "
         "· about 0:46\n"
         "   Hook: Plants can slow a wandering river about tenfold. [S3]\n"

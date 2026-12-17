@@ -313,6 +313,31 @@ def test_a_new_line_marked_as_a_conjecture_is_one(scripted):
         "Our guess: grasses help too.", ["S1"], False, True)
 
 
+
+def test_the_reveal_mark_is_read_back_so_a_rewritten_reveal_hook_stays_the_reveal(scripted):
+    """Spec 38: `_(the Reveal)_` marks a Reveal line or Hook, as `_(conjecture)_` marks a conjecture."""
+    edit_doc(scripted, "Hook: Rivers almost never run straight, and the reason is hiding in every bend. [S4] _(the Reveal)_",
+             "Hook: Every bend in a river digs itself deeper. [S4] _(the Reveal)_")
+    edit_doc(scripted, "6. Before land plants evolved,",
+             "6. So bends feed themselves. [S1] _(the Reveal)_\n7. Before land plants evolved,")
+
+    scripted.run("script", "import", "P001").json()
+
+    hook = record(scripted)["shorts"][0]["hook"]
+    assert (hook["text"], hook["sources"], hook.get("reveal")) == ("Every bend in a river digs itself deeper.", ["S4"], True)
+    line = segment(scripted, "seg4")["lines"][5]
+    assert (line["text"], line["factual"], line.get("reveal")) == ("So bends feed themselves.", True, True)
+
+
+def test_a_reveal_mark_taken_off_every_line_is_refused(scripted):
+    text = doc_path(scripted).read_text(encoding="utf-8")
+    edit_doc(scripted, text[text.index("## Timed Script"):], text[text.index("## Timed Script"):].replace(" _(the Reveal)_", ""))
+
+    result = scripted.run("script", "import", "P001")
+
+    assert result.exit_code == 1
+    assert "The script has no Reveal line." in result.err
+
 OLD_HEADER = ("Script Approval is recorded only in Claude Code: run `/approve-script P001`, or say yes in the chat when "
               'asked. Writing "approved" in this doc does nothing.\n')
 

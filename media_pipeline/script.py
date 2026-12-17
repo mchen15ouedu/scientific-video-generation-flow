@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 
-from media_pipeline import estimates, pace_sample, style_guide, timed_script
+from media_pipeline import estimates, pace_sample, research_brief, style_guide, timed_script
 from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import read_text_exact, write_text_atomic
@@ -53,11 +53,13 @@ def write(paths: Paths, production: Production, script, flag=None) -> dict:
     brief = _check_ready(paths, production)
     doc_text = _doc_text(paths, production)
     inputs = estimates.load(paths)
+    reveal = research_brief.reveal(brief)
     found = timed_script.check(
         script,
         source_ids={source["id"] for source in brief["sources"]},
         peg_ids={peg["id"] for peg in brief.get("news_pegs", [])},
         pace=inputs.pace,
+        reveal=reveal,
     )
     if found:
         raise PipelineError("Timed Script refused, nothing written:\n  - " + "\n  - ".join(found))
@@ -69,6 +71,7 @@ def write(paths: Paths, production: Production, script, flag=None) -> dict:
         estimates=inputs,
         at=at,
         style_guide=style_guide.gate(paths)["approval"],
+        reveal=reveal,
     )
     if flag is not None:
         _add_flags(record, flag(record))

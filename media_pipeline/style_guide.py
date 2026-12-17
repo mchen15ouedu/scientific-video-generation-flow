@@ -34,7 +34,14 @@ RULES = {
         # Spec 36: the conjecture each evidence Segment ends on.
         "a conjecture is marked as one (\"Our conjecture: ...\") and names the Sources it rests on"
     ),
-    "Closing takeaway": "one closing takeaway",
+    # Spec 38: the belief the evidence overturns, which the video sets up, corrects and closes on.
+    "Reveal": (
+        "every video flips one belief a viewer likely holds, framed as the viewer's own assumption (\"you'd think\"), "
+        "never \"most people think\" unless a survey is its Source; set it up early, often in the opening scene; "
+        "land the correction in its own short beat with a callback, at the evidence's own size; close on it as the "
+        "takeaway a viewer would repeat to a friend"
+    ),
+    "Closing takeaway": "one closing takeaway: the Reveal",
     "Structure": (
         # The creator's decision of 2026-12-16 ("Stakes, then Question") and spec 36's chain of questions.
         "an opening on the stakes, then the Question, and the short answer within 30 s (about 75 words in all); "

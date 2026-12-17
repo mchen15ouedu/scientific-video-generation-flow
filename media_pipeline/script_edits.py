@@ -3,8 +3,8 @@
 The one copy of the words the creator edits is the Production Doc's `## Timed Script` section
 (the creator, 2026-12-16: "Production Doc"; ADR 0008). What they edit there: each Segment's
 title (its `####` heading), its numbered lines with their Source tags (`[S2, S3]`) and
-`_(conjecture)_` marks, the Hooks, the questions of Shorts 2 and 3 (Short 1 asks the
-Production's own Question) and the Follow-up candidates. The rest
+`_(conjecture)_` and `_(the Reveal)_` marks (spec 38), the Hooks, the questions of Shorts 2
+and 3 (Short 1 asks the Production's own Question) and the Follow-up candidates. The rest
 of the section (the summary, the flags, the question chain, the visuals, the timings and the
 cost) and the Reading Sheet are generated from timed-script.json and rewritten each time.
 
@@ -71,8 +71,8 @@ def read(doc_text: str) -> dict:
     """The words the creator edits, from a Production Doc's `## Timed Script` section:
     `segments` [{"number", "title", "lines"}], `shorts` [{"number", "question", "hook"}] and
     `follow_ups` [{"question", "drawn_from"}]. A line or Hook is {"text", "sources",
-    "conjecture"}; `question` and `drawn_from` are None where the doc gives none. Refused with
-    every problem found when the section can't be read."""
+    "conjecture", "reveal"}; `question` and `drawn_from` are None where the doc gives none.
+    Refused with every problem found when the section can't be read."""
     if not has_section(doc_text, script.SECTION):
         raise PipelineError(f"The Production Doc has no '## {script.SECTION}' heading; put it back. Nothing written.")
     parts = _parts(section_body(doc_text, script.SECTION))
@@ -145,7 +145,7 @@ def _line(raw: str) -> dict:
     marks = [mark.strip().lower() for mark in MARK.findall(without_flag)]
     sources = list(dict.fromkeys(cite.strip() for tags in TAGS.findall(without_flag) for cite in tags.split(",")))
     return {"text": _plain(TAGS.sub("", MARK.sub("", without_flag))), "sources": sources,
-            "conjecture": "conjecture" in marks}
+            "conjecture": "conjecture" in marks, "reveal": "the reveal" in marks}
 
 
 def _plain(text: str) -> str:
@@ -345,17 +345,22 @@ class _Edit:
             line |= {"conjecture": True, "factual": False}
         else:
             line.pop("conjecture", None)
+        if mine["reveal"]:
+            line["reveal"] = True
+        else:
+            line.pop("reveal", None)
         if mine["text"] != before["text"]:
             entry = {"line": line_id, "from": before["text"], "to": mine["text"]}
             self.changes["lines"]["edited"].append(entry if was == line_id else {**entry, "was": was})
         return line
 
     def _new(self, line_id: str, mine: dict) -> dict:
-        """A line the creator added: a fact when they tagged its Source, a conjecture when marked."""
+        """A line the creator added: a fact when they tagged its Source, a conjecture or the Reveal when marked."""
         self.fresh.add(line_id)
         line = {"text": mine["text"], "factual": bool(mine["sources"]) and not mine["conjecture"],
                 "sources": mine["sources"]}
-        return line | {"conjecture": True} if mine["conjecture"] else line
+        marks = {"conjecture": mine["conjecture"], "reveal": mine["reveal"]}
+        return line | {mark: True for mark, given in marks.items() if given}
 
     def flags(self, built: dict, brief: dict) -> list[dict]:
         """For the record built from the edit, beyond its own flags: each new line with no Source

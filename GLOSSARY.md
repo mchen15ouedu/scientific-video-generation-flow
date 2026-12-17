@@ -57,8 +57,12 @@ A news story or social-media post that makes a video timely. It is never used to
 _Avoid_: Hook Source, Source (when meaning news)
 
 **Question Chain**:
-The ordered sub-questions research plans from a Question before it searches: what it would take, the mechanism, the objections a viewer would raise, the consequences, and each hypothesis the creator wrote in the Idea. Each link names the Sources that answer it, or says none was found. The Master's evidence Segments tell it, one question each.
+The ordered sub-questions research plans from a Question before it searches: what it would take, the mechanism, the objections a viewer would raise, the consequences, each hypothesis the creator wrote in the Idea, and the Reveal. Each link names the Sources that answer it, or says none was found. The Master's evidence Segments tell it, one question each.
 _Avoid_: Outline, research plan, Thread (a Thread links Productions)
+
+**Reveal**:
+The one belief a general viewer likely holds about a Production's topic that the evidence overturns or seriously corrects, with the correction at the evidence's own size. Research finds it as a link of the Question Chain. The Master sets it up early, lands the correction in its own beat and closes on it, and one Short opens on it as its Hook.
+_Avoid_: Myth, misconception, twist (the short answer's framing), hook (a Hook opens a Short)
 
 ### Scripting
 

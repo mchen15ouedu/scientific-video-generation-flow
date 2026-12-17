@@ -170,6 +170,10 @@ def valid_brief() -> dict:
             {"question": "What would it take for a bend to stop growing?", "kind": "condition", "sources": ["S2"]},
             {"question": "Don't plant roots hold riverbanks in place?", "kind": "objection", "sources": ["S1", "S3"]},
             {"question": "How far can a bend move in a lifetime?", "kind": "consequence", "sources": ["S5"]},
+            # The Reveal: a belief a general viewer likely holds, and the evidence's correction of it.
+            {"question": "Do rivers bend to get around rocks and hills in their way?", "kind": "reveal",
+             "sources": ["S4", "S1"], "belief": "A river bends to go around rocks and hills in its way.",
+             "correction": "Bends grow on their own: fast water wears away the outer bank while sand builds up inside."},
         ],
         "claims": [
             {"claim": "River bends migrate as the outer bank erodes and the inner bank builds up.", "sources": ["S1", "S4"]},

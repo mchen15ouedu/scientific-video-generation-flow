@@ -11,6 +11,11 @@ Source IDs that answer it, or says no Source was found, which the doc lists as a
 A hypothesis link also carries its verdict, shown near the top of the doc. A new kind
 of link is one entry in `CHAIN_KINDS`.
 
+The Reveal is one link of the chain (kind `reveal`): research asks "what does everyone
+assume here, and is it right?". The link holds the `belief` a general viewer likely holds,
+the evidence's `correction` and the Sources that show it, or `no_reveal`, why none was
+found. `reveal` gives it to the script stage; the doc shows it near the top.
+
 An `agency-dataset` Source that names a series a Graphics provider serves (a tide station,
 a USGS monitoring location, Climate at a Glance, NASA POWER: `datasets.datasets_named`)
 needs a logged `research dataset` fetch of that series, so its finding rests on the data.
@@ -36,7 +41,7 @@ FIELDS = {
     },
     "chain link": {
         "question": (True, str), "kind": (True, str), "sources": (True, list), "no_source_found": (False, bool),
-        "verdict": (False, str),
+        "verdict": (False, str), "belief": (False, str), "correction": (False, str), "no_reveal": (False, str),
     },
     "source": {
         "id": (True, str), "type": (True, str), "citation": (True, str), "doi": (False, str),
@@ -78,7 +83,12 @@ CHAIN_KINDS = {
     "objection": "a viewer's objection",
     "consequence": "a consequence",
     "hypothesis": "your hypothesis",
+    "reveal": "the Reveal",
 }
+REVEAL_FIELDS = ("belief", "correction", "no_reveal")  # only the Reveal link has these
+# When research found no Reveal, the creator decides whether to go ahead: the doc says so, and so does the script.
+NO_REVEAL_DECISION = ("You decide whether to go ahead without one: the Timed Script will say so, and your Script "
+                      "Approval is your yes.")
 # A hypothesis link's verdict -> how the doc shows it. Untested means no Source found.
 VERDICTS = {"supported": "Supported", "contradicted": "Contradicted", "untested": "Untested"}
 
@@ -375,6 +385,39 @@ def _chain_problems(chain: list[dict], source_ids: set[str], peg_ids: set[str]) 
         elif link["sources"] and no_source:
             found.append(f"{where} lists Sources and sets no_source_found; give one or the other, not both.")
         found += _verdict_problems(link, where)
+    found += _reveal_problems(chain)
+    return found
+
+
+def _reveal_problems(chain: list[dict]) -> list[str]:
+    """The chain has one Reveal link, or says why research found none."""
+    found = []
+    reveals = 0
+    for number, link in enumerate(chain, 1):
+        where = f"chain link {number}"
+        given = [field for field in REVEAL_FIELDS if field in link]
+        if link["kind"] != "reveal":
+            if given:
+                found.append(f"{where}: only the Reveal link has {', '.join(given)}; leave it out.")
+            continue
+        reveals += 1
+        if "no_reveal" in link and ("belief" in link or "correction" in link):
+            found.append(f"{where} is the Reveal: give its belief and correction, or no_reveal, not both.")
+        elif "no_reveal" not in link and not ("belief" in link and "correction" in link):
+            found.append(f"{where} is the Reveal: give the belief and correction, both, or no_reveal saying why "
+                         "none was found.")
+        elif "no_reveal" not in link and not link["sources"]:
+            found.append(f"{where} is the Reveal, so its correction needs the Sources that show it. With none, set "
+                         "no_reveal to why none was found instead.")
+        found += [f"{where}: {field} must be one non-empty line." for field in given if not _one_line(link[field])]
+    if not reveals:
+        found.append(
+            "The question chain has no Reveal. Add a link of kind reveal asking what a viewer would assume here and "
+            "whether it's right, with the belief, the evidence's correction and the Sources that show it, or "
+            "no_reveal saying why none was found (the research skill, step 3)."
+        )
+    elif reveals > 1:
+        found.append(f"The question chain has {reveals} Reveal links; a Production flips one belief, so keep one.")
     return found
 
 
@@ -516,6 +559,7 @@ def render(brief: dict, at: str) -> str:
         _creator_line(creator_entries),
         "",
         *_hypothesis_lines(brief["chain"]),
+        *_reveal_lines(brief["chain"]),
         *_chain_lines(brief["chain"]),
         "### Sources",
         "",
@@ -539,6 +583,8 @@ def render(brief: dict, at: str) -> str:
     gaps["limits"] = gaps["limits"] + [
         f"No Source found: {link['question']}" for link in brief["chain"] if link.get("no_source_found")
     ]
+    if "none_found" in reveal(brief):
+        gaps["limits"].append(f"No Reveal found: {reveal(brief)['none_found']}")
     lines += ["### What the evidence doesn't say", ""]
     for key, label, empty in (
         ("limits", "Limits", None),
@@ -567,6 +613,35 @@ def _hypothesis_lines(chain: list[dict]) -> list[str]:
     for link in tested:
         evidence = f"Sources: {', '.join(link['sources'])}." if link["sources"] else "No Source found."
         lines.append(f"- **{VERDICTS[link['verdict']]}.** {link['question']} _{evidence}_")
+    return [*lines, ""]
+
+
+def reveal(brief: dict) -> dict:
+    """The Brief's Reveal: `belief`, `correction` and `sources`, or `none_found` (why) when research
+    found none. Empty for a Brief written before the Reveal, which records neither."""
+    link = next((link for link in brief.get("chain", []) if link.get("kind") == "reveal"), None)
+    if link is None:
+        return {}
+    if "no_reveal" in link:
+        return {"none_found": link["no_reveal"].strip()}
+    return {"belief": link["belief"].strip(), "correction": link["correction"].strip(),
+            "sources": list(link["sources"])}
+
+
+def _reveal_lines(chain: list[dict]) -> list[str]:
+    """The Reveal near the top of the brief: the belief a viewer likely holds and the evidence's correction."""
+    found = reveal({"chain": chain})
+    if "none_found" in found:
+        return ["### The Reveal", "", f"**No Reveal found.** {found['none_found']} {NO_REVEAL_DECISION}", ""]
+    lines = [
+        "### The Reveal",
+        "",
+        "_The belief a viewer likely holds that the evidence corrects. The script sets it up, lands the correction in "
+        "its own beat and closes on it._",
+        "",
+        f"- **You'd think:** {found['belief']}",
+        f"- **The evidence:** {found['correction']} _Sources: {', '.join(found['sources'])}._",
+    ]
     return [*lines, ""]
 
 
