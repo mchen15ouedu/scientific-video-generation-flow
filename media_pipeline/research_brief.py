@@ -10,6 +10,11 @@ consequences, and each hypothesis the creator wrote in the Idea. Each link names
 Source IDs that answer it, or says no Source was found, which the doc lists as a limit.
 A hypothesis link also carries its verdict, shown near the top of the doc. A new kind
 of link is one entry in `CHAIN_KINDS`.
+
+An `agency-dataset` Source that names a series a Graphics provider serves (a tide station,
+a USGS monitoring location, Climate at a Glance, NASA POWER: `datasets.datasets_named`)
+needs a logged `research dataset` fetch of that series, so its finding rests on the data.
+That fetch also counts as reading the dataset in full.
 """
 
 from __future__ import annotations
@@ -17,6 +22,7 @@ from __future__ import annotations
 import re
 from urllib.parse import urlsplit
 
+from media_pipeline import datasets
 from media_pipeline.creator_papers import DOI
 from media_pipeline.full_text import is_agency_url, not_on_agency_list
 from media_pipeline.production_doc import cell
@@ -218,6 +224,7 @@ def _source_problems(source: dict, fetched: list[dict]) -> list[str]:
         )
     elif source["full_text_read"] and not _was_fetched(source, fetched):
         found.append(_not_fetched_problem(source))
+    found += _dataset_problems(source, fetched)
 
     for field in ("link", "oa_url"):
         host = _news_host(source.get(field))
@@ -289,11 +296,45 @@ def _was_fetched(source: dict, fetched: list[dict]) -> bool:
         # A copy logged before fetch checked for placeholders and landing pages lacks `full_text`.
         return any(doi and record.get("doi") == doi and record.get("full_text") for record in fetched)
     urls = {source.get("oa_url"), source.get("link")} - {None}
-    return any((doi and record.get("doi") == doi) or record.get("url") in urls for record in fetched)
+    if any((doi and record.get("doi") == doi) or record.get("url") in urls for record in fetched):
+        return True
+    return source["type"] == "agency-dataset" and _data_was_fetched(source, fetched)
+
+
+def _data_was_fetched(source: dict, fetched: list[dict]) -> bool:
+    """Whether `research dataset` logged a fetch of a series the Source names, from its agency."""
+    return any(
+        datasets.link_is_agencys(source.get("link"), record["dataset"]["provider"])
+        and datasets.names_dataset(source, record["dataset"]["provider"], record["dataset"]["request"])
+        for record in fetched if isinstance(record.get("dataset"), dict)
+    )
+
+
+def _dataset_problems(source: dict, fetched: list[dict]) -> list[str]:
+    """An agency dataset a provider serves needs a logged fetch of its data behind its finding."""
+    if source["type"] != "agency-dataset" or not _is_web_url(source.get("link")):
+        return []
+    named = datasets.datasets_named(source)
+    if not named or _data_was_fetched(source, fetched):
+        return []
+    names = " and ".join(dict.fromkeys(datasets.dataset_name(request["provider"], request) for request in named))
+    commands = " or ".join(f"`research dataset P### {_dataset_flags(request)}`" for request in named)
+    return [
+        f"{source['id']} names {names}, a dataset `research dataset` fetches, but no fetch of its data is logged. "
+        f"Fetch it with {commands} (with any other fields it needs), and write the finding from the data it prints."
+    ]
+
+
+def _dataset_flags(request: dict) -> str:
+    """"noaa-coops --station 8518750": a provider and the fields that name its dataset, as `research dataset` takes them."""
+    return " ".join([request["provider"], *(f"--{key} {value}" for key, value in request.items() if key != "provider")])
 
 
 def _not_fetched_problem(source: dict) -> str:
     where = source["id"]
+    if source["type"] == "agency-dataset":
+        return (f"{where}: marked as read in full, but no copy of it was saved with `research fetch`, and no fetch "
+                "of its data with `research dataset`.")
     if source["type"] != "paper":
         return f"{where}: marked as read in full, but no copy of it was saved with `research fetch`."
     return (

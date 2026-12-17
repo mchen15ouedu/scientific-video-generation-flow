@@ -53,6 +53,13 @@ WBD_LAYERS = {2: 1, 4: 2, 6: 3, 8: 4, 10: 5, 12: 6}  # HUC digits -> layer of th
 WBD_OFFSET = {2: 0.01, 4: 0.005, 6: 0.002, 8: 0.001, 10: 0.0005, 12: 0.0002}  # degrees the server may simplify by
 COOPS_FIELDS = ("MSL", "MTL", "MHHW", "MHW", "MLW", "MLLW", "highest", "lowest")
 COOPS_DATUMS = ("MSL", "MLLW", "MHHW", "NAVD", "STND")
+# A station's or site's number as a Source writes it: "station 8518750", "site no. 07289000",
+# ".../monitoring-location/USGS-07289000/", "stationhome.html?id=8518750".
+NAMED_NUMBER = re.compile(
+    r"(?:\b(?:station|site|gauge|gage|monitoring[ -]location)s?\b\W{0,3}(?:(?:id|no|number)\b\W{0,3})?|[?&]id=)"
+    r"(?:USGS-)?(\d+)(?!\d)",
+    re.IGNORECASE,
+)
 POWER_PARAMETERS = ("PRECTOTCORR", "T2M", "T2M_MAX", "T2M_MIN", "RH2M", "WS2M", "ALLSKY_SFC_SW_DWN")
 
 
@@ -67,6 +74,7 @@ class Provider:
     step: str = ""  # a series' time step: "day", "month" or "year"
     named_by: str = ""  # the request field whose value a Source's citation or link must carry
     titles: tuple[str, ...] = ()  # or the names that mark a Source as this dataset; the first is shown
+    id_shape: str = ""  # for a series, the regex `named_by`'s value matches, to spot it in a Source (`datasets_named`)
 
 
 PROVIDERS = {
@@ -80,6 +88,7 @@ PROVIDERS = {
         what="Daily values at a USGS monitoring location (USGS Water Data APIs).",
         step="day",
         named_by="site",
+        id_shape=r"\d{8,15}",
     ),
     "noaa-coops": Provider(
         "NOAA", NOAA_HOSTS, "series",
@@ -91,6 +100,7 @@ PROVIDERS = {
         what="Monthly mean water levels at a NOAA tide gauge (CO-OPS), in metres.",
         step="month",
         named_by="station",
+        id_shape=r"\d{7}",
     ),
     "ncei-cag": Provider(
         "NOAA", NOAA_HOSTS, "series",
@@ -208,6 +218,27 @@ def names_dataset(source: dict, provider: str, request: dict) -> bool:
     if value and re.search(rf"(?<!\d){re.escape(value)}(?!\d)", text):
         return True
     return any(re.search(rf"(?<![a-z0-9]){re.escape(title.lower())}(?![a-z0-9])", text) for title in known.titles)
+
+
+def datasets_named(source: dict) -> list[dict]:
+    """The series a Source names, each as the part of a request that names it: a station or site
+    number after a word such as "station" or "site" (or "id=" in its link), in the provider's ID
+    shape, as {"provider": "noaa-coops", "station": "8518750"}; or a dataset's own name, as
+    {"provider": "ncei-cag"}. Only a Source linked to the provider's agency counts, so an NCEI
+    accession number or another agency's station is never taken for one."""
+    text = f"{source.get('citation') or ''} {source.get('link') or ''}"
+    numbers = list(dict.fromkeys(match.group(1) for match in NAMED_NUMBER.finditer(text)))
+    found = []
+    for name in SERIES_PROVIDERS:
+        known = PROVIDERS[name]
+        if not link_is_agencys(source.get("link"), name):
+            continue
+        if known.named_by:
+            found += [{"provider": name, known.named_by: number} for number in numbers
+                      if re.fullmatch(known.id_shape, number)]
+        elif names_dataset(source, name, {}):
+            found.append({"provider": name})
+    return found
 
 
 def dataset_name(provider: str, request: dict) -> str:

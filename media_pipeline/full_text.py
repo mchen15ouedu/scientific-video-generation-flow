@@ -381,7 +381,17 @@ def _save(paths: Paths, code: str, url: str, text: str, *, doi: str | None) -> d
     text_file = paths.research_dir(code) / f"{name[:100]}.txt"
     write_text_atomic(text_file, text + "\n")
     # full_text: the text passed the checks above; copies logged before fetch checked them lack it.
-    record = {"doi": doi, "url": url, "text_file": str(text_file), "characters": len(text), "at": now(), "full_text": True}
-    copies = [c for c in fetched_copies(paths, code) if c["text_file"] != record["text_file"]]
-    write_text_atomic(paths.research_log(code), json.dumps({"copies": [*copies, record]}, indent=2) + "\n")
+    log_copy(paths, code, {"doi": doi, "url": url, "text_file": str(text_file), "characters": len(text), "at": now(),
+                           "full_text": True})
     return {"production": code, "url": url, "text_file": str(text_file), "characters": len(text)}
+
+
+def log_copy(paths: Paths, code: str, record: dict) -> None:
+    """Log one copy research saved: a text copy (`text_file`) or a dataset's data (`data_file`, with
+    `dataset`, from `research.fetch_dataset`). It replaces any earlier record of the same file."""
+    copies = [copy for copy in fetched_copies(paths, code) if _saved_file(copy) != _saved_file(record)]
+    write_text_atomic(paths.research_log(code), json.dumps({"copies": [*copies, record]}, indent=2) + "\n")
+
+
+def _saved_file(record: dict) -> str | None:
+    return record.get("text_file") or record.get("data_file")
