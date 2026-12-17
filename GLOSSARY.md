@@ -48,6 +48,10 @@ _Avoid_: Materials, literature review, research notes
 A peer-reviewed paper, or a report or dataset from a government or scientific agency, that a factual claim rests on. Each has a Source ID.
 _Avoid_: Reference, material (a citation is how a Source is shown, not the Source itself)
 
+**Coverage**:
+What an agency dataset Source really holds: the first and last period with a value, and every period with none or too few to show. A line that says how long or how fully the record runs is checked against it.
+_Avoid_: Record length, completeness, span (a span is two dates a summary compares)
+
 **News Peg**:
 A news story or social-media post that makes a video timely. It is never used to support a factual claim.
 _Avoid_: Hook Source, Source (when meaning news)

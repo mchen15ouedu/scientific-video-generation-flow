@@ -6,12 +6,13 @@ The data services are faked behind the fake web (tests/fake_data.py); Remotion's
 renderer is faked at its door (tests/graphics_samples.py).
 """
 
+import json
 import re
 from datetime import date
 from pathlib import Path
 
 import pytest
-from fake_data import USGS
+from fake_data import COOPS, USGS
 from graphics_samples import (
     FLOW,
     asset,
@@ -24,7 +25,10 @@ from graphics_samples import (
     graphics_section,
     graphics_spec,
 )
-from script_samples import approve_style_guide, researched_p001, valid_script, write_script
+from samples import handle_sample_inbox
+from script_samples import approve_style_guide, researched_p001, valid_script, write_file, write_script
+
+from media_pipeline import graphics
 
 SIZES = {"16:9": (1920, 1080), "9:16": (1080, 1920)}
 FLOW_DATA = {"provider": "usgs-daily", "site": "07289000", "parameter": "00060", "start": "2015-01-01",
@@ -259,13 +263,7 @@ BATTERY_GAPS = {"1995", *map(str, range(2000, 2008)), *(f"2012-{month:02d}" for 
 def battery_with_gaps(workspace, openalex, data_services) -> None:
     """P001 whose S6 is The Battery's tide-gauge record, which has no 1995, no 2000 to 2007, and
     only 7 months of 2012 (too few for an annual mean)."""
-    data_services.coops_missing = set(BATTERY_GAPS)
-    brief = graphics_brief()
-    brief["sources"][5].update(
-        citation="NOAA Tides and Currents (2026). Sea level trends at The Battery, NY (station 8518750).",
-        link="https://tidesandcurrents.noaa.gov/sltrends/sltrends_station.shtml?id=8518750",
-    )
-    graphics_ready_p001(workspace, openalex, one_chart_script(), brief)
+    battery_says(workspace, openalex, data_services)
 
 
 def runs(drawn: dict) -> list[list[list[float]]]:
@@ -314,6 +312,173 @@ def test_a_gap_of_more_than_5_years_gets_a_faint_no_data_label_in_both_layouts(
         assert inside(plot, box["x"], box["y"]) and inside(plot, box["x"] + box["w"], box["y"] + box["h"])
         assert not [(x, y) for x, y in drawn["line"] if inside(box, x, y)]
         assert not [bar for bar in drawn["bars"] if overlaps(bar, box)]
+
+
+# Coverage: what each chart's data holds, so claims about the dataset can be checked against it.
+
+
+BATTERY_COVERAGE = {
+    "step": "month", "first": "1990-01", "last": "2019-12", "values": 247,  # 360 months, 113 with no value
+    "missing": [{"from": "1995-01", "to": "1995-12", "periods": 12}, {"from": "2000-01", "to": "2007-12", "periods": 96},
+                {"from": "2012-01", "to": "2012-05", "periods": 5}],
+    "dropped": [{"period": "2012", "values": 7, "of": 12}],  # under 80% of its months, so the annual mean leaves it out
+}
+
+
+def test_build_reports_each_charts_first_and_last_period_and_every_missing_or_dropped_one(
+    workspace, openalex, data_services, still_tools
+):
+    battery_with_gaps(workspace, openalex, data_services)
+
+    out = build(workspace, {"graphics": [flow_chart(data=dict(BATTERY), aggregate="annual-mean")]}).json()
+
+    assert out["report"]["seg3.shot1"]["coverage"] == BATTERY_COVERAGE
+    [shot] = graphics_record(workspace)["shots"]
+    assert shot["coverage"] == BATTERY_COVERAGE
+    row = next(line for line in graphics_section(workspace).splitlines() if line.startswith("| seg3.shot1 "))
+    assert "1990-01 to 2019-12" in row
+    assert "no data: 1995, 2000 to 2007, 2012-01 to 2012-05" in row
+    assert "left out (under 80%): 2012 (7 of 12 months)" in row
+
+
+def battery_says(workspace, openalex, data_services, *lines: str, finding: str | None = None) -> None:
+    """`battery_with_gaps`, with seg3's chart (S6, The Battery) spoken over `lines` in place of its first ones."""
+    data_services.coops_missing = set(BATTERY_GAPS)
+    brief = graphics_brief()
+    brief["sources"][5].update(
+        citation="NOAA Tides and Currents (2026). Sea level trends at The Battery, NY (station 8518750).",
+        link="https://tidesandcurrents.noaa.gov/sltrends/sltrends_station.shtml?id=8518750",
+        finding=finding or brief["sources"][5]["finding"],
+    )
+    script = one_chart_script()
+    seg3 = next(segment for segment in script["segments"] if segment["id"] == "seg3")
+    for n, text in enumerate(lines):
+        seg3["lines"][n] = {"text": text, "factual": True, "sources": ["S6"]}
+    graphics_ready_p001(workspace, openalex, script, brief)
+
+
+def test_a_line_saying_every_month_since_is_flagged_when_the_data_has_a_long_gap(
+    workspace, openalex, data_services, still_tools
+):
+    every_month = "At The Battery, a tide gauge has measured the water every month since 1990."
+    battery_says(workspace, openalex, data_services, every_month, "The gauge has run continuously since 1985.",
+                 finding="The Battery's tide gauge has measured sea level every month since 1990.")
+    script_before = (workspace.content / "productions" / "P001" / "timed-script.json").read_bytes()
+
+    out = build(workspace, {"graphics": [flow_chart(data=dict(BATTERY), aggregate="annual-mean")]}).json()
+
+    flags = out["report"]["seg3.shot1"]["checks"]["coverage"]
+    assert [(flag["where"], flag["says"]) for flag in flags] == [
+        ("Segment 3, line 1", "every month"),
+        ("Segment 3, line 2", "continuously"),
+        ("Segment 3, line 2", "since 1985"),
+        ("S6's finding", "every month"),
+    ]
+    assert flags[0]["text"] == every_month
+    assert flags[0]["data"] == "The data has no value for 1995, 2000 to 2007, 2012-01 to 2012-05."
+    assert flags[2]["data"] == "The data starts in 1990-01."
+    assert graphics_record(workspace)["shots"][0]["checks"]["coverage"] == flags
+    section = graphics_section(workspace)
+    assert ('seg3.shot1, Segment 3, line 1, says "every month", but the data has no value for 1995, 2000 to 2007, '
+            "2012-01 to 2012-05.") in section
+    assert (workspace.content / "productions" / "P001" / "timed-script.json").read_bytes() == script_before
+
+
+def test_a_quoted_change_is_checked_against_the_same_data_the_chart_plots_within_its_rounding(
+    workspace, openalex, data_services, still_tools
+):
+    # The fake's annual means rise 2 mm a year: 0.049 m on average over 1990-94, 0.099 m over 2015-19.
+    battery_says(workspace, openalex, data_services,
+                 "The water at The Battery now stands about 5 centimeters, or 2 inches, higher than in the early 1990s.",
+                 "That is about 9 centimeters higher than in 1990.")
+
+    out = build(workspace, {"graphics": [flow_chart(data=dict(BATTERY), aggregate="annual-mean")]}).json()
+
+    report = out["report"]["seg3.shot1"]
+    assert report["summary"] == {
+        "unit": "m", "step": "year", "values": 20,
+        "low": {"at": "1990", "value": 0.045}, "high": {"at": "2019", "value": 0.103},
+        "spans": [{"from": "1990", "to": "1994", "mean": 0.049, "values": 5},
+                  {"from": "2015", "to": "2019", "mean": 0.099, "values": 5}],
+        "change": 0.05, "trend_per_decade": 0.02,
+    }
+    numbers = [(n["where"], n["says"], n["kind"], n["data"], n["matches"]) for n in report["checks"]["numbers"]]
+    assert numbers == [
+        ("Segment 3, line 1", "5 centimeters", "change", 0.05, True),  # 5 ± 0.5 cm
+        ("Segment 3, line 1", "2 inches", "change", 0.05, True),  # 5.1 ± 1.3 cm
+        ("Segment 3, line 2", "9 centimeters", "change", 0.05, False),
+    ]
+    assert report["checks"]["numbers"][1]["value"] == pytest.approx(0.0508)
+    section = graphics_section(workspace)
+    assert ("seg3.shot1, Segment 3, line 2, quotes 9 centimeters (0.09 m), but the data gives 0.05 m, the change "
+            "from the 1990 to 1994 mean to the 2015 to 2019 mean: more than its rounding (± 0.005 m).") in section
+    assert "5 centimeters" not in section
+
+
+# Probe: research checks a dataset's finding against its data before the script is written.
+
+
+def files_under(root: Path) -> dict[str, bytes]:
+    return {str(path.relative_to(root)): path.read_bytes() for path in sorted(root.rglob("*")) if path.is_file()}
+
+
+def probe_spec(**extra) -> dict:
+    return {"data": dict(BATTERY), "aggregate": "annual-mean", **extra}
+
+
+def test_probe_prints_a_datasets_coverage_and_summary_values_without_stills_or_writing_anything(
+    workspace, data_services, still_tools
+):
+    data_services.coops_missing = set(BATTERY_GAPS)
+    handle_sample_inbox(workspace)  # P001 has no Research Brief yet
+    finding = ("The Battery's tide gauge has measured sea level every month since 1990, and it now stands about "
+               "4 centimeters higher than in the early 1990s.")
+    spec = write_file(workspace, "probe.json", json.dumps(probe_spec(
+        compare=[{"from": "1990", "to": "1994"}, {"from": "2010", "to": "2014"}], check=[finding])))
+    before = files_under(workspace.root)
+
+    out = workspace.run("graphics", "probe", "P001", spec).json()
+
+    assert (out["code"], out["provider"], out["dataset"], out["aggregate"]) == ("P001", "noaa-coops", "station 8518750",
+                                                                                "annual-mean")
+    assert out["url"].startswith("https://api.tidesandcurrents.noaa.gov/") and out["retrieved"]
+    assert out["coverage"] == BATTERY_COVERAGE
+    assert out["summary"]["spans"] == [{"from": "1990", "to": "1994", "mean": 0.049, "values": 5},
+                                       {"from": "2010", "to": "2014", "mean": 0.089, "values": 4}]  # 2012 left out
+    assert out["summary"]["change"] == 0.04
+    [flag] = out["checks"]["coverage"]
+    assert (flag["where"], flag["says"]) == ("text 1", "every month")
+    [number] = out["checks"]["numbers"]
+    assert (number["says"], number["kind"], number["data"], number["matches"]) == ("4 centimeters", "change", 0.04, True)
+    assert len(data_services.requests_to(COOPS)) == 1
+    assert still_tools.stills == []
+    assert files_under(workspace.root) == before
+
+
+def test_research_code_can_call_probe_directly(data_services):
+    data_services.coops_missing = set(BATTERY_GAPS)
+
+    found = graphics.probe(probe_spec())
+
+    assert found["coverage"] == BATTERY_COVERAGE
+    assert found["summary"]["spans"][0] == {"from": "1990", "to": "1994", "mean": 0.049, "values": 5}  # first 5 years
+    assert found["checks"] == {"coverage": [], "numbers": []}
+
+
+def test_a_probe_spec_with_problems_is_refused_whole_before_anything_is_fetched(workspace, data_services):
+    handle_sample_inbox(workspace)
+    spec = probe_spec(aggregate="monthly-mean", compare=[{"from": "1990", "to": "1994"}], check="every month",
+                      title="The Battery")
+    spec["data"]["station"] = "851875"
+
+    result = workspace.run("graphics", "probe", "P001", write_file(workspace, "probe.json", json.dumps(spec)))
+
+    assert result.exit_code == 1
+    assert "Nothing fetched." in result.err
+    for expected in ("unknown field 'title'", "station '851875'", "aggregate must be one of", "'compare'", "'check'"):
+        assert expected in result.err
+    assert data_services.requests_to(COOPS) == []
+    assert workspace.run("graphics", "probe", "P009", write_file(workspace, "ok.json", json.dumps(probe_spec()))).exit_code == 1
 
 
 KEEP_CLEAR_9X16 = [  # what a phone puts over a Short (brand captions' keep_clear), and the captions' band

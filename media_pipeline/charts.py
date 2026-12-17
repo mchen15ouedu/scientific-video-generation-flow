@@ -5,6 +5,10 @@
   than shown as a low bar.
 - `gaps` finds the periods missing between two values: ones the provider had no value for,
   and ones `aggregate` left out.
+- `coverage` reports what a chart's data holds: its first and last period, every stretch with
+  no value, and every period `aggregate` leaves out (`dropped`). `summary` gives the values a
+  line may quote: the low and high, two spans' means and the change between them, the trend.
+  `data_claims` checks what the lines say against both.
 - `lay_out` draws a line chart (the series as a line over time, lifted across every gap, so
   it never runs straight over years with no data) or a bar chart (one bar per value, in its
   own period) with "nice" y ticks (1, 2, 2.5 or 5 times a power of ten), time ticks on
@@ -35,6 +39,8 @@ MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", 
 MINUS = "−"
 NO_DATA_YEARS = 5  # years: a gap longer than this gets a faint "no data" label
 NO_DATA = "no data"
+SUMMARY_YEARS = 5  # years: by default a summary compares the first and last this many years of the record
+SIGNIFICANT = 6  # significant figures a summary keeps
 
 
 # Summarising.
@@ -45,14 +51,101 @@ def aggregate(series: Series, how: str) -> Series:
     (`annual-mean`, `annual-max`, `annual-total`), or as it came (`none`)."""
     if how == "none":
         return series
+    reduce = {"monthly-mean": _mean, "annual-mean": _mean, "annual-max": max, "annual-total": sum}[how]
+    points = [(key, round(reduce(values), 6)) for key, values in _groups(series, how).items()
+              if len(values) >= COVERAGE * _expected(key, series.step)]
+    return Series(points, series.unit, "year" if how.startswith("annual") else "month", list(series.notes))
+
+
+def dropped(series: Series, how: str) -> list[dict]:
+    """Every month or year `aggregate` leaves out for having under `COVERAGE` of its values,
+    oldest first: its `period`, how many `values` it had, and how many it holds (`of`)."""
+    if how == "none":
+        return []
+    return [{"period": key, "values": len(values), "of": _expected(key, series.step)}
+            for key, values in _groups(series, how).items() if len(values) < COVERAGE * _expected(key, series.step)]
+
+
+def coverage(series: Series, how: str) -> dict:
+    """What a chart's data holds, as fetched: its `step`, the `first` and `last` period with a
+    value, how many periods have one (`values`), every stretch with none between them
+    (`missing`: `from`, `to`, `periods`), and every period the chart leaves out (`dropped`)."""
+    points = series.points
+    return {"step": series.step, "first": points[0][0], "last": points[-1][0], "values": len(points),
+            "missing": [{"from": first, "to": last, "periods": periods_between(first, last)}
+                        for first, last in gaps(series)],
+            "dropped": dropped(series, how)}
+
+
+def summary(series: Series, spans: list[tuple[str, str]] | None = None) -> dict | None:
+    """Values a line may quote, from the series as the chart plots it: how many `values`, the
+    `low` and `high` (each with its period), the mean over two `spans` (by default the first and
+    last `SUMMARY_YEARS` years; each `from` and `to` is YYYY, YYYY-MM or YYYY-MM-DD), the `change`
+    from the first span's mean to the second's, and the least-squares `trend_per_decade`.
+    None when the series has no values."""
+    points = series.points
+    if not points:
+        return None
+    if spans is None:
+        first, last = int(points[0][0][:4]), int(points[-1][0][:4])
+        spans = [(f"{first:04d}", f"{first + SUMMARY_YEARS - 1:04d}"), (f"{last - SUMMARY_YEARS + 1:04d}", f"{last:04d}")]
+    means = [_span_mean(series, first, last) for first, last in spans]
+    low, high = min(points, key=lambda point: point[1]), max(points, key=lambda point: point[1])
+    both = [part["mean"] for part in means]
+    return {"unit": series.unit, "step": series.step, "values": len(points),
+            "low": {"at": low[0], "value": _significant(low[1])}, "high": {"at": high[0], "value": _significant(high[1])},
+            "spans": means, "change": _significant(both[1] - both[0]) if None not in both else None,
+            "trend_per_decade": _trend(series)}
+
+
+def _span_mean(series: Series, first: str, last: str) -> dict:
+    start, end = _fraction(first, end=False), _fraction(last, end=True)
+    values = [value for t, value in series.points
+              if _span(t, series.step)[0] >= start - 1e-9 and _span(t, series.step)[1] <= end + 1e-9]
+    return {"from": first, "to": last, "mean": _significant(_mean(values)) if values else None, "values": len(values)}
+
+
+def _trend(series: Series) -> float | None:
+    """The least-squares slope of the values over time, per ten years; None for fewer than two values."""
+    if len(series.points) < 2:
+        return None
+    xs = [sum(_span(t, series.step)) / 2 for t, _ in series.points]
+    ys = [value for _, value in series.points]
+    x_mean, y_mean = sum(xs) / len(xs), sum(ys) / len(ys)
+    spread = sum((x - x_mean) ** 2 for x in xs)
+    return _significant(10 * sum((x - x_mean) * (y - y_mean) for x, y in zip(xs, ys)) / spread) if spread else None
+
+
+def _significant(value: float) -> float:
+    return float(f"{value:.{SIGNIFICANT}g}")
+
+
+def periods_between(first: str, last: str) -> int:
+    """How many periods run from `first` to `last`, both counted (YYYY, YYYY-MM or YYYY-MM-DD)."""
+    if len(first) == 4:
+        return int(last) - int(first) + 1
+    if len(first) == 7:
+        return (int(last[:4]) - int(first[:4])) * 12 + int(last[5:7]) - int(first[5:7]) + 1
+    return (date.fromisoformat(last) - date.fromisoformat(first)).days + 1
+
+
+def stretch(first: str, last: str) -> str:
+    """A stretch of periods as a person reads it: whole years as years ("1995", "2000 to 2007"),
+    whole months as months, otherwise from its first period to its last ("2012-01 to 2012-05")."""
+    if first[5:] in ("01", "01-01") and last[5:] in ("12", "12-31"):
+        first, last = first[:4], last[:4]
+    elif len(first) == 10 and first[8:] == "01" and int(last[8:]) == calendar.monthrange(int(last[:4]), int(last[5:7]))[1]:
+        first, last = first[:7], last[:7]
+    return first if first == last else f"{first} to {last}"
+
+
+def _groups(series: Series, how: str) -> dict[str, list[float]]:
+    """The series' values by the month (YYYY-MM) or year (YYYY) `how` summarises them into, oldest first."""
     yearly = how.startswith("annual")
     groups: dict[str, list[float]] = defaultdict(list)
     for t, value in series.points:
         groups[t[:4] if yearly else t[:7]].append(value)
-    reduce = {"monthly-mean": _mean, "annual-mean": _mean, "annual-max": max, "annual-total": sum}[how]
-    points = [(key, round(reduce(values), 6)) for key, values in sorted(groups.items())
-              if len(values) >= COVERAGE * _expected(key, series.step)]
-    return Series(points, series.unit, "year" if yearly else "month", list(series.notes))
+    return dict(sorted(groups.items()))
 
 
 def _mean(values: list[float]) -> float:

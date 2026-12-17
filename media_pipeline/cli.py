@@ -159,6 +159,16 @@ def _add_graphics_commands(commands) -> None:
     build_cmd.add_argument("spec", help="Path to the Graphics spec JSON file, or - for stdin")
     build_cmd.set_defaults(handler=_graphics_build)
 
+    probe_cmd = steps.add_parser(
+        "probe",
+        help="Fetch one dataset and print as JSON its coverage (first and last period, every missing or dropped "
+        "period), the values a line may quote, and checks of given sentences against them; no stills, nothing written",
+    )
+    probe_cmd.add_argument("code", help="Production code, such as P001")
+    probe_cmd.add_argument("spec", help="Path to the probe spec JSON file ({\"data\": <series request>, "
+                           "\"aggregate\", \"compare\", \"check\"}), or - for stdin")
+    probe_cmd.set_defaults(handler=_graphics_probe)
+
 
 def _graphics_plan(args) -> int:
     paths, production = _production(args.code)
@@ -185,6 +195,12 @@ def _graphics_build(args) -> int:
     paths, production = _production(args.code)
     graphics.check_ready(paths, production)
     _print_json(graphics.build(paths, production, _read_json(args.spec)))
+    return 0
+
+
+def _graphics_probe(args) -> int:
+    _, production = _production(args.code)
+    _print_json({"code": production.code, **graphics.probe(_read_json(args.spec))})
     return 0
 
 

@@ -2,7 +2,7 @@
 name: research
 description: Research stage. Researches a Production's Question and writes the Research Brief into its Production Doc (5 to 15 Sources, a claims table, "What the evidence doesn't say"), or Parks the Question. Use when asked to research a Production or write a Research Brief, and as the step after pickup in the morning run.
 argument-hint: "[P###]"
-allowed-tools: Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline research *), Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline status*), WebSearch, Read
+allowed-tools: Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline research *), Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline graphics probe *), Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline status*), WebSearch, Read
 ---
 
 # Research
@@ -131,6 +131,19 @@ The sites known to fail, from the first real-Idea test (2026-12-02):
 | `cordis.europa.eu` | HTTP 404 on the page tried | The project's current page on `cordis.europa.eu`, found with WebSearch. |
 
 When another agency site fails like this, say so in your report: the host, what failed, and any copy that worked. The creator adds it to this table.
+
+### Check each agency dataset against its data
+
+An agency's page describes its record ("measured every month since 1856"), but the data may have gaps. For every `agency-dataset` Source a Graphics provider serves (`noaa-coops` tide gauges, `usgs-daily` monitoring locations, `ncei-cag` Climate at a Glance, `nasa-power`), fetch the data and check your draft `finding` against it before you write the brief:
+
+```bash
+C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline graphics probe P### - <<'EOF'
+{"data": {"provider": "noaa-coops", "station": "8518750", "start": "1856", "end": "2025"},
+ "aggregate": "annual-mean", "check": ["<your draft finding>"]}
+EOF
+```
+
+A request with a problem is refused, naming the fields it needs. It prints the data's `coverage` (first and last period, every `missing` stretch), `summary` values (the first and last 5 years' means, the `change`, the trend; add `"compare"` with two `{"from", "to"}` spans for the years your finding names), and `checks` of your finding. Write the finding from the data: its real span, any long gap, and numbers the `summary` gives within their rounding. Done when no `checks` entry flags the finding and each of its numbers `matches`.
 
 ## 5. Decide: Brief or Park
 
