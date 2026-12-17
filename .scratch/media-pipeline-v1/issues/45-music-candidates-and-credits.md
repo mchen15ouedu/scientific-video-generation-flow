@@ -49,7 +49,7 @@
     - A track dropped by hand has no credit and the doc says so. Its license given afterwards with `render music` on its Music Drop path is recorded without a copy, and the credit then counts.
     - The render skill says to fetch candidates only when asked and never choose, and no longer says "never pick or download a track".
     - `tests/test_master.py`: the "track the creator names" test now gives a license record.
-    - the fast suite: 713 passed on the branch (19 slow deselected)
+    - the fast suite: 804 passed after merging integration 4f08066 (713 on the branch before it; 19 slow deselected)
   - **What stays with the creator:** they choose every track. YouTube Audio Library needs their sign-in. Any download needs their yes for that file. Placing the credit in the description waits on ticket 16.
   - **Follow-up:** P001's track in the Music Drop, `P001-Floating-Cities.mp3`, has no license record yet. I didn't write under `C:\media_pipeline_data`. The next render session can record it with `render music P001 "<its Music Drop path>" --source incompetech --title "Floating Cities" --artist "Kevin MacLeod" --license "CC BY 4.0" --license-url http://creativecommons.org/licenses/by/4.0/`.
   - **For the creator:** the default Incompetech credit is this spec's one line, with " / " between its parts. Incompetech's own block (as in `music-candidates\Floating-Cities.credit.txt`) breaks the line at each " / " instead. A sidecar's `credit` can keep those line breaks if you prefer them in the description.
