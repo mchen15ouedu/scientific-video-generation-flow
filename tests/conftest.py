@@ -146,7 +146,7 @@ def no_media_tools(monkeypatch):
 @pytest.fixture
 def narration_tools(monkeypatch) -> FakeNarrationTools:
     fake = FakeNarrationTools()
-    for name in ("ffmpeg_path", "decode", "clean"):
+    for name in ("ffmpeg_path", "decode", "clean", "join"):
         monkeypatch.setattr(f"media_pipeline.audio.{name}", getattr(fake, name))
     monkeypatch.setattr("media_pipeline.transcriber.check", fake.check)
     monkeypatch.setattr("media_pipeline.transcriber._whisperx", fake.whisperx)

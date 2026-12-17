@@ -4,6 +4,11 @@ Test recordings are already 16-bit WAVs (silent, at 8 kHz to stay small), so the
 fake `decode` copies them and the fake `clean` passes the cut audio through: the
 lengths the pipeline cuts are the lengths that land in the media folder. Tests
 say which words WhisperX hears in each recording, with their times.
+
+The fake `join` remembers which stretches of which files it joined, and writes a
+silent WAV as long as they are with their pauses. So a take cut out on its own and
+transcribed again (spec 54) is heard as the words the recording has in those
+stretches, unless a test says otherwise (`alone_hears`).
 """
 
 from __future__ import annotations
@@ -91,6 +96,10 @@ class FakeNarrationTools:
         self.aligned: list[str] = []  # the line texts the aligner was asked to place, in order
         self.aligner_scores: dict[str, float] = {}  # spelled-out line text -> the score the aligner places its words at
         self.aligner_placings: dict[str, list[tuple]] = {}  # spelled-out line text -> where it places each word
+        self.joined: dict[Path, tuple[list[tuple[Path, float, float]], float]] = {}  # file `join` wrote -> (parts, pause)
+        self.joins: list[Path] = []  # the files `join` wrote, in order
+        self.alone_heard: dict[str, str] = {}  # a take's words in its recording -> what WhisperX hears in it on its own
+        self.transcribed_alone: list[str] = []  # each take transcribed on its own: its words in the recording
 
     def hears(self, recording_name: str, words: list[dict]) -> None:
         self.heard[recording_name] = words
@@ -110,7 +119,20 @@ class FakeNarrationTools:
         self.cleaned.append(Path(out).name)
         self.noise_floors.append(noise_floor)
 
+    def join(self, parts: list[tuple[Path, float, float]], out: Path, *, pause: float = 0.0, rate: int) -> None:
+        parts = [(Path(source), start, end) for source, start, end in parts]
+        self.joined[Path(out)] = (parts, pause)
+        self.joins.append(Path(out))
+        write_silent_wav(Path(out), sum(end - start for _, start, end in parts) + pause * max(0, len(parts) - 1))
+
+    def alone_hears(self, in_recording: str, alone: str) -> None:
+        """A take whose words in its recording read `in_recording` is heard as `alone` when it is
+        transcribed again on its own."""
+        self.alone_heard[in_recording] = alone
+
     def whisperx(self, wav: Path, model: str, models_dir: Path) -> list[dict]:
+        if Path(wav) in self.joined:
+            return self._alone(Path(wav))
         self.models.append(model)
         self.models_dirs.append(Path(models_dir))
         self.transcribed.append(self.decoded_from[Path(wav)])
@@ -159,6 +181,27 @@ class FakeNarrationTools:
                     at, t = match + 1, w["end"]
             out.append(words)
         return out
+
+
+    def _alone(self, clip: Path) -> list[dict]:
+        """The words in a take cut out on its own: those the recording has in its stretches, at
+        their times in the clip, or what `alone_hears` says it sounds like."""
+        parts, _ = self.joined[clip]
+        words, offset = [], 0.0
+        for source, start, end in parts:
+            for w in self.heard[self.decoded_from[source]]:
+                if "start" in w and start <= (w["start"] + w["end"]) / 2 < end:
+                    words.append({**w, "start": round(offset + w["start"] - start, 3),
+                                  "end": round(offset + w["end"] - start, 3)})
+            offset += end - start
+        said = " ".join(w["word"] for w in words)
+        self.transcribed_alone.append(said)
+        if said not in self.alone_heard:
+            return words
+        tokens = self.alone_heard[said].split()
+        step = offset / max(1, len(tokens))
+        return [{"word": token, "start": round(n * step, 3), "end": round((n + 0.8) * step, 3), "score": 0.95}
+                for n, token in enumerate(tokens)]
 
 
 def _plain(word: str) -> str:

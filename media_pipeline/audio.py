@@ -12,6 +12,10 @@
   or cut to the Master's length and levelled, two-pass, to the same -16 LUFS as
   the voice, as 48 kHz 16-bit stereo WAV. The timeline then sets it well below
   the voice, lower still while the creator speaks.
+- `join` puts stretches of WAVs one after another, with a pause of silence
+  between them, as one mono file: a take cut out of its recording to be
+  transcribed again on its own (16 kHz WAV), or the Narration's lines to check
+  in one listening file (MP3).
 
 ffmpeg comes from winget (`Gyan.FFmpeg`). Tests replace `_run`, the single
 function that starts it.
@@ -35,6 +39,7 @@ LOUDNESS = {"I": -16.0, "TP": -1.5, "LRA": 11.0}  # integrated LUFS, true peak d
 NOISE_REDUCTION_DB = 12  # "light": afftdn allows up to 97
 NOISE_FLOOR_RANGE = (-80.0, -20.0)  # dBFS; what afftdn accepts
 DEFAULT_NOISE_FLOOR = -50.0  # afftdn's own default, for a recording with no pause to measure
+LISTENING_BITRATE = "96k"  # MP3 bitrate of a listening file: speech, small enough for a phone
 INSTALL = "winget install --id Gyan.FFmpeg -e --source winget"
 
 
@@ -70,6 +75,23 @@ def level_music(source: Path, out: Path, seconds: float) -> None:
     level = _level(["-i", str(source), "-vn"])
     _run(["-stream_loop", "-1", "-i", str(source), "-vn", "-t", f"{seconds:.3f}", "-af", level,
           "-ar", str(OUTPUT_RATE), "-ac", "2", "-c:a", "pcm_s16le", str(out)])
+
+
+def join(parts: list[tuple[Path, float, float]], out: Path, *, pause: float = 0.0, rate: int) -> None:
+    """Stretches of WAVs, each (file, start, end) in seconds, one after another with `pause` seconds
+    of silence between them, as one mono file at `rate` Hz: MP3 when `out` ends in .mp3, otherwise
+    16-bit WAV."""
+    if not parts:
+        raise PipelineError(f"Nothing to join into {out.name}.")
+    inputs, chains = [], []
+    for n, (source, start, end) in enumerate(parts):
+        inputs += ["-i", str(source)]
+        pad = f",apad=pad_dur={pause:.3f}" if pause and n < len(parts) - 1 else ""
+        chains.append(f"[{n}:a]atrim=start={start:.3f}:end={end:.3f},asetpts=PTS-STARTPTS,"
+                      f"aformat=sample_fmts=s16:sample_rates={rate}:channel_layouts=mono{pad}[a{n}]")
+    graph = ";".join(chains) + ";" + "".join(f"[a{n}]" for n in range(len(parts))) + f"concat=n={len(parts)}:v=0:a=1[out]"
+    codec = ["-c:a", "libmp3lame", "-b:a", LISTENING_BITRATE] if out.suffix.lower() == ".mp3" else ["-c:a", "pcm_s16le"]
+    _run([*inputs, "-filter_complex", graph, "-map", "[out]", "-ar", str(rate), "-ac", "1", *codec, str(out)])
 
 
 def _level(source: list[str], before: str = "") -> str:

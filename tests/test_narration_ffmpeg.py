@@ -111,3 +111,41 @@ def test_a_clip_too_short_to_measure_is_still_levelled_and_kept_whole(tmp_path, 
     channels, width, rate, seconds = params(tmp_path / "short1.hook.wav")
     assert (channels, width, rate) == (1, 2, 48_000)
     assert seconds == pytest.approx(params(raw)[3], abs=0.01)
+
+
+def tone_wav(path: Path, *, seconds: float, tone: tuple[float, float], rate: int = 48_000) -> None:
+    """A 16-bit mono WAV, silent but for a 440 Hz tone from tone[0] to tone[1] seconds."""
+    samples = array("h", (round(0.2 * 32767 * math.sin(2 * math.pi * 440 * n / rate))
+                          if tone[0] <= n / rate < tone[1] else 0 for n in range(round(seconds * rate))))
+    with wave.open(str(path), "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(rate)
+        f.writeframes(samples.tobytes())
+
+
+def test_join_puts_stretches_one_after_another_with_a_silent_pause_between(tmp_path, ffmpeg):
+    tone_wav(tmp_path / "seg1.wav", seconds=4.0, tone=(1.0, 3.0))
+    out = tmp_path / "alone.wav"
+
+    audio.join([(tmp_path / "seg1.wav", 1.0, 2.0), (tmp_path / "seg1.wav", 2.5, 3.0)], out, pause=1.5, rate=16_000)
+
+    channels, width, rate, seconds = params(out)
+    assert (channels, width, rate) == (1, 2, 16_000)
+    assert seconds == pytest.approx(3.0, abs=0.01)  # 1 s, 1.5 s of pause, 0.5 s
+    assert rms_db(out, 0.1, 0.9) > -20 and rms_db(out, 2.6, 2.9) > -20
+    with wave.open(str(out), "rb") as f:
+        f.setpos(round(1.1 * rate))
+        assert not any(array("h", f.readframes(round(1.3 * rate))))  # the pause is silence
+
+
+def test_join_writes_a_listening_file_as_mp3_when_asked(tmp_path, ffmpeg):
+    tone_wav(tmp_path / "seg1.wav", seconds=4.0, tone=(1.0, 3.0))
+    tone_wav(tmp_path / "seg2.wav", seconds=2.0, tone=(0.0, 2.0))
+    out = tmp_path / "lines-to-check.mp3"
+
+    audio.join([(tmp_path / "seg1.wav", 1.0, 3.0), (tmp_path / "seg2.wav", 0.5, 1.5)], out, pause=1.5, rate=48_000)
+
+    assert out.read_bytes()[:3] == b"ID3" or out.read_bytes()[0] == 0xFF  # an MP3 stream
+    audio.decode(out, tmp_path / "back.wav", 48_000)
+    assert params(tmp_path / "back.wav")[3] == pytest.approx(4.5, abs=0.1)  # MP3 frames pad the end a little
