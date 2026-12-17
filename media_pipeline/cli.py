@@ -29,6 +29,7 @@ from media_pipeline import (
     scenes,
     scholarly,
     script,
+    script_edits,
     shorts,
     style_guide,
     transcriber,
@@ -552,6 +553,14 @@ def _add_script_commands(commands) -> None:
     write.add_argument("script", help="Path to the Timed Script JSON file, or - for stdin")
     write.set_defaults(handler=_script_write)
 
+    imported = steps.add_parser(
+        "import",
+        help="Read the creator's edits in the Production Doc's Timed Script section back into the Timed Script, check "
+        "it all again, and print what changed",
+    )
+    imported.add_argument("code", help="Production code, such as P001")
+    imported.set_defaults(handler=_script_import)
+
 
 def _script_prepare(args) -> int:
     paths, production = _production(args.code)
@@ -562,6 +571,12 @@ def _script_prepare(args) -> int:
 def _script_write(args) -> int:
     paths, production = _production(args.code)
     _print_json(script.write(paths, production, _read_json(args.script)))
+    return 0
+
+
+def _script_import(args) -> int:
+    paths, production = _production(args.code)
+    _print_json(script_edits.import_edits(paths, production))
     return 0
 
 
