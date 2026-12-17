@@ -66,7 +66,7 @@
     - status names the scenes to redraw, the changed Segments and the Shorts to render; a render nothing changed in is cleared at approval (Master and Shorts records hand-made: rendering isn't what these test)
     - the doc keeps the history across two reopens; the old Reading Sheet gets the stale banner
     - `tests/test_skills.py`: `reopen-script` is creator-only and joins the Gate commands; its skill names ADR 0006 and the command
-    - the fast suite: 589 passed
+    - the fast suite: 635 passed, after merging the integration tip dd46e70 (specs 25, 27, 29, 44)
   - **Not built:**
     - AI Shot reuse (box 3, Cost): ticket 13.
     - `render shorts` still renders all three Shorts. `status` names the ones that use a changed Segment or Hook. Skipping the rest would need the old takes kept, and each Narration run rewrites `narration.json`.

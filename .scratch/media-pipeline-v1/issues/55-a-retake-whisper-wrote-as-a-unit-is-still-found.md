@@ -45,3 +45,4 @@
   - **Replay on P001's saved transcript:** only seg3.l9 changes. It is now kept from take5.
   - **To confirm on the real recording:** the fake aligner stands in for WhisperX, which implementers don't run. The main thread will confirm the fix by rerunning Narration on P001.
   - The fast suite: 551 passed.
+- 2026-12-16, confirmed on the real recording. `narration process P001` with the real WhisperX aligner now keeps seg3.l9 from `P001-take5.webm` (11.208–19.427 s, aligned 0.722, clean). No other line changed. The unclean lines are the same three as before (seg3.l11, seg7.l6, seg8.l3).

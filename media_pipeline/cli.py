@@ -346,6 +346,17 @@ def _add_narration_commands(commands) -> None:
     )
     process.set_defaults(handler=_narration_process)
 
+    sample = steps.add_parser(
+        "pace-sample",
+        help="Measure the creator's Pace Sample (pace-sample.* in the Narration Drop) as Narration measures a "
+        "recording, and write it into speaking-pace.json",
+    )
+    sample.add_argument(
+        "--model", default=transcriber.DEFAULT_MODEL, help="Whisper model (default: %(default)s; about 1 GB of memory)"
+    )
+    sample.add_argument("--fresh", action="store_true", help="Transcribe the sample again instead of reusing its kept words")
+    sample.set_defaults(handler=_narration_pace_sample)
+
 
 def _narration_list(args) -> int:
     paths = load_paths()
@@ -362,6 +373,11 @@ def _narration_sheet(args) -> int:
 def _narration_process(args) -> int:
     paths, production = _production(args.code)
     _print_json(narration.process(paths, production, model=args.model, fresh=args.fresh))
+    return 0
+
+
+def _narration_pace_sample(args) -> int:
+    _print_json(narration.measure_pace_sample(load_paths(), model=args.model, fresh=args.fresh))
     return 0
 
 
@@ -410,6 +426,15 @@ def _add_research_commands(commands) -> None:
     write.add_argument("code", help="Production code, such as P001")
     write.add_argument("brief", help="Path to the Research Brief JSON file, or - for stdin")
     write.set_defaults(handler=_research_write)
+
+    check = steps.add_parser(
+        "check",
+        help="Run every check `write` runs except OpenAlex's, for when OpenAlex is down; write nothing, and print "
+        "as JSON the papers whose DOI and open-access status still need OpenAlex",
+    )
+    check.add_argument("code", help="Production code, such as P001")
+    check.add_argument("brief", help="Path to the Research Brief JSON file, or - for stdin")
+    check.set_defaults(handler=_research_check)
 
     park = steps.add_parser("park", help="Park a Question the evidence can't support, with a one-line reason")
     park.add_argument("code", help="Production code, such as P001")
@@ -534,6 +559,12 @@ def _research_fetch(args) -> int:
 def _research_write(args) -> int:
     paths, production = _production(args.code)
     _print_json(research.write_brief(paths, production, _read_json(args.brief)))
+    return 0
+
+
+def _research_check(args) -> int:
+    paths, production = _production(args.code)
+    _print_json(research.check_brief(paths, production, _read_json(args.brief)))
     return 0
 
 

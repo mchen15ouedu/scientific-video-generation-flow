@@ -2,7 +2,9 @@
 
 - The speaking pace: the creator's measured pace from <content root>/speaking-pace.json
   (`{"words_per_minute": 152.4, ...}`, written by the Narration stage through
-  `record_measured_pace`), or the default pace from the config until one has been measured.
+  `record_measured_pace`, or before any Narration through `record_sample_pace` from the
+  Pace Sample), or the default pace from the config until one has been measured. `Pace.basis`
+  says which.
 - The cost rates: config/estimates.toml, the one place they live.
 """
 
@@ -35,6 +37,7 @@ PLAUSIBLE_PACE = (60, 300)  # words per minute
 class Pace:
     words_per_minute: float
     measured: bool
+    basis: str = ""  # where it comes from, such as "your Narration of P001"
 
     def seconds(self, words: int) -> float:
         return words * 60 / self.words_per_minute
@@ -102,21 +105,62 @@ def _has_type(value, kind) -> bool:
     return isinstance(value, kind) and not isinstance(value, bool)
 
 
+def words_per_minute(words: int, seconds: float) -> float:
+    """A measured pace, to 0.1 words/min (0 for no time)."""
+    return round(words * 60 / seconds, 1) if seconds > 0 else 0.0
+
+
+def plausible(wpm: float) -> bool:
+    low, high = PLAUSIBLE_PACE
+    return low <= wpm <= high
+
+
+def record_sample_pace(paths: Paths, recording: dict, words: int, seconds: float, at: str) -> float:
+    """Write the Pace Sample's measurement (`recording` is its fingerprint) into speaking-pace.json,
+    replacing any earlier sample, and return the pace future Timed Scripts use. The sample is that
+    pace until a Narration has been measured; from then on the Narrations' pooled pace is, since a
+    whole script read in a recording session predicts the next one better than a minute of reading."""
+    wpm = words_per_minute(words, seconds)
+    current = _read_measured(paths)
+    sample = {"recording": recording, "words": words, "seconds": round(seconds, 3), "words_per_minute": wpm,
+              "measured": at}
+    if current.get("productions"):
+        record = {**current, "sample": sample}
+    else:
+        record = {"words_per_minute": wpm, "measured": at, "words": words, "seconds": round(seconds, 3),
+                  "productions": {}, "sample": sample}
+    write_text_atomic(paths.speaking_pace, json.dumps(record, indent=2, ensure_ascii=False) + "\n")
+    return record["words_per_minute"]
+
+
+def measured_sample(paths: Paths) -> dict | None:
+    """The Pace Sample's last measurement in speaking-pace.json, if any."""
+    sample = _read_measured(paths).get("sample")
+    return sample if isinstance(sample, dict) else None
+
+
+def _read_measured(paths: Paths) -> dict:
+    if not paths.speaking_pace.exists():
+        return {}
+    try:
+        current = json.loads(paths.speaking_pace.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise ConfigError(f"Cannot read the measured speaking pace {paths.speaking_pace}: {error}") from error
+    if not isinstance(current, dict):
+        raise ConfigError(f"{paths.speaking_pace} must hold a JSON object; found {type(current).__name__}.")
+    return current
+
+
 def record_measured_pace(paths: Paths, code: str, words: int, seconds: float, at: str) -> float | None:
     """Add one Production's measured Narration to speaking-pace.json and return the pace future
     Timed Scripts use: all measured Narration pooled (total words over total seconds), so one
     recording session does not swing the estimates. A re-measured Production replaces its
-    earlier entry. An implausible measurement is left out, and None returned."""
-    wpm = round(words * 60 / seconds, 1) if seconds > 0 else 0.0
-    low, high = PLAUSIBLE_PACE
-    if not low <= wpm <= high:
+    earlier entry. An implausible measurement is left out, and None returned. A Pace Sample's
+    measurement is kept beside them, no longer used."""
+    wpm = words_per_minute(words, seconds)
+    if not plausible(wpm):
         return None
-    current = {}
-    if paths.speaking_pace.exists():
-        try:
-            current = json.loads(paths.speaking_pace.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as error:
-            raise ConfigError(f"Cannot read the measured speaking pace {paths.speaking_pace}: {error}") from error
+    current = _read_measured(paths)
     productions = dict(current.get("productions") or {})
     productions[code] = {"words": words, "seconds": round(seconds, 3), "words_per_minute": wpm, "measured": at}
     total_words = sum(entry["words"] for entry in productions.values())
@@ -128,6 +172,7 @@ def record_measured_pace(paths: Paths, code: str, words: int, seconds: float, at
         "words": total_words,
         "seconds": round(total_seconds, 3),
         "productions": dict(sorted(productions.items())),
+        **({"sample": current["sample"]} if "sample" in current else {}),
     }
     write_text_atomic(paths.speaking_pace, json.dumps(record, indent=2, ensure_ascii=False) + "\n")
     return pooled
@@ -135,9 +180,10 @@ def record_measured_pace(paths: Paths, code: str, words: int, seconds: float, at
 
 def _pace(paths: Paths, default_wpm: float) -> Pace:
     if not paths.speaking_pace.exists():
-        return Pace(float(default_wpm), measured=False)
+        return Pace(float(default_wpm), measured=False, basis=f"the default pace in {paths.estimates}")
     try:
-        wpm = json.loads(paths.speaking_pace.read_text(encoding="utf-8")).get("words_per_minute")
+        measured = json.loads(paths.speaking_pace.read_text(encoding="utf-8"))
+        wpm = measured.get("words_per_minute")
     except (OSError, json.JSONDecodeError, AttributeError) as error:
         raise ConfigError(f"Cannot read the measured speaking pace {paths.speaking_pace}: {error}") from error
     low, high = PLAUSIBLE_PACE
@@ -145,4 +191,15 @@ def _pace(paths: Paths, default_wpm: float) -> Pace:
         raise ConfigError(
             f"{paths.speaking_pace} must hold words_per_minute, a number from {low} to {high}; found {wpm!r}."
         )
-    return Pace(float(wpm), measured=True)
+    return Pace(float(wpm), measured=True, basis=_basis(paths, measured))
+
+
+def _basis(paths: Paths, measured: dict) -> str:
+    """Where a measured pace comes from: the Narrations pooled in it, else the Pace Sample."""
+    productions, sample = measured.get("productions"), measured.get("sample")
+    if isinstance(productions, dict) and productions:
+        codes = sorted(productions)
+        return "your Narration of " + (codes[0] if len(codes) == 1 else f"{', '.join(codes[:-1])} and {codes[-1]}")
+    if isinstance(sample, dict):
+        return f"your Pace Sample of {str(sample.get('measured'))[:10]}"
+    return f"your measured pace in {paths.speaking_pace}"

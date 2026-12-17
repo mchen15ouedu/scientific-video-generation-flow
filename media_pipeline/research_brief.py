@@ -11,9 +11,9 @@ import re
 from urllib.parse import urlsplit
 
 from media_pipeline.creator_papers import DOI
-from media_pipeline.full_text import is_agency_url
+from media_pipeline.full_text import is_agency_url, not_on_agency_list
 from media_pipeline.production_doc import cell
-from media_pipeline.scholarly import normalize_doi
+from media_pipeline.scholarly import OPEN_ACCESS_UNKNOWN, normalize_doi
 
 # The brief's JSON fields: name -> (required, JSON type).
 FIELDS = {
@@ -61,12 +61,14 @@ def check(brief, *, creator_dois: list[str], fetched: list[dict], look_up_papers
     `creator_dois` is the creator's papers list; `fetched` is the log of copies
     `research fetch` saved for this Production. `look_up_papers(dois)` returns
     OpenAlex records for the papers' DOIs; it is called only once the brief has
-    the right shape.
+    the right shape. When it is None, or returns None because OpenAlex can't be
+    asked, the OpenAlex checks wait: `needs_openalex` lists the papers they cover.
     """
     found = _shape_problems(brief)
     if found:
         return found
-    indexed = {work["doi"]: work for work in look_up_papers(_paper_dois(brief))}
+    works = look_up_papers(_paper_dois(brief)) if look_up_papers else None
+    indexed = None if works is None else {work["doi"]: work for work in works}
     sources = brief["sources"]
     ids = [source["id"] for source in sources]
     if not MIN_SOURCES <= len(sources) <= MAX_SOURCES:
@@ -78,7 +80,8 @@ def check(brief, *, creator_dois: list[str], fetched: list[dict], look_up_papers
         found.append(f"Source IDs must run S1 to S{len(sources)} in order; found {', '.join(ids)}.")
     for source in sources:
         found += _source_problems(source, fetched)
-        found += _index_problems(source, indexed)
+        if indexed is not None:
+            found += _index_problems(source, indexed)
     pegs = brief.get("news_pegs", [])
     found += _claim_problems(brief["claims"], set(ids), {peg["id"] for peg in pegs})
     found += _gap_problems(brief["evidence_gaps"])
@@ -163,14 +166,19 @@ def _source_problems(source: dict, fetched: list[dict]) -> list[str]:
             found.append(
                 f"{where}: link is on {urlsplit(link).hostname}, which is not an agency site. An agency report or "
                 "dataset links to the government or intergovernmental agency that published it; anything else is "
-                "not an agency Source."
+                f"not an agency Source. {not_on_agency_list(urlsplit(link).hostname)}"
             )
         if doi is not None and not _is_doi(doi):
             found.append(f"{where}: {doi!r} is not a DOI.")
 
     status = source["open_access"]
-    if kind == "paper" and status not in PAPER_ACCESS:
-        found.append(f"{where}: open_access {status!r} must be one of {', '.join(PAPER_ACCESS)} (OpenAlex's words).")
+    if kind == "paper":
+        # Unknown only until OpenAlex can be asked: `check` passes it, `write` asks OpenAlex and refuses it.
+        if status not in (*PAPER_ACCESS, OPEN_ACCESS_UNKNOWN):
+            found.append(
+                f"{where}: open_access {status!r} must be one of {', '.join(PAPER_ACCESS)} (OpenAlex's words), "
+                f"or {OPEN_ACCESS_UNKNOWN} while OpenAlex can't be asked."
+            )
     elif status not in AGENCY_ACCESS:
         found.append(
             f"{where}: open_access {status!r} must be one of {', '.join(PAPER_ACCESS)} (OpenAlex's words), "
@@ -178,6 +186,8 @@ def _source_problems(source: dict, fetched: list[dict]) -> list[str]:
         )
     if kind == "paper" and status in PAPER_ACCESS and status != "closed" and not _is_web_url(source.get("oa_url")):
         found.append(f"{where}: an open-access paper needs oa_url, the address of its open copy.")
+    elif kind != "paper" and "oa_url" in source and not _is_web_url(source["oa_url"]):
+        found.append(f"{where}: oa_url must be the http or https address of the copy you read.")
 
     if source["full_text_read"] and status == "closed":
         found.append(
@@ -210,9 +220,33 @@ def _index_problems(source: dict, indexed: dict[str, dict]) -> list[str]:
     if work.get("type") in NOT_PEER_REVIEWED:
         found.append(f"{where}: OpenAlex lists {doi} as a {work['type']}, not a peer-reviewed paper.")
     actual = work["open_access"]["status"]
-    if source["open_access"] in PAPER_ACCESS and actual and source["open_access"] != actual:
+    if source["open_access"] == OPEN_ACCESS_UNKNOWN:
+        found.append(_unknown_status_problem(where, doi, actual))
+    elif source["open_access"] in PAPER_ACCESS and actual and source["open_access"] != actual:
         found.append(f"{where}: open_access is {source['open_access']}, but OpenAlex says {actual}.")
     return found
+
+
+def _unknown_status_problem(where: str, doi: str, actual: str | None) -> str:
+    """A paper drafted while OpenAlex was down, whose open-access status OpenAlex can now give."""
+    if not actual:
+        return f"{where}: open_access is unknown, and OpenAlex gives none for {doi} either. Check `research lookup`."
+    copy = "" if actual == "closed" else ", and oa_url to the open copy `research lookup` lists"
+    return f"{where}: open_access is unknown; OpenAlex says {actual}. Set open_access to {actual}{copy}."
+
+
+def needs_openalex(brief) -> list[dict]:
+    """The papers whose DOI and open-access status only OpenAlex can verify: `id`, `doi` and the `open_access` given.
+
+    Empty for a brief without the right shape: its shape problems come first.
+    """
+    if _shape_problems(brief):
+        return []
+    return [
+        {"id": source["id"], "doi": normalize_doi(source["doi"]), "open_access": source["open_access"]}
+        for source in brief["sources"]
+        if source["type"] == "paper" and _is_doi(source.get("doi"))
+    ]
 
 
 def _paper_dois(brief: dict) -> list[str]:
@@ -428,5 +462,7 @@ def _open_access_text(source: dict) -> str:
     if status == "closed":
         return f"closed. {read}"
     if status == "public":
-        return f"public agency publication. {read}"
+        # An agency publication read from another government site's copy: `link` stays on the agency's own page.
+        copy = f", copy at {source['oa_url']}" if source.get("oa_url") else ""
+        return f"public agency publication{copy}. {read}"
     return f"{status}, open copy at {source['oa_url']}. {read}"

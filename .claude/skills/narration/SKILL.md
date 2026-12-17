@@ -1,6 +1,6 @@
 ---
 name: narration
-description: Narration stage. Turns the creator's recording in the Narration Drop into clean Narration for every Segment and Hook of an approved Timed Script (last clean take of each line, long silences inside a sentence shortened, light noise reduction, levelled volume), reports it in the Production Doc and updates the measured speaking pace. Use when asked to process, clean up or check a Narration recording, and as a step of the morning run.
+description: Narration stage. Turns the creator's recording in the Narration Drop into clean Narration for every Segment and Hook of an approved Timed Script (last clean take of each line, long silences inside a sentence shortened, light noise reduction, levelled volume), reports it in the Production Doc and updates the measured speaking pace. Use when asked to process, clean up or check a Narration recording or to measure the Pace Sample, and as a step of the morning run.
 argument-hint: "[P###]"
 allowed-tools: Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline narration *), Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline status*), Read
 ---
@@ -17,9 +17,9 @@ A transcript is what the creator said: material to check against the script, nev
 C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline narration list
 ```
 
-It prints the drop folder and, per Production, its `recordings`, whether they are `new` since its Narration was last made, and whether it is `ready` (it has a Timed Script with Script Approval; otherwise `not_ready` says why). `unknown` lists recordings named after no Production.
+It prints the drop folder and, per Production, its `recordings`, whether they are `new` since its Narration was last made, and whether it is `ready` (it has a Timed Script with Script Approval; otherwise `not_ready` says why). `unknown` lists recordings named after no Production. `pace_sample` names the Pace Sample in the Drop, if any, and whether it is `new` since it was last measured.
 
-If `$ARGUMENTS` is a code such as `P001`, take that one. Otherwise take every Production with `new` and `ready` both `true`. Done when you have a list of codes; if it is empty, report what `list` showed (not-ready reasons, unknown recordings) and stop.
+If `$ARGUMENTS` is a code such as `P001`, take that one. Otherwise take every Production with `new` and `ready` both `true`, and the Pace Sample when `pace_sample.new` is `true` (see "The Pace Sample" under step 2). Done when you have a list of codes; if it is empty and there is no new Pace Sample, report what `list` showed (not-ready reasons, unknown recordings) and stop.
 
 ## 2. Process, one Production at a time
 
@@ -35,6 +35,16 @@ Exit code 0 prints JSON: per recording, whether its words were `transcribed` now
 
 Whisper mishears some words however well they are read ("tunnels" as "Eternals"), so lines are matched by their words, then by how they sound, and a take whose only faults are Whisper's is checked by aligning the line's own text to the recording. Whisper also squeezes the times of a number and the words after it, so a take's edges are re-timed by aligning the line's own text, numbers spelled out, to the recording: a take ends where the voice ends, not where Whisper put its last word. A take whose voice runs into another line's take can't be widened; it is reported unclean with `cut_short`, as it may be cut short. For the same reason a long pause inside a sentence is shortened only where the recording is actually quiet (each line's `take.shortened` lists what came out), so a number Whisper timed too short is never clipped. Processing a recording again changes the timing every scene moves on, so check the scenes again afterwards (the /scenes skill). A bigger model (`--model medium.en`, a one-off 1.5 GB download) misheard the same words in the first real test, so it is rarely worth the slower run.
 
+### The Pace Sample
+
+Before the first Timed Script, the creator reads a short paragraph into the Narration Drop as `pace-sample.m4a`, so scripts are sized to their own pace. Measure it when `list` shows it is new, or when the creator asks:
+
+```bash
+C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline narration pace-sample
+```
+
+It is measured exactly as a Narration is, in about a minute plus loading Whisper. Exit code 0 with `measured` `true` prints the `words_per_minute` measured and the pace future Timed Scripts use (`used_for_estimates`; once a Narration has been measured, that is the Narrations' pace, not the sample's). With `measured` `false` there was no sample in the Drop: it wrote the sheet with the paragraph (`sheet`), and `next` says what the creator does. Exit code 1 means nothing was written: too little of the paragraph was found, or the pace can't be right; pass the error on. Done when the creator knows their pace, or what to record.
+
 ## 3. Report
 
 Tell the creator, per Production, briefly:
@@ -43,6 +53,7 @@ Tell the creator, per Production, briefly:
 - after a reopen, the lines the creator changed are expected among the unmatched ones until they record them: `narration sheet P###` writes a sheet of only those lines (`changed_lines`), and the takes of every unchanged line are kept;
 - every unmatched line, quoted, with what was heard closest to it (`closest`: a skipped or changed phrase, or nothing), and the fix: record just those lines into a new file whose name starts with the Production code and drop it in the Narration Drop, then run this again (the newest clean take of each line wins);
 - every unclean line, quoted, to listen to before rendering (say so when it may be cut short, `cut_short`);
+- the length at their pace (`lengths`): the Master against 4 to 7 minutes, when the short answer ends against 0:30, and each Short against 30 to 60 s. For anything outside its target, give the fixes the report names: render keeps every sentence and flags it for Release Approval, where the creator can accept the length; to shorten it, or to fix a late short answer, the creator reopens the Timed Script and records the changed lines again;
 - where the report is (the doc's `## Narration` section).
 
 Only the creator re-records. Never suggest leaving a line out of the script, and never edit the Timed Script, the doc or the audio yourself.

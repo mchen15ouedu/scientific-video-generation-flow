@@ -464,7 +464,8 @@ def test_the_next_timed_script_is_timed_at_the_measured_pace(approved, narration
 
     plan = approved.run("script", "prepare", "P002").json()
 
-    assert plan["pace"] == {"words_per_minute": 139.4, "measured": True}
+    assert (plan["pace"]["words_per_minute"], plan["pace"]["measured"]) == (139.4, True)
+    assert plan["pace"]["from"] == "your Narration of P001"
 
 
 def test_the_pace_pools_every_production_and_a_rerun_replaces_its_own_measurement(approved, narration_tools):
@@ -482,6 +483,43 @@ def test_the_pace_pools_every_production_and_a_rerun_replaces_its_own_measuremen
     assert (pace["words"], pace["seconds"]) == (1468, 778.8)
     assert pace["words_per_minute"] == 113.1  # 1468 words in 778.8 s
     assert sorted(pace["productions"]) == ["P001", "P002"]
+
+
+# What the measured pace means for the approved Timed Script (spec 44).
+
+
+def test_a_script_that_runs_long_at_the_creators_pace_is_reported_with_the_fixes(approved, narration_tools):
+    # Sized at the default 150 words/min, read slowly: 95.2 words/min (0.5 s words).
+    drop(approved, narration_tools, "P001-narration.m4a", read_everything(approved, Speech(word=0.5)))
+
+    lengths = approved.run("narration", "process", "P001").json()["lengths"]
+
+    assert lengths["sized_at"] == {"words_per_minute": 150, "measured": False}
+    assert lengths["read_at"] == 95.2
+    # 462.8 s of Segments, plus 1 s of title card before each of the 7 and 3 s at the end.
+    assert lengths["master"] == {"seconds": 472.8, "not_found_seconds": 0.0, "limits": [240, 420], "within": False}
+    # Segment 1 (30 words: 18.8 s), then Segment 2 (42 words) to its last word, after two title cards.
+    assert lengths["short_answer_ends"]["seconds"] == pytest.approx(46.95, abs=0.05)
+    assert (lengths["short_answer_ends"]["by"], lengths["short_answer_ends"]["within"]) == (30, False)
+    assert [(short["id"], short["within"]) for short in lengths["shorts"]] == [
+        ("short1", True), ("short2", False), ("short3", False)]
+    # Short 1: its 13-word Hook (8.2 s), Segments 1 and 2 (18.8 + 26.4 s) and 1 s at the end.
+    assert (lengths["shorts"][0]["seconds"], lengths["shorts"][0]["limits"]) == (54.4, [30, 60])
+    section = narration_section(approved)
+    report = section[section.index("### Length at your pace"):]
+    assert "sized at 150 words/min, a default pace" in report and "95.2 words/min" in report
+    assert "7:53 (472.8 s)" in report and "past 7:00" in report and "after 0:30" in report and "past 1:00" in report
+    assert "Release Approval" in report and "Reopening the Timed Script (spec 37)" in report
+
+
+def test_lines_not_found_yet_count_toward_the_length_at_the_measured_pace(approved, narration_tools):
+    drop(approved, narration_tools, "P001-narration.m4a", read_everything(approved, skip=("seg3.l1",)))
+
+    master = approved.run("narration", "process", "P001").json()["lengths"]["master"]
+
+    # 725 words found in 312 s: 139.4 words/min. The 9 words of seg3.l1 add 3.9 s to the 322 s laid out.
+    assert (master["seconds"], master["not_found_seconds"]) == (325.9, 3.9)
+    assert "3.9 s of it for lines not found yet" in narration_section(approved)
 
 
 # Picking up recordings from the Narration Drop.
