@@ -109,6 +109,15 @@ def test_the_sheet_shows_the_chain_of_questions_at_a_glance_before_the_lines(app
     ) in opening
 
 
+def test_the_sheet_says_in_plain_words_how_much_ad_libbing_a_take_allows(approved):
+    approved.run("narration", "sheet", "P001")
+
+    opening = read_sheet(approved).split("\n## 1. ", 1)[0]
+    assert "about 1 word in 10 added or left out" in opening
+    assert "at least 75% of its words" in opening and "at most 25% more words than the line" in opening
+    assert "/adopt-wording" in opening
+
+
 def test_the_hooks_are_read_like_the_lines(approved):
     approved.run("narration", "sheet", "P001")
 

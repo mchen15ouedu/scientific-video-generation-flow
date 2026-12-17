@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from media_pipeline import reopen, timed_script
+from media_pipeline import reopen, takes, timed_script
 from media_pipeline.clock import mmss
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import read_record, write_text_atomic
@@ -136,6 +136,8 @@ def _how_to_record(code: str, drop: Path) -> str:
         "",
         "- Read each line as written, in order, in your natural voice. Pause briefly between lines.",
         "- Stumbled? Just read the whole sentence again. The last clean take of each line is the one kept.",
+        f"- A few words of your own are fine. {takes.allowance()} The Narration report shows what you said "
+        "differently, and `/adopt-wording` puts your words into the script.",
         '- Lines are numbered as the Narration report names them: "Segment 3, line 9" is line 9 under heading 3.',
         f"- Record in one file or several, in any common audio type, each named starting with `{code}-`, "
         f"such as `{code}-take1.m4a`.",

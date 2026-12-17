@@ -38,6 +38,7 @@ import math
 import wave
 from array import array
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from media_pipeline import audio, drops, estimates, pace_sample, stumbles, takes, timed_script, timeline, transcriber
@@ -46,7 +47,7 @@ from media_pipeline.errors import PipelineError
 from media_pipeline.files import fingerprint, read_text_exact, remove_folder, swap_folder, write_text_atomic
 from media_pipeline.paths import Paths, staging_dir
 from media_pipeline.production_doc import cell, write_section
-from media_pipeline.registry import Production, Registry
+from media_pipeline.registry import ADOPTED, Production, Registry
 from media_pipeline.timed_script import line_label, line_texts, word_count
 from media_pipeline.transcripts import Transcript, Transcripts
 
@@ -66,6 +67,9 @@ ROOM_TONE_SECONDS = 30  # enough room tone to measure
 ALIGN_PAD = 0.15  # seconds of audio either side of a take when its own line is aligned to it
 LISTENING = "lines-to-check.mp3"  # the lines to check, one after another, in the Narration folder
 LISTEN_PAUSE = 1.5  # seconds of silence between two lines in the listening file
+UNSCRIPTED_WORDS = 3  # speech no take holds is listed from this many words, unless it runs on from a kept take
+UNSCRIPTED_PAUSE = 1.5  # seconds: a pause this long between words no take holds separates two things said
+FALSE_START_SHARE = 0.6  # words no take holds are a false start when this share of them are a line's, in order
 
 
 @dataclass(frozen=True)
@@ -90,7 +94,8 @@ def parts_by_id(record: dict) -> dict[str, dict]:
 
 def list_drop(paths: Paths, registry: Registry) -> dict:
     """What is in the Narration Drop: per Production, its recordings, whether they are new since
-    its Narration was last made, and whether it is ready for Narration; and the Pace Sample, if
+    its Narration was last made (or the creator adopted spoken wording since, so it is made again
+    from the same recordings), and whether it is ready for Narration; and the Pace Sample, if
     any, and whether it is new since it was last measured. Creates the Drop if it is missing, so
     the folder it names is there to put recordings in."""
     paths.narration_drop.mkdir(parents=True, exist_ok=True)
@@ -108,7 +113,7 @@ def list_drop(paths: Paths, registry: Registry) -> dict:
                 "code": code,
                 "question": production.question,
                 "recordings": [path.name for path in files],
-                "new": made is None or made["recordings"] != fingerprints,
+                "new": made is None or made["recordings"] != fingerprints or ADOPTED in made,
                 "ready": problem is None,
                 "not_ready": problem,
             }
@@ -188,6 +193,8 @@ def process(paths: Paths, production: Production, *, model: str = transcriber.DE
         "listening": None if record["listening"] is None else {**record["listening"],
                                                                "path": str(folder / record["listening"]["file"])},
         "second_opinions": record["second_opinions"],
+        "spoken_wording": record["spoken_wording"],
+        "unscripted": record["unscripted"],
         "pace": {**pace, "used_for_estimates": pooled},
         "lengths": lengths(script, record),
         "folder": str(folder),
@@ -299,6 +306,8 @@ def _make(paths, code, script, recordings, model, staging: Path, work: Path, kep
     to_check = _to_check(made, texts, {line_id: _heard_in(chosen[line_id].take, pieces, heard)
                                        for line_id, pieces in pieces_of.items()}, second)
     listening = _listening(to_check, made, staging)
+    unscripted, run_on = _unclaimed(heard, chosen, texts)
+    wording = _spoken_wording(made, texts, to_check, run_on)
     remove_folder(work)
     write_text_atomic(
         staging / "transcript.json",
@@ -340,6 +349,8 @@ def _make(paths, code, script, recordings, model, staging: Path, work: Path, kep
         "unclean": unclean,
         "to_check": to_check,
         "listening": listening,
+        "spoken_wording": wording,
+        "unscripted": unscripted,
         "second_opinions": {"transcribed": sum(not t.reused for t in second.values()),
                             "reused": sum(t.reused for t in second.values())},
         "pace": {
@@ -455,6 +466,92 @@ def _to_check(made: dict, texts: dict[str, str], in_recording: dict[str, list[st
         })
         at += line["end"] - line["start"] + LISTEN_PAUSE
     return out
+
+
+def _spoken_wording(made: dict, texts: dict[str, str], to_check: list[dict],
+                    run_on: dict[str, dict[str, str]]) -> list[dict]:
+    """Each kept take's line as the creator said it, where that differs from the line and both
+    transcriptions heard the same words, or words ran on from the take without a pause
+    (`stumbles.spoken`), in script order: what they can adopt into the Timed Script (`adopt`)."""
+    checked = {item["line"]: item for item in to_check}
+    out = []
+    for part in made["segments"] + made["hooks"]:
+        for line in part["lines"]:
+            item = checked.get(line["id"])
+            wording = stumbles.spoken(texts[line["id"]], item["differences"] if item else [],
+                                      **run_on.get(line["id"], {}))
+            if wording is not None:
+                out.append({"line": line["id"], "part": part["id"], "text": texts[line["id"]], "spoken": wording.text,
+                            "marked": wording.marked, "changes": wording.changes, "clean": line["take"]["clean"]})
+    return out
+
+
+def _unclaimed(heard: Heard, chosen: dict[str, takes.Choice | None],
+               texts: dict[str, str]) -> tuple[list[dict], dict[str, dict[str, str]]]:
+    """What was said that no take of any line holds. Words that run on from a kept take without a
+    pause (`takes.RUN_ON_GAP`), and from no other, belong to its line as said: `run_on`, by line ID,
+    "before" or "after" it. The rest is listed as said but not scripted, each stretch with no pause
+    of `UNSCRIPTED_PAUSE` in it, once it has `UNSCRIPTED_WORDS`: where it was said, and between
+    which lines. A false start of a line (`FALSE_START_SHARE` of its words are the line's, in
+    order) is neither. None of it is cut into the Narration."""
+    words = heard.words
+    owner = {k: line_id for line_id, choice in chosen.items() if choice is not None
+             for first, last in choice.spans for k in range(first, last + 1)}
+    runs: list[list[int]] = []
+    for k, word in enumerate(words):
+        if k in owner:
+            runs.append([])
+            continue
+        if not takes.normalize(word.text):
+            continue
+        last = runs[-1][-1] if runs and runs[-1] else None
+        if last is None or words[last].recording != word.recording or word.start - words[last].end > UNSCRIPTED_PAUSE:
+            runs.append([])
+        runs[-1].append(k)
+    lines = [[takes.normalize(part) for part in text.split() if takes.normalize(part)] for text in texts.values()]
+    unscripted: list[dict] = []
+    run_on: dict[str, dict[str, str]] = {}
+    for run in (run for run in runs if run):
+        said = [takes.normalize(words[k].text) for k in run]
+        if len(said) > 1 and any(_in_order(said, line) >= FALSE_START_SHARE * len(said) for line in lines):
+            continue
+        previous, following = _neighbour(words, owner, run[0], -1), _neighbour(words, owner, run[-1], 1)
+        after = previous is not None and _runs_on(words, chosen, owner, previous, run[0], last=True)
+        before = following is not None and _runs_on(words, chosen, owner, following, run[-1], last=False)
+        text = " ".join(words[k].text for k in run)
+        if after != before:
+            line_id = owner[previous] if after else owner[following]
+            run_on.setdefault(line_id, {})["after" if after else "before"] = text
+        elif len(run) >= UNSCRIPTED_WORDS:
+            unscripted.append({"heard": text, "recording": heard.recordings[words[run[0]].recording].name,
+                               "start": words[run[0]].start, "end": words[run[-1]].end,
+                               "after": owner.get(previous), "before": owner.get(following)})
+    return unscripted, run_on
+
+
+def _in_order(said: list[str], line: list[str]) -> int:
+    """How many of `said` are the line's words, in the line's order."""
+    return sum(block.size for block in SequenceMatcher(None, said, line, autojunk=False).get_matching_blocks())
+
+
+def _neighbour(words: list[takes.Heard], owner: dict[int, str], k: int, step: int) -> int | None:
+    """The nearest word a take holds before (`step` -1) or after (1) word `k`, in its recording."""
+    n = k + step
+    while 0 <= n < len(words) and words[n].recording == words[k].recording:
+        if n in owner:
+            return n
+        n += step
+    return None
+
+
+def _runs_on(words: list[takes.Heard], chosen: dict, owner: dict[int, str], edge: int, k: int, *, last: bool) -> bool:
+    """Whether word `k` follows the kept take ending at word `edge` (`last`), or leads into the one
+    starting there, without a pause."""
+    choice = chosen[owner[edge]]
+    if (choice.take.last if last else choice.take.first) != edge:
+        return False
+    gap = words[k].start - words[edge].end if last else words[edge].start - words[k].end
+    return gap <= takes.RUN_ON_GAP
 
 
 def _listening(to_check: list[dict], made: dict, staging: Path) -> dict | None:
@@ -860,8 +957,10 @@ def _check_report(record: dict) -> list[str]:
     or words that differ, and the listening file to hear them in."""
     items, listening = record["to_check"], record["listening"]
     out = ["### Lines to check", ""]
+    allowance = [f"_How much a take may differ:_ {takes.allowance()} Small differences are listed here.", ""]
     if not items:
-        return out + ["Every kept take says what the script says, heard in the whole recording and again on its own.", ""]
+        return out + ["Every kept take says what the script says, heard in the whole recording and again on its own.", "",
+                      *allowance]
     out += [
         "Each kept take was transcribed again on its own, as a second opinion, and both transcriptions were "
         "compared with the script; what Whisper misheard a different way each time is left out. Listen along in "
@@ -883,6 +982,53 @@ def _check_report(record: dict) -> list[str]:
             for item in rows
         ]
         out.append("")
+    return out + allowance
+
+
+def _wording_report(record: dict) -> list[str]:
+    """The `### Spoken wording you can adopt` part of the report, when a line was said differently."""
+    items, code = record.get("spoken_wording", []), record["code"]
+    if not items:
+        return []
+    out = [
+        "### Spoken wording you can adopt",
+        "",
+        "Where you said a line differently and both transcriptions heard the same words, this is the line as you "
+        "said it: words added or said instead in bold, words left out struck through. Numbers and names keep the "
+        "script's spelling wherever you said them as written. To put your words into the Timed Script, so the "
+        f"captions and the Production Doc match the audio, run `/adopt-wording {code}` with the line IDs you choose "
+        "(the last column gives each one). Only you adopt, since it changes the approved Timed Script. A word you "
+        "stumbled on can be listed here too: record that line again instead.",
+        "",
+        "| Line | Script | Said | Adopt with |",
+        "|---|---|---|---|",
+    ]
+    out += [f"| {line_label(item['line'])} | {cell(item['text'])} | {cell(item['marked'])} | "
+            f"`/adopt-wording {code} {item['line']}` |" for item in items]
+    out.append("")
+    return out
+
+
+def _unscripted_report(record: dict) -> list[str]:
+    """The `### Said but not scripted` part of the report: speech between the takes that no line holds."""
+    items, code = record.get("unscripted", []), record["code"]
+    if not items:
+        return []
+    out = [
+        "### Said but not scripted",
+        "",
+        "You said these between the lines, and no line of the Timed Script holds them, so they are not in the "
+        "Narration: only whole lines are cut in. To add one as a new line, reopen the Timed Script "
+        f"(`/reopen-script {code}`), add it where it belongs and approve it again; the Narration is then made again "
+        "and finds it in the same recording.",
+        "",
+        "| Said | Where | Heard in |",
+        "|---|---|---|",
+    ]
+    for item in items:
+        where = ", ".join(f"{side} {line_label(item[side])}" for side in ("after", "before") if item[side]) or "-"
+        out.append(f"| {cell(item['heard'])} | {where} | {cell(item['recording'])} at {mmss(item['start'])} |")
+    out.append("")
     return out
 
 
@@ -918,6 +1064,8 @@ def render(record: dict, script: dict, pooled: float | None) -> str:
         ]
         out.append("")
     out += _check_report(record)
+    out += _wording_report(record)
+    out += _unscripted_report(record)
     out += ["### Recordings", "", "| Recording | Length | Words |", "|---|---|---|"]
     out += [f"| {cell(item['name'])} | {mmss(item['seconds'])} | {_transcript_note(item)} |"
             for item in record["recordings"]]

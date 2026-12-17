@@ -82,6 +82,10 @@ _Avoid_: Voiceover, VO, voice track
 One reading of one line or Hook in a recording. A line read more than once has several; the last clean one is kept.
 _Avoid_: Attempt, version
 
+**Spoken wording**:
+A line as the creator said it in its kept Take, where that differs from the Timed Script and both transcriptions heard the same words. The Narration report offers it, and only the creator adopts it into the approved Timed Script; Script Approval stays.
+_Avoid_: Transcript, ad-lib text
+
 **Stumble**:
 A half-word, a restart or a repeat inside a kept Take, heard both in the whole recording and when the Take is transcribed again on its own. The Narration report lists it so the creator can record the line again.
 _Avoid_: Flub, blooper, mistake
