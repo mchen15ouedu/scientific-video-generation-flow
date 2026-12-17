@@ -41,4 +41,4 @@
     - `graphics.probe` called directly, with no paths, returns the same coverage and the first and last 5 years by default
     - a probe spec with problems is refused whole, listing each, before anything is fetched; an unknown Production is refused
   - **Checked on P001's real data, read-only:** the NOAA response kept at `C:\media_pipeline_data\productions\P001\graphics\raw\seg5.shot1.1.1.json`, run through `charts.coverage`, `charts.summary` and `data_claims.check`, flags the approved line's "every month" with "The data has no value for 1861, 1879 to 1892, 1920-01 to 1920-05.", and leaves 1920 out of the annual chart (7 of 12 months). The 2020 to 2024 mean is 0.503 m above 1856 to 1860, so "about 50 centimeters, or 20 inches" matches. Nothing was fetched or written.
-  - the fast suite: 652 passed
+  - the fast suite: 652 passed; 705 passed after merging the integration tip 320867f (specs 40, 54)
