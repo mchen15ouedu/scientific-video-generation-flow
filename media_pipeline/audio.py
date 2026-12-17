@@ -11,7 +11,11 @@
 - `level_music` turns the creator's music track into the bed for a Master: looped
   or cut to the Master's length and levelled, two-pass, to the same -16 LUFS as
   the voice, as 48 kHz 16-bit stereo WAV. The timeline then sets it well below
-  the voice, lower still while the creator speaks.
+  the voice, lower still while the creator speaks. A track shorter than the Master
+  loops without an audible ending and restart (spec 46): `music_loop` reads its
+  loudness envelope (`loudness`) to find where its ending fade begins, and only the
+  part before it loops, each repeat crossfading into the next over 3 s at equal
+  power. `repeats` says how many times it plays, for `render plan`.
 - `join` puts stretches of WAVs one after another, with a pause of silence
   between them, as one mono file: a take cut out of its recording to be
   transcribed again on its own (16 kHz WAV), or the Narration's lines to check
@@ -28,6 +32,7 @@ import math
 import os
 import re
 import shutil
+import statistics
 import subprocess
 import wave
 from pathlib import Path
@@ -40,6 +45,11 @@ NOISE_REDUCTION_DB = 12  # "light": afftdn allows up to 97
 NOISE_FLOOR_RANGE = (-80.0, -20.0)  # dBFS; what afftdn accepts
 DEFAULT_NOISE_FLOOR = -50.0  # afftdn's own default, for a recording with no pause to measure
 LISTENING_BITRATE = "96k"  # MP3 bitrate of a listening file: speech, small enough for a phone
+ENVELOPE_WINDOW = 0.5  # seconds of music per loudness reading
+FADE_DB = 6.0  # dB under a track's median level: quieter than this at its end is its ending fade
+LEVEL_DB = 1.5  # dB under the median that is still the track's own level, before its fade begins
+CROSSFADE = 3.0  # seconds each repeat of a looped track crossfades into the next (a third of a short loop)
+MAX_PLAYS = 60  # times a track may play in one bed: a shorter track is refused, not looped
 INSTALL = "winget install --id Gyan.FFmpeg -e --source winget"
 
 
@@ -71,10 +81,81 @@ def clean(raw: Path, out: Path, noise_floor: float) -> None:
 
 
 def level_music(source: Path, out: Path, seconds: float) -> None:
-    """The music track looped or cut to `seconds`, levelled to -16 LUFS, as 48 kHz stereo WAV."""
-    level = _level(["-i", str(source), "-vn"])
-    _run(["-stream_loop", "-1", "-i", str(source), "-vn", "-t", f"{seconds:.3f}", "-af", level,
-          "-ar", str(OUTPUT_RATE), "-ac", "2", "-c:a", "pcm_s16le", str(out)])
+    """The music track looped or cut to `seconds`, levelled to -16 LUFS, as 48 kHz stereo WAV. A track
+    at least as long as `seconds` plays once, cut there. A shorter one loops up to where its ending fade begins
+    (`music_loop`), each repeat crossfading into the next."""
+    track = music_loop(source)
+    plays = math.ceil(repeats(track, seconds) - 1e-6)
+    if plays > MAX_PLAYS:
+        raise PipelineError(f"{source.name} loops at {track['loop_end']:.1f} s, so it would play {plays} times. "
+                            "Choose a longer track. Nothing written.")
+    shape = f"atrim=end={seconds:.3f}"
+    if plays > 1:
+        fade = crossfade(track["loop_end"])
+        names = [f"[p{n}]" for n in range(plays)]
+        chain = f"atrim=end={track['loop_end']:.3f},asetpts=PTS-STARTPTS,asplit={plays}{''.join(names)}"
+        joined = names[0]
+        for n, name in enumerate(names[1:], 1):
+            chain += f";{joined}{name}acrossfade=d={fade:.3f}:c1=qsin:c2=qsin[x{n}]"  # equal power: no dip
+            joined = f"[x{n}]"
+        shape = f"{chain};{joined}{shape}"
+    level = _level(["-i", str(source), "-vn"], before=f"{shape},")
+    _run(["-i", str(source), "-vn", "-af", f"{shape},{level}", "-ar", str(OUTPUT_RATE), "-ac", "2",
+          "-c:a", "pcm_s16le", str(out)])
+
+
+def music_loop(source: Path) -> dict:
+    """Where the music track loops: {"seconds": its length, "loop_end": where its ending fade begins}.
+    The fade is the stretch at its end more than `FADE_DB` under the track's median level. It begins
+    after the last reading still within `LEVEL_DB` of the median. A track with no such stretch loops
+    whole (`loop_end` is its length)."""
+    readings = loudness(source)
+    if not readings:
+        raise PipelineError(f"ffmpeg found no audio in {source.name}. Choose another track. Nothing written.")
+    seconds = readings[-1][0] + readings[-1][1]
+    typical = statistics.median(level for _, _, level in readings)
+    quiet = len(readings)
+    while quiet and readings[quiet - 1][2] < typical - FADE_DB:
+        quiet -= 1
+    if quiet == len(readings):  # no ending fade
+        return {"seconds": seconds, "loop_end": seconds}
+    kept = quiet  # half the readings are at the median or above, so one comes before the fade
+    while readings[kept - 1][2] < typical - LEVEL_DB:
+        kept -= 1
+    start, length, _ = readings[kept - 1]
+    return {"seconds": seconds, "loop_end": start + length}
+
+
+def repeats(track: dict, seconds: float) -> float:
+    """How many times a track (`music_loop`) plays in `seconds`: 1 when it is at least as long, else
+    its loop's first play plus each repeat after it, less the crossfade into it (2.5: twice, then
+    half again)."""
+    if seconds <= track["seconds"]:
+        return 1.0
+    loop = track["loop_end"]
+    return 1 + (seconds - loop) / (loop - crossfade(loop))
+
+
+def crossfade(loop: float) -> float:
+    """Seconds each repeat of a loop of `loop` seconds crossfades into the next."""
+    return min(CROSSFADE, loop / 3)
+
+
+def loudness(source: Path, window: float = ENVELOPE_WINDOW) -> list[tuple[float, float, float]]:
+    """The track's loudness envelope: (start, length, level) for each `window` seconds in order, the
+    level as RMS dBFS of its mix to mono (-inf for silence). The last reading may be shorter."""
+    size = round(window * OUTPUT_RATE)
+    stderr = _run(["-i", str(source), "-vn", "-af",
+                   f"aformat=sample_fmts=flt:sample_rates={OUTPUT_RATE}:channel_layouts=mono,"
+                   f"asetnsamples=n={size}:p=0,astats=metadata=1:reset=1:measure_perchannel=none"
+                   ":measure_overall=RMS_level+Number_of_samples,ametadata=mode=print",
+                   "-f", "null", "-"])
+    found, start = [], 0.0
+    for level, count in re.findall(r"RMS_level=(\S+)\s.*?Number_of_samples=([\d.]+)", stderr, flags=re.S):
+        length = float(count) / OUTPUT_RATE
+        found.append((start, length, float(level)))
+        start += length
+    return found
 
 
 def join(parts: list[tuple[Path, float, float]], out: Path, *, pause: float = 0.0, rate: int) -> None:

@@ -161,6 +161,7 @@ def render_tools(monkeypatch) -> FakeRenderTools:
         monkeypatch.setattr(f"media_pipeline.remotion.{name}", getattr(fake, name))
     monkeypatch.setattr("media_pipeline.audio.ffmpeg_path", fake.ffmpeg_path)
     monkeypatch.setattr("media_pipeline.audio.level_music", fake.level_music)
+    monkeypatch.setattr("media_pipeline.audio.music_loop", fake.music_loop)
     return fake
 
 
