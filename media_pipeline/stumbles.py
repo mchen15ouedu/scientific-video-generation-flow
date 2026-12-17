@@ -1,0 +1,295 @@
+"""What was heard against the script: the kept takes that hold a stumble, may hold a slip, or say
+a few words differently (spec 54).
+
+A take counts as clean when at most one word in ten is added, left out or unsure
+(`takes.SLIP_SHARE`). That slack is there for Whisper's mishearings, but it also lets a real
+half-word through ("actu... losing", "four... 44,000", "av... avenues"). So Narration hears each
+kept take twice: its words in the whole recording, and the take cut out and transcribed again on
+its own, as a second opinion. `compare` compares each with the line, word by word, with numbers
+spelled out as they are read (`takes.spoken_words`) and Whisper's own spellings forgiven (the same
+letters written as more or fewer words: "floodgates", "head-on", "m3"). Then:
+
+- Words heard as words that sound like them ("tunnels" as "Eternals", "Manhattan" as "Mahatma")
+  are Whisper's, whichever transcription heard them: the same model on the same audio often
+  mishears a word the same way twice. They are never reported.
+- Any other difference both transcriptions heard is the creator's reading. It is a stumble when it
+  adds a half-word or a repeat: a word beyond the small words Whisper often adds or drops
+  (`SMALL_WORDS`), the line's word beside it said twice, or the start of the next word. Anything
+  else both heard (a small word added, a word left out or changed) is "words differ", meaning the
+  same.
+- A difference only one heard, or the same place heard differently by each, "may have a slip",
+  for the creator to listen to. Not when it is only small words added, left out or swapped, which
+  Whisper often does on its own.
+
+A line's group is its worst difference: stumble, then may have a slip, then words differ.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from difflib import SequenceMatcher
+
+from media_pipeline.takes import POWERS, SOUND_ALIKE, UNITS, normalize, spoken_words
+
+STUMBLE, SLIP, DIFFER = "stumble", "may have a slip", "words differ"
+GROUPS = (STUMBLE, SLIP, DIFFER)  # worst first
+BOTH, RECORDING, ALONE = "both", "recording", "alone"  # which transcription heard a difference
+SMALL_WORDS = frozenset(
+    "a an the and or but so of in on at to for from with by as is it its this that these those there theres "
+    "they their we our you your i he she him his her be are was".split()
+)  # words Whisper often adds, drops or swaps for one another
+HALF_WORD_LETTERS = 2  # an added word that begins the next word of the line, at least this long, is half of it
+EDGE_PUNCTUATION = ",.;:!?\"'()"
+HYPHENS = re.compile("[-\u2010-\u2015]")  # "forty-four" is heard as "forty four"
+CONTRACTED = {"n't": "not", "'re": "are", "'m": "am", "'ve": "have", "'ll": "will"}  # endings read as words
+IRREGULAR = {"can't": "can not", "won't": "will not", "shan't": "shall not"}
+IS_BEFORE = frozenset("it that there here what who where how he she".split())  # words whose "'s" is "is"
+
+
+@dataclass(frozen=True)
+class Difference:
+    """One place where a take's words differ from its line's."""
+
+    kind: str  # "added", "left out" or "changed"
+    script: str  # the line's words there, as written ("" when words were added)
+    at: tuple[int, int]  # those words as indexes into the line's words, end exclusive (equal when added before at[0])
+    heard: str | None  # what the transcription in the whole recording has there; None: the line's words
+    heard_alone: str | None  # ... and the transcription of the take on its own
+    heard_in: str  # BOTH, RECORDING or ALONE
+    group: str  # STUMBLE, SLIP or DIFFER
+    before: str  # the line's word right after the place, as written ("" at the end of the line)
+
+    def as_record(self) -> dict:
+        return {"kind": self.kind, "script": self.script, "at": list(self.at), "heard": self.heard,
+                "heard_alone": self.heard_alone, "heard_in": self.heard_in, "group": self.group}
+
+
+@dataclass(frozen=True)
+class Finding:
+    group: str  # the worst of its differences
+    differences: list[Difference]
+
+
+@dataclass(frozen=True)
+class _Edit:
+    side: int  # 0: heard in the whole recording, 1: heard on its own
+    kind: str  # "added", "left out" or "changed"
+    b1: int  # the line's tokens [b1, b2) it stands in for; b1 == b2 when words were added before token b1
+    b2: int
+    heard: tuple[str, ...]  # the heard tokens
+    words: tuple[int, ...]  # the heard words they came from, as indexes
+
+
+def compare(text: str, in_recording: list[str], alone: list[str]) -> Finding | None:
+    """How a kept take of the line `text` differs from it, judged from its words as heard in the
+    whole recording and as heard on its own (each a list of Whisper's words); None if nothing is
+    worth reporting."""
+    words = text.split()
+    heard = [_plain_words(in_recording), _plain_words(alone)]
+    line = _tokens(words)
+    edits = [_edits(side, line, _tokens(heard[side])) for side in (0, 1)]
+    differences = [
+        _difference(group, items, words, line, heard)
+        for group, items in _judge(edits[0], edits[1], [token for token, _ in line])
+        if group is not None
+    ]
+    if not differences:
+        return None
+    differences.sort(key=lambda d: d.at)
+    return Finding(min((d.group for d in differences), key=GROUPS.index), differences)
+
+
+def describe(difference: Difference) -> str:
+    """A difference in a few words, for the report: 'adds "av" before "avenues"'."""
+    where = f'before "{difference.before}"' if difference.before else "at the end"
+    if difference.heard_in == BOTH and not _same_words(difference.heard, difference.heard_alone):
+        if difference.kind == "added":
+            return (f'adds "{difference.heard}" in the recording and "{difference.heard_alone}" on its own, {where}')
+        return (f'"{difference.script}" heard {_as(difference.heard)} in the recording and '
+                f'{_as(difference.heard_alone)} on its own')
+    said = difference.heard if difference.heard is not None else difference.heard_alone
+    if difference.kind == "added":
+        note = f'adds "{said}" {where}'
+    elif difference.kind == "left out":
+        note = f'leaves out "{difference.script}"'
+    else:
+        note = f'"{difference.script}" heard as "{said}"'
+    if difference.heard_in == RECORDING:
+        note += " (heard only in the whole recording)"
+    elif difference.heard_in == ALONE:
+        note += " (heard only on its own)"
+    return note
+
+
+def _same_words(one: str | None, two: str | None) -> bool:
+    return [t for t, _ in _tokens((one or "").split())] == [t for t, _ in _tokens((two or "").split())]
+
+
+def _as(text: str | None) -> str:
+    return f'as "{text}"' if text else "as nothing"
+
+
+def _plain_words(words: list[str]) -> list[str]:
+    return " ".join(words).split()
+
+
+def _tokens(words: list[str]) -> list[tuple[str, int]]:
+    """Each word as matched (lower case, letters and digits, hyphenated parts apart, numbers spelled
+    out, contractions and units as words), with the index of the written word it came from."""
+    parts = [(part, n) for n, word in enumerate(words) for part in HYPHENS.sub(" ", word).split()]
+    out = []
+    for (_, n), spoken in zip(parts, spoken_words(" ".join(part for part, _ in parts))):
+        for part in " ".join(_expanded(part) for part in spoken.split()).split():
+            token = normalize(part.lower().translate(POWERS))
+            token = UNITS.get(token, token)
+            if token:
+                out.append((token, n))
+    return out
+
+
+def _expanded(word: str) -> str:
+    """A contraction as its full words, so "It's" for "It is" is no difference: "don't" -> "do not",
+    "we're" -> "we are", "it's" -> "it is" (a noun's "'s" is left alone)."""
+    lower = word.lower().replace("\u2019", "'")
+    core = lower.strip(EDGE_PUNCTUATION)
+    if core in IRREGULAR:
+        return IRREGULAR[core]
+    for ending, full in CONTRACTED.items():
+        if core.endswith(ending) and len(core) > len(ending):
+            return f"{core[: -len(ending)]} {full}"
+    if core.endswith("'s") and core[:-2] in IS_BEFORE:
+        return f"{core[:-2]} is"
+    return word
+
+
+def _edits(side: int, line: list[tuple[str, int]], heard: list[tuple[str, int]]) -> list[_Edit]:
+    """Where the heard tokens differ from the line's, leaving out Whisper's own spellings (the same
+    letters written as more or fewer words) and its mishearings (words that sound like the line's)."""
+    target, said = [token for token, _ in line], [token for token, _ in heard]
+    out = []
+    for op, b1, b2, a1, a2 in SequenceMatcher(None, target, said, autojunk=False).get_opcodes():
+        if op == "equal":
+            continue
+        if op == "replace" and "".join(target[b1:b2]) == "".join(said[a1:a2]):
+            continue
+        # A run replaced by as many words that doesn't sound alike as a whole is judged word by word:
+        # "would cost" heard as "will cause" holds one word changed and one misheard.
+        split = (op == "replace" and b2 - b1 == a2 - a1 > 1
+                 and not _alike("".join(said[a1:a2]), "".join(target[b1:b2])))
+        runs = list(zip(range(b1, b2), range(a1, a2))) if split else [(None, None)]
+        for b, a in runs:
+            lo, hi, start, end = (b1, b2, a1, a2) if b is None else (b, b + 1, a, a + 1)
+            tokens = tuple(said[start:end])
+            if op == "insert":
+                kind = "added"
+            elif op == "delete":
+                kind = "left out"
+            elif "".join(target[lo:hi]) == "".join(tokens) or _alike("".join(tokens), "".join(target[lo:hi])):
+                continue
+            else:
+                kind = "changed"
+            out.append(_Edit(side, kind, lo, hi, tokens, tuple(sorted({heard[k][1] for k in range(start, end)}))))
+    return out
+
+
+def _alike(heard: str, line: str) -> bool:
+    """Whether heard letters sound like the line's, whichever way round they are compared."""
+    return max(SequenceMatcher(None, heard, line, autojunk=False).ratio(),
+               SequenceMatcher(None, line, heard, autojunk=False).ratio()) >= SOUND_ALIKE
+
+
+def _judge(first: list[_Edit], second: list[_Edit], line: list[str]) -> list[tuple[str | None, list[_Edit]]]:
+    """Each difference (one or more edits) and its group, or None when it is Whisper's."""
+    found: list[tuple[str | None, list[_Edit]]] = []
+    left = list(second)
+    unmatched = []
+    for edit in first:
+        same = next((other for other in left if (other.kind, other.b1, other.b2, other.heard)
+                     == (edit.kind, edit.b1, edit.b2, edit.heard)), None)
+        if same is None and edit.kind == "added":  # both heard words added in the same place, if not the same words
+            same = next((other for other in left if other.kind == "added" and other.b1 == edit.b1), None)
+        if same is None:
+            unmatched.append(edit)
+            continue
+        left.remove(same)
+        found.append((_heard_by_both(edit, same, line), [edit, same]))
+    # What is left was heard by one transcription only, or differently by each.
+    for items in _overlapping(unmatched + left):
+        found.append((None if all(_small(edit, line) for edit in items) else SLIP, items))
+    return found
+
+
+def _heard_by_both(edit: _Edit, other: _Edit, line: list[str]) -> str:
+    if edit.kind != "added":
+        return DIFFER
+    at = edit.b1
+    neighbours = [line[k] for k in (at - 1, at) if 0 <= k < len(line)]
+    following = line[at] if at < len(line) else ""
+    for token in edit.heard + other.heard:
+        if token not in SMALL_WORDS or token in neighbours:
+            return STUMBLE
+        if len(token) >= HALF_WORD_LETTERS and following.startswith(token) and token != following:
+            return STUMBLE
+    return DIFFER
+
+
+def _small(edit: _Edit, line: list[str]) -> bool:
+    """Only small words added, left out or swapped."""
+    return all(token in SMALL_WORDS for token in (*edit.heard, *line[edit.b1 : edit.b2]))
+
+
+def _overlapping(edits: list[_Edit]) -> list[list[_Edit]]:
+    """The edits in groups that stand for the same place in the line."""
+    groups: list[list[_Edit]] = []
+    for edit in sorted(edits, key=lambda e: (e.b1, e.b2, e.side)):
+        touching = [group for group in groups if any(_overlap(edit, other) for other in group)]
+        merged = [edit, *(other for group in touching for other in group)]
+        groups = [group for group in groups if group not in touching] + [merged]
+    return [sorted(group, key=lambda e: (e.side, e.b1)) for group in groups]
+
+
+def _overlap(one: _Edit, two: _Edit) -> bool:
+    if one.side == two.side:
+        return False  # one transcription's edits are separate places by construction
+    if one.b1 == one.b2 and two.b1 == two.b2:
+        return one.b1 == two.b1
+    if one.b1 == one.b2:
+        return two.b1 <= one.b1 <= two.b2
+    if two.b1 == two.b2:
+        return one.b1 <= two.b1 <= one.b2
+    return one.b1 < two.b2 and two.b1 < one.b2
+
+
+def _difference(group: str, items: list[_Edit], words: list[str], line: list[tuple[str, int]],
+                heard: list[list[str]]) -> Difference:
+    b1, b2 = min(edit.b1 for edit in items), max(edit.b2 for edit in items)
+    if b1 < b2:
+        indexes = [line[k][1] for k in range(b1, b2)]
+        at = (min(indexes), max(indexes) + 1)
+    else:
+        at = (line[b1][1],) * 2 if b1 < len(line) else (len(words),) * 2
+    kinds = {edit.kind for edit in items}
+    kind = "added" if kinds == {"added"} else "left out" if kinds == {"left out"} else "changed"
+    sides = {edit.side for edit in items}
+
+    def said(side: int) -> str | None:
+        if side not in sides:
+            return None
+        indexes = sorted({n for edit in items if edit.side == side for n in edit.words})
+        return _quoted(heard[side][n] for n in indexes)
+
+    return Difference(
+        kind=kind,
+        script=_quoted(words[at[0] : at[1]]),
+        at=at,
+        heard=said(0),
+        heard_alone=said(1),
+        heard_in=BOTH if sides == {0, 1} else RECORDING if sides == {0} else ALONE,
+        group=group,
+        before=_quoted(words[at[1] : at[1] + 1]),
+    )
+
+
+def _quoted(words) -> str:
+    return " ".join(word.strip(EDGE_PUNCTUATION) for word in words).strip()

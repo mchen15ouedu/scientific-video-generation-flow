@@ -15,6 +15,11 @@ keyed by the aligner, the span (its start and end, in seconds into the recording
 and the line text placed in it. A take whose line and words are unchanged is not
 aligned again.
 
+So is each kept take's second opinion (spec 54): the take cut out of its recording
+and transcribed again on its own (`alone`), keyed by the model, the transcriber's
+settings and the stretches of the recording it was cut from. A kept take whose
+stretches are unchanged is not transcribed again.
+
 A run transcribes only a recording with no words kept under its key, and aligns
 only spans not kept. With `fresh`, it transcribes and aligns everything again
 and keeps the new results in place of the old.
@@ -31,6 +36,7 @@ Tests fake `transcriber._whisperx` and `transcriber._align`, as for the rest of 
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -77,6 +83,26 @@ class Transcripts:
         self._save(recording["sha256"])
         return Transcript(words, made["transcribed"], reused=False)
 
+    def alone(self, recording: dict, pieces: list[tuple[float, float]], *, model: str, models_dir: Path,
+              cut: Callable[[], Path]) -> Transcript:
+        """The words in stretches of a recording (`pieces`, each start and end in seconds) heard on
+        their own, as a second opinion on a take: kept ones if the same stretches were heard by the
+        same model and settings, otherwise `cut` writes them to a WAV for `transcriber` and they are
+        heard now. `recording` is the recording's fingerprint, {"name", "sha256"}."""
+        kept = self._file(recording)
+        key = {"model": model, "settings": transcriber.settings(),
+               "pieces": [[round(start, SPAN_DIGITS), round(end, SPAN_DIGITS)] for start, end in pieces]}
+        found = next((item for item in kept["alone"] if _alone_key(item) == key), None)
+        if found is not None and not self.fresh:
+            words = _words(found.get("words"))
+            if words is not None:
+                return Transcript(words, str(found.get("transcribed")), reused=True)
+        words = transcriber.transcribe(cut(), model=model, models_dir=models_dir)
+        made = {**key, "transcribed": now(), "words": _plain(words)}
+        kept["alone"] = [item for item in kept["alone"] if _alone_key(item) != key] + [made]
+        self._save(recording["sha256"])
+        return Transcript(words, made["transcribed"], reused=False)
+
     def align(self, spans: list[tuple[Path, str, float, float]], *, models_dir: Path) -> list[list[transcriber.Word]]:
         """`transcriber.align` for spans of WAVs already given to `words`: a span kept (the same
         recording, stretch and text) is reused, and only the others are aligned. With `fresh`, only
@@ -107,8 +133,10 @@ class Transcripts:
             self._files[sha256] = _read(self._path(sha256), sha256) or {
                 "schema": SCHEMA_VERSION, "sha256": sha256, "transcripts": [], "alignments": []
             }
+            self._files[sha256].setdefault("alone", [])  # files kept before spec 54 have no second opinions
             if self.fresh:
                 self._files[sha256]["alignments"] = []  # aligned again, as the words are heard again
+                self._files[sha256]["alone"] = []
         self._files[sha256]["recording"] = recording["name"]
         return self._files[sha256]
 
@@ -124,6 +152,10 @@ SPAN_FIELDS = ("aligner", "start", "end", "text")
 
 def _transcript_key(item: dict) -> dict:
     return {"model": item.get("model"), "settings": item.get("settings")}
+
+
+def _alone_key(item: dict) -> dict:
+    return {"model": item.get("model"), "settings": item.get("settings"), "pieces": item.get("pieces")}
 
 
 def _span_key(text: str, start: float, end: float) -> tuple:
@@ -142,7 +174,7 @@ def _read(path: Path, sha256: str) -> dict | None:
         return None
     if not (isinstance(kept, dict) and kept.get("schema") == SCHEMA_VERSION and kept.get("sha256") == sha256):
         return None
-    lists = [kept.get("transcripts"), kept.get("alignments")]
+    lists = [kept.get("transcripts"), kept.get("alignments"), kept.get("alone", [])]
     if not all(isinstance(items, list) and all(isinstance(item, dict) for item in items) for items in lists):
         return None
     return kept

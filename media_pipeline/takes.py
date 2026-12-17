@@ -558,6 +558,12 @@ def spoken_text(text: str) -> str:
     digits: "1.6" -> "one point six", "44,000" -> "forty four thousand", "$7 billion" -> "seven
     billion dollars", "7%" -> "seven percent", and four-digit numbers as years ("1856" -> "eighteen
     fifty six", "2100" -> "twenty one hundred")."""
+    return " ".join(spoken_words(text))
+
+
+def spoken_words(text: str) -> list[str]:
+    """`spoken_text` word by word: for each word of `text` (split on spaces), how it is read aloud,
+    which may be several words ("44,000" -> "forty four thousand")."""
     out, dollars = [], False
     tokens = text.split()
     for n, token in enumerate(tokens):
@@ -581,7 +587,7 @@ def spoken_text(text: str) -> str:
         if found["dollar"] and not dollars:
             words.append("dollars")
         out.append(" ".join(words) + found["tail"])
-    return " ".join(out)
+    return out
 
 
 def _below_thousand(n: int) -> list[str]:
