@@ -33,6 +33,10 @@ C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline render plan P##
 
 Exit code 1 means the Production is not ready (no Narration yet, or lines missing from it): report the error and stop. Otherwise it prints the Master's length in `seconds`, its `music` (`null`: no track yet, so go back to step 1), the brand `style` its title cards use, its target `limits` (4:00 to 7:00), `flags` (a Master past 7:00 or under 4:00, or a short answer ending after 30 s on the real Narration: each rendered anyway and flagged for Release Approval), and `graphics`: the chart and map Shots whose graphics replace their Segments' title cards (`shots`) and those that will show a title card (`title_cards`). If `graphics.built` is `false` while `title_cards` lists Shots, build the graphics first with the /graphics skill, then plan again. It also prints the `sources_card` the Master ends on: its `sources`, its length in `seconds` (counted in the Master's), and its `pages` in each layout.
 
+### Music that loops
+
+`music_loop` says how the track fills the Master: its length in `seconds`, the part that loops (`loop_seconds`, up to where its ending fade begins), and how many times it plays (`repeats`, 1 when the track is at least as long as the Master). Each repeat crossfades into the next, so there is no audible ending and restart. When it plays more than twice, `suggestion` asks for a track at least as long as the Master: pass it on to the creator with the track's length and `repeats`, and render with the track they choose. It is advice, not a flag; render with the current track if they keep it.
+
 ## 3. Render
 
 ```bash

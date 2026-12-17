@@ -4,7 +4,9 @@ The fake renderer reads the timeline JSON it is handed (the contract between the
 render stage and the Remotion project), keeps it for the test, notes the audio files in
 the public folder, and writes a stand-in video. The fake still renderer keeps each batch of
 stills (the Sources card's, spec 40) and writes a stand-in PNG for each. The fake
-`level_music` writes a silent WAV as long as it was asked for.
+`level_music` writes a silent WAV as long as it was asked for. The fake `music_loop` says what
+ffmpeg would measure of a track (spec 46): what the test set in `tracks`, else the track's own
+length with no ending fade.
 """
 
 from __future__ import annotations
@@ -12,13 +14,14 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from fake_narration import write_silent_wav
+from fake_narration import wav_seconds, write_silent_wav
 
 
 class FakeRenderTools:
     def __init__(self):
         self.renders: list[dict] = []  # {"composition", "timeline", "public", "out", "concurrency"}
         self.levelled: list[dict] = []  # {"source", "seconds"}
+        self.tracks: dict[str, dict] = {}  # music track name -> what `music_loop` measures: {"seconds", "loop_end"}
         self.still_batches: list[list[dict]] = []  # each {"composition", "props", "out", "frame"}
         self.peak_memory_gb = 2.5
         self.prepared = 0
@@ -70,3 +73,9 @@ class FakeRenderTools:
     def level_music(self, source: Path, out: Path, seconds: float) -> None:
         self.levelled.append({"source": Path(source).name, "seconds": seconds})
         write_silent_wav(Path(out), seconds)
+
+    def music_loop(self, source: Path) -> dict:
+        if Path(source).name in self.tracks:
+            return self.tracks[Path(source).name]
+        seconds = wav_seconds(Path(source))
+        return {"seconds": seconds, "loop_end": seconds}
