@@ -3,7 +3,7 @@
 // out natively in 9:16 from its Segments, never cropped from the Master (ADR 0002).
 import type {GraphicStyle, ShotGraphic} from './graphicTypes';
 import type {ShotScene} from './SceneShot';
-import type {Font, TitleCardStyle, VolumePoint} from './timeline';
+import type {Font, SourcesCardTimeline, TitleCardStyle, VolumePoint} from './timeline';
 
 // What shows on screen: the Hook's question card, then each Segment's Shots. A Shot with a 9:16
 // asset (an image or a video in the public folder) shows it; one without is a 9:16 title card.
@@ -55,4 +55,5 @@ export type ShortTimeline = {
 	captions: CaptionPage[];
 	music: {file: string; volume: VolumePoint[]; silent_db: number};
 	graphic_style?: GraphicStyle; // how chart and map Shots are drawn (./graphicTypes.ts)
+	sources_card?: SourcesCardTimeline; // the card the Short ends on, in 9:16 only (./SourcesCard.tsx)
 };

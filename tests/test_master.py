@@ -49,18 +49,19 @@ def test_the_master_is_rendered_in_16_9_with_segments_on_the_narrations_real_tim
         assert segment["start"] == pytest.approx(cut)
         assert segment["narration"]["start"] == pytest.approx(segment["start"] + 1.0)  # a second of title card first
         cut = segment["narration"]["start"] + narration["seconds"]  # the next Segment starts as this Narration ends
-    assert timeline["seconds"] == pytest.approx(cut + 3.0)  # the music fades out over 3 s at the end
+    assert timeline["seconds"] == pytest.approx(cut + 10.0)  # then the Sources card holds 10 s (spec 40)
     assert out["seconds"] == pytest.approx(timeline["seconds"])
 
 
-def test_the_last_title_card_holds_while_the_music_fades_out(workspace, narrated, render_tools):
+def test_each_segment_runs_to_the_next_and_the_last_to_the_sources_card(workspace, narrated, render_tools):
     workspace.run("render", "master", "P001").json()
 
     timeline = render_tools.timeline
     segments = timeline["segments"]
     for segment, following in zip(segments, segments[1:]):
         assert segment["end"] == pytest.approx(following["start"])
-    assert segments[-1]["end"] == pytest.approx(timeline["seconds"])
+    assert segments[-1]["end"] == pytest.approx(timeline["sources_card"]["start"])
+    assert timeline["sources_card"]["end"] == pytest.approx(timeline["seconds"])
 
 
 # Ready to render: the Narration made, every line in it, music chosen.
@@ -170,7 +171,7 @@ def test_the_music_fades_in_from_silence_and_out_to_silence(workspace, narrated,
     seconds = render_tools.timeline["seconds"]
     assert volume_at(music, 0.0) <= music["silent_db"]
     assert music["silent_db"] < volume_at(music, 0.5) < -9.0  # fading in over the first second
-    assert music["silent_db"] < volume_at(music, seconds - 1.5) < -9.0  # fading out over the last 3 s
+    assert music["silent_db"] < volume_at(music, seconds - 1.5) < -9.0  # fading out under the Sources card
     assert volume_at(music, seconds) <= music["silent_db"]
 
 

@@ -1,13 +1,14 @@
 // The Master's timeline: each Segment's title card from its cut to the next, covered by its
 // chart and map Shots' graphics and its other Shots' scenes (spec 50) while their lines are
 // spoken, each scene on its own clock and moving on the words, its clean Narration a moment
-// after the cut, and the music under everything, its volume following the curve the Python
-// side computed from when the creator speaks. An empty file name (the Studio's sample) plays
-// nothing.
+// after the cut, then the Sources card (spec 40) held to the last frame, and the music under
+// everything, its volume following the curve the Python side computed from when the creator
+// speaks. An empty file name (the Studio's sample) plays nothing.
 import React from 'react';
 import {AbsoluteFill, Html5Audio, Sequence, staticFile, useVideoConfig} from 'remotion';
 import {GraphicShot} from './Graphic';
 import {SceneShot} from './SceneShot';
+import {SourcesCard} from './SourcesCard';
 import {TitleCard} from './TitleCard';
 import {musicGain, type Timeline} from './timeline';
 
@@ -64,6 +65,15 @@ export const Master: React.FC<Timeline> = (timeline) => {
 					) : null}
 				</Sequence>
 			))}
+			{timeline.sources_card ? (
+				<Sequence
+					name="Sources card"
+					from={frames(timeline.sources_card.start)}
+					durationInFrames={Math.max(1, frames(timeline.sources_card.end) - frames(timeline.sources_card.start))}
+				>
+					<SourcesCard card={timeline.sources_card} />
+				</Sequence>
+			) : null}
 			{timeline.music.file ? (
 				<Html5Audio
 					src={staticFile(timeline.music.file)}

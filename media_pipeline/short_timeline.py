@@ -13,7 +13,10 @@ Segments (ADR 0002). Times are seconds into the Short:
   has one, else its checked scene (spec 50) drawn natively in 9:16 and moving on the words
   spoken over it, else its 9:16 asset, else a 9:16 title card, never a crop.
 - Captions (`captions`) and the music's volume follow the Narration's word timings.
-- The last visual holds for `TAIL` seconds while the music fades out.
+- The Short ends on its Sources card (`sources_card.short_card`, spec 40): from the end of
+  the last Narration, the Sources its own lines cite (or "Sources: see the full video"),
+  with the music fading out under it. Built without a card, the last visual holds for
+  `TAIL` seconds instead.
 
 Nothing is cut from a Short (spec 53): a Short outside `MIN_SECONDS` to `MAX_SECONDS`
 is rendered whole and flagged; one past `CEILING`, the longest Short the platforms accept,
@@ -30,7 +33,7 @@ from media_pipeline.narration import parts_by_id as narration_parts
 from media_pipeline.timed_script import SHORT_CEILING, SHORT_SECONDS, find_short, line_texts
 from media_pipeline.timeline import FPS
 
-TAIL = 1.0  # seconds after the last Narration, while the music fades out
+TAIL = 1.0  # seconds after the last Narration while the music fades out, in a timeline with no Sources card
 MIN_SECONDS, MAX_SECONDS = SHORT_SECONDS  # a Short aims for 30 to 60 s; outside it, it is flagged, never cut
 CEILING = SHORT_CEILING  # the longest Short YouTube and Instagram accept
 SCHEMA_VERSION = 1
@@ -39,7 +42,7 @@ SCHEMA_VERSION = 1
 def build(script: dict, narration: dict, short_id: str, *, title_card: dict, caption_style: dict,
           music_file: str, assets: Mapping[str, str] = MappingProxyType({}),
           graphics: Mapping[str, dict] = MappingProxyType({}), graphic_style: dict | None = None,
-          scenes=()) -> dict:
+          scenes=(), sources_card: dict | None = None) -> dict:
     """The timeline of Short `short_id` of a Production whose every line and Hook has its Narration,
     with the brand's
     title cards and captions (`brand.captions` laid out by `captions.layout`) and the music
@@ -48,7 +51,8 @@ def build(script: dict, narration: dict, short_id: str, *, title_card: dict, cap
     `graphics` holds each chart and map Shot's graphic ({"portrait": its 9:16 asset},
     `graphics.shot_assets`), which Remotion draws in `graphic_style` (`brand.graphic_style`) and
     animates over the Shot's real length, in place of its still. `scenes` holds the IDs of the
-    Shots with a checked scene, drawn in place of their asset or title card."""
+    Shots with a checked scene, drawn in place of their asset or title card. `sources_card`
+    (`sources_card.short_card`) is the card the Short ends on."""
     short = find_short(script, short_id)
     planned = {segment["id"]: segment for segment in script["segments"]}
     parts = narration_parts(narration)
@@ -65,8 +69,9 @@ def build(script: dict, narration: dict, short_id: str, *, title_card: dict, cap
         visuals += _shots(planned[segment_id], part["lines"], t, _r(t + seconds), assets, graphics, scenes)
         spoken += [(line, t) for line in part["lines"]]
         t = _r(t + seconds)
-    seconds = _r(t + TAIL)
-    visuals[-1]["end"] = seconds  # the last visual holds while the music fades out
+    tail = sources_card["seconds"] if sources_card else TAIL
+    seconds = _r(t + tail)
+    visuals[-1]["end"] = _r(t) if sources_card else seconds  # the card, or the last visual, holds to the end
     sentences = [
         [{**word, "start": _r(at + word["start"]), "end": _r(at + word["end"])}
          for word in captions.line_words(texts[line["id"]], line)]
@@ -91,22 +96,24 @@ def build(script: dict, narration: dict, short_id: str, *, title_card: dict, cap
         "caption_style": caption_style,
         "captions": captions.pages(sentences, chars_per_line=caption_style["chars_per_line"],
                                    max_lines=caption_style["max_lines"]),
-        "music": {"file": music_file, "volume": timeline.music_volume(speech, seconds, tail=TAIL),
+        "music": {"file": music_file, "volume": timeline.music_volume(speech, seconds, tail=tail),
                   "silent_db": timeline.SILENT_DB},
     }
     if graphic_style is not None:
         laid_out["graphic_style"] = graphic_style
+    if sources_card:
+        laid_out["sources_card"] = {"start": _r(t), "end": seconds, **sources_card}
     return laid_out
 
 
-def short_seconds(script: dict, narration: dict, short_id: str) -> float:
-    """How long Short `short_id` runs (summed as `build` does)."""
+def short_seconds(script: dict, narration: dict, short_id: str, card_seconds: float | None = None) -> float:
+    """How long Short `short_id` runs (summed as `build` does), ending on a Sources card of `card_seconds`."""
     short = find_short(script, short_id)
     parts = narration_parts(narration)
     t = parts[short["hook"]["id"]]["seconds"]
     for segment_id in short["segments"]:
         t = _r(t + parts[segment_id]["seconds"])
-    return _r(t + TAIL)
+    return _r(t + (TAIL if card_seconds is None else card_seconds))
 
 
 def _shots(segment: dict, lines: list[dict], start: float, end: float,
