@@ -23,7 +23,7 @@ A chain of Productions linked by Follow-up Questions.
 _Avoid_: Series, chain, playlist (a playlist is how a Thread is shown on YouTube)
 
 **Production Doc**:
-The shared document where the creator reviews one Production: its Research Brief, Timed Script, cost estimate, and later its release details and preview links.
+The shared document where the creator reviews one Production: its Research Brief, Timed Script, cost estimate, and later its release details and preview links. Its Timed Script section is the one place the creator edits the script's words.
 _Avoid_: Review doc, script doc
 
 ### Ideas and research

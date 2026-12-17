@@ -3,14 +3,16 @@
 Format (see README.md, "Production Doc format"):
 
     # P001: <Question>
-    <one-line note on how Script Approval works>
+    <note: how Script Approval works, and which part the creator edits (`header`)>
     ## Ideas            the Ideas it came from, quoted
     ## Research Brief   filled by the research stage
     ## Timed Script     filled by the script stage
 
 Each section is a `## <Name>` heading; a stage owns the body under its heading.
 A body that is still waiting for its stage starts with `_Placeholder:`.
-The pipeline writes this doc but never reads state from it (ADR 0003).
+The pipeline writes this doc but never reads state or approvals from it (ADR 0003). The one
+thing it reads back is the creator's edits to the Timed Script's words in `## Timed Script`,
+when `script import` is run (`script_edits`, ADR 0008); the note under the title says so.
 """
 
 from __future__ import annotations
@@ -73,6 +75,34 @@ def write_section(text: str, name: str, body: str, *, after: str) -> str:
     return replace_section(head + section + (newline if rest else "") + rest, name, body)
 
 
+def header(code: str) -> str:
+    """The note under the doc's title: approvals are given only in Claude Code, and the creator
+    edits the script's words only in `## Timed Script`; the rest is regenerated."""
+    return (
+        f"Script Approval is recorded only in Claude Code: run `/approve-script {code}`, or say yes in the chat when "
+        'asked. Writing "approved" in this doc does nothing.\n\n'
+        "You edit the script's words in `## Timed Script` only: the Segment titles (in the `####` headings), the "
+        "numbered lines, the Hooks, the questions of Shorts 2 and 3, and the Follow-up candidates. Keep one sentence "
+        "per line, keep each Segment's heading in its place, and keep a line's Source tag, such as [S2], while its "
+        f"fact stays. Claude reads your edits back with `script import {code}` and checks them again. Everything else "
+        "in this doc, the rest of `## Timed Script` included, is regenerated, so edits there are lost. Once you "
+        f"approve the script, its words change only after you reopen it (`/reopen-script {code}`)."
+    )
+
+
+def refresh_header(text: str, code: str) -> str:
+    """The doc with the note under its title brought up to date (`header`): everything between the
+    `# ` title and the first `## ` heading is the pipeline's. A doc without both is left as it is."""
+    lines = text.splitlines(keepends=True)
+    newline = "\r\n" if lines and lines[0].endswith("\r\n") else "\n"
+    title = next((i for i, line in enumerate(lines) if line.startswith("# ")), None)
+    first = next((i for i, line in enumerate(lines) if line.startswith("## ")), None)
+    if title is None or first is None or first < title or not lines[title].endswith(("\n", "\r")):
+        return text
+    note = "".join(f"{line}{newline}" for line in header(code).split("\n"))
+    return "".join(lines[: title + 1]) + newline + note + newline + "".join(lines[first:])
+
+
 def create_production_doc(path: Path, code: str, question: str, idea_texts: list[str]) -> bool:
     """Write a new Production Doc. Never overwrites an existing one. Returns True if written."""
     if path.exists():
@@ -85,7 +115,7 @@ def create_production_doc(path: Path, code: str, question: str, idea_texts: list
         f"""\
 # {code}: {question}
 
-Script Approval is recorded only in Claude Code: run `/approve-script {code}`, or say yes in the chat when asked. Writing "approved" in this doc does nothing.
+{header(code)}
 
 ## Ideas
 
