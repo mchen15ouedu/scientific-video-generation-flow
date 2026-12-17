@@ -12,6 +12,9 @@ its Segment's title card, flagged for Release Approval.
 The Master ends on the Sources card (`sources_card`, spec 40): every Source in the Research
 Brief, held the brand's `hold_seconds` a page, its stills rendered in 16:9 and 9:16 and
 linked in the doc so the creator sees them before Release Approval.
+`add_music` puts the track the creator chose in the Music Drop and stores its license record
+(`music_license`, spec 45); `plan` and the doc show the license and the credit the description
+will carry.
 A track shorter than the Master loops up to its ending fade, each repeat crossfading into the
 next (`audio.level_music`, spec 46); `plan` says how long the track is, how many times it plays,
 and suggests a track as long as the Master when it would play more than twice.
@@ -23,10 +26,11 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import shutil
 from pathlib import Path
 
-from media_pipeline import audio, brand, drops, graphics, remotion, reopen, scenes, sources_card, timeline
+from media_pipeline import audio, brand, drops, graphics, music_license, remotion, reopen, scenes, sources_card, timeline
 from media_pipeline.clock import mmss, now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import fingerprint, read_record, read_text_exact, remove_folder, swap_folder, write_text_atomic
@@ -49,18 +53,26 @@ def music_track(paths: Paths, code: str) -> Path | None:
     return tracks[-1] if tracks else None
 
 
-def add_music(paths: Paths, production: Production, source: Path) -> dict:
+def add_music(paths: Paths, production: Production, source: Path, given: dict | None = None) -> dict:
     """Copy a track the creator named into the Music Drop, named after the Production, so it
-    is the newest there and the next render uses it."""
+    is the newest there and the next render uses it, and store its license record (`given`
+    fields) in the Production's music record."""
     code = production.code
     if not source.is_file():
         raise PipelineError(f"No file at {source}. Nothing written.")
     if source.suffix.lower() not in drops.AUDIO_TYPES:
         raise PipelineError(f"{source.name} is not an audio file ({', '.join(drops.AUDIO_TYPES)}). Nothing written.")
+    license = music_license.license_record(source, given or {})
+    known = music_license.tracks(paths, code)
     name = source.name if drops.production_code(source) == code else f"{code}-{source.name}"
-    paths.music_drop.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(source, paths.music_drop / name)
-    return {"code": code, "music": name, "drop": str(paths.music_drop)}
+    placed = paths.music_drop / name
+    if placed.exists() and placed.samefile(source):  # already in the Drop: only its license is new
+        os.utime(placed)  # the newest there, so the next render uses it
+    else:
+        paths.music_drop.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, placed)
+    music_license.record_track(paths, code, known, fingerprint(placed), license)
+    return {"code": code, "music": name, "drop": str(paths.music_drop), "license": license}
 
 
 def plan(paths: Paths, production: Production) -> dict:
@@ -79,6 +91,7 @@ def plan(paths: Paths, production: Production) -> dict:
         "music": music.name if music else None,
         "music_drop": str(paths.music_drop),
         "music_loop": music_loop(music, seconds) if music else None,
+        "music_license": music_license.license_of(paths, code, music) if music else None,
         "style": card["style"],
         "segments": [{"id": part["id"], "title": part["title"], "seconds": part["seconds"]}
                      for part in narration["segments"]],
@@ -147,6 +160,7 @@ def render(paths: Paths, production: Production, *, layout: str = LANDSCAPE.name
             f"{code} has no music yet. Put the track in the Music Drop ({paths.music_drop}) named after the "
             f"Production, such as {code}-calm-river.mp3. Nothing written."
         )
+    license = music_license.license_of(paths, code, music)  # for the doc; read before anything is written
     card = brand.title_card(paths.brand)
     drawn = graphics.shot_assets(paths, code)  # chart and map Shots replace their Segments' title cards
     shown = scenes.checked(paths, code)  # and every other Shot with a checked scene
@@ -220,16 +234,18 @@ def render(paths: Paths, production: Production, *, layout: str = LANDSCAPE.name
     registry.save()
     write_text_atomic(paths.master_record(code), json.dumps(record, indent=2, ensure_ascii=False) + "\n")
     doc = paths.production_doc(code)
-    write_text_atomic(doc, write_section(read_text_exact(doc), SECTION, render_section(record), after=AFTER))
+    write_text_atomic(doc, write_section(read_text_exact(doc), SECTION, render_section(record, license), after=AFTER))
     return {**result, "flags": record["flags"], "doc": str(doc)}
 
 
-def render_section(record: dict) -> str:
-    """The Production Doc's `## Master` body."""
+def render_section(record: dict, license: dict | None = None) -> str:
+    """The Production Doc's `## Master` body, with the music's `license` record (None: it has none)."""
     width, height = record["width"], record["height"]
     out = [
         f"_Rendered {record['rendered'][:10]}: {mmss(record['seconds'])} at {width}x{height}, title cards in the "
         f"{record['style']} style, music {record['music']['name']}. File: {record['file']}._",
+        "",
+        _music_line(record["music"]["name"], license),
         "",
     ]
     if record.get("graphics") or record.get("title_cards"):
@@ -250,6 +266,18 @@ def render_section(record: dict) -> str:
     out += ["### Chapters", "", "| Time | Segment |", "|---|---|"]
     out += [f"| {mmss(c['start'])} | {cell(c['title'])} |" for c in record["chapters"]]
     return "\n".join(out) + "\n"
+
+
+def _music_line(name: str, license: dict | None) -> str:
+    """The doc's line on the music's license and the credit the description will carry."""
+    if license is None:
+        return (f"**Music license.** {name} has no license record, so the description can't credit it. Give its "
+                f"license with `render music` before {RELEASE_APPROVAL}.")
+    line = (f"**Music license.** \"{license['title']}\" by {license['artist']}, from "
+            f"{music_license.ALLOWED_SOURCES[license['source']]['name']}, {license['license']} ({license['license_url']}).")
+    if license["credit"]:
+        return line + f" Credit for the description, below the Sources: {license['credit']}"
+    return line + " Its license asks for no credit."
 
 
 def _card_line(card: dict) -> str:

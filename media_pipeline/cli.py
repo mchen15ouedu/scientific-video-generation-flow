@@ -19,6 +19,7 @@ from media_pipeline import (
     google_login,
     graphics,
     master,
+    music_license,
     narration,
     pickup,
     reading_sheet,
@@ -227,17 +228,32 @@ def _add_render_commands(commands) -> None:
     render_cmd = commands.add_parser("render", help="Render stage: render the Master with Remotion")
     steps = render_cmd.add_subparsers(required=True, metavar="step")
 
-    music = steps.add_parser(
-        "music", help="Put a music track the creator named into the Music Drop for a Production; print JSON"
+    music_cmd = steps.add_parser(
+        "music",
+        help="Put a music track the creator chose into the Music Drop for a Production with its license record "
+        "(these options, or a sidecar <track>.json beside it); print JSON",
     )
-    music.add_argument("code", help="Production code, such as P001")
-    music.add_argument("file", help="The track: any common audio file")
-    music.set_defaults(handler=_render_music)
+    music_cmd.add_argument("code", help="Production code, such as P001")
+    music_cmd.add_argument("file", help="The track: any common audio file")
+    music_cmd.add_argument("--source", help="Where it came from: an allowed source (render music-sources lists them)")
+    music_cmd.add_argument("--title", help="The track's title")
+    music_cmd.add_argument("--artist", help="Who made it")
+    music_cmd.add_argument("--license", help="The license's name, such as CC BY 4.0")
+    music_cmd.add_argument("--license-url", help="The license's URL")
+    music_cmd.add_argument("--credit", help="The exact credit text the license asks for in the description")
+    music_cmd.set_defaults(handler=_render_music)
+
+    sources_cmd = steps.add_parser(
+        "music-sources",
+        help="Print as JSON the music candidates folder, the Music Drop, and each source a track may come from "
+        "with its terms (only those that allow music under a monetized YouTube video)",
+    )
+    sources_cmd.set_defaults(handler=_render_music_sources)
 
     plan_cmd = steps.add_parser(
         "plan",
-        help="Check a Production is ready to render; print as JSON the Master's length, music and brand style, "
-        "and its length flags (nothing is cut; a Master past 7 minutes is flagged for Release Approval)",
+        help="Check a Production is ready to render; print as JSON the Master's length, music (its loop and license) "
+        "and brand style, and its length flags (nothing is cut; a Master past 7 minutes is flagged for Release Approval)",
     )
     plan_cmd.add_argument("code", help="Production code, such as P001")
     plan_cmd.set_defaults(handler=_render_plan)
@@ -300,7 +316,13 @@ def _render_plan(args) -> int:
 
 def _render_music(args) -> int:
     paths, production = _production(args.code)
-    _print_json(master.add_music(paths, production, Path(args.file)))
+    given = {key: value for key in music_license.FIELDS if (value := getattr(args, key)) is not None}
+    _print_json(master.add_music(paths, production, Path(args.file), given))
+    return 0
+
+
+def _render_music_sources(args) -> int:
+    _print_json(music_license.sources(load_paths()))
     return 0
 
 

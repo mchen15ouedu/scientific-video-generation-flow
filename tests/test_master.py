@@ -127,7 +127,9 @@ def test_a_track_the_creator_names_is_copied_into_the_music_drop_and_used(worksp
     named = workspace.root / "Downloads" / "Quiet Stream.mp3"
     write_silent_wav(named, 3.0)
 
-    added = workspace.run("render", "music", "P001", str(named)).json()
+    added = workspace.run("render", "music", "P001", str(named), "--source", "pixabay", "--title", "Quiet Stream",
+                          "--artist", "A. Composer", "--license", "Pixabay Content License",
+                          "--license-url", "https://pixabay.com/service/license-summary/").json()  # spec 45
     out = workspace.run("render", "master", "P001").json()
 
     assert added["music"] == "P001-Quiet Stream.mp3"
