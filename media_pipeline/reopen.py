@@ -220,8 +220,11 @@ def _words(text: str) -> str:
 def lines_to_record(paths: Paths, production: Production) -> tuple[list[str], int] | None:
     """Once the new Timed Script is approved while Narration is stale: the IDs of its lines
     (Segment lines, then Hooks) whose words no take in the stale Narration holds, and how many
-    lines keep a take. A line is matched by its words, not its ID, as Narration finds takes.
-    None when Narration isn't stale or the Timed Script waits for approval."""
+    lines keep a take. A line is matched by its words, not its ID, as Narration finds takes. The
+    creator's own words count as recorded too: a line as they said it (`spoken_wording`) and a
+    sentence they said between lines (`unscripted`), which the Narration finds in the same
+    recording once a line holds them (spec 39). None when Narration isn't stale or the Timed
+    Script waits for approval."""
     number = stale(paths, production).get("narration")
     if number is None or not production.script_approved:
         return None
@@ -230,6 +233,8 @@ def lines_to_record(paths: Paths, production: Production) -> tuple[list[str], in
     made = read_record(paths.narration_record(code), f"{code}'s Narration record")
     heard = {_words(old_texts[line["id"]]) for part in made["segments"] + made["hooks"] for line in part["lines"]
              if line["id"] in old_texts}
+    heard |= {_words(item["spoken"]) for item in made.get("spoken_wording", [])}
+    heard |= {_words(item["heard"]) for item in made.get("unscripted", [])}
     texts = line_texts(_script(paths, code))
     record = [line_id for line_id, text in texts.items() if _words(text) not in heard]
     return record, len(texts) - len(record)

@@ -1,0 +1,13 @@
+# The creator adopts the words they said into an approved script
+
+The creator reads the Timed Script aloud, and a few words of their own often come out better than the line as written. Until now a kept take that said something different was only reported, and the captions and the Production Doc kept the written words, which no longer matched the audio. So Narration now lists each kept take's line as the creator said it, and the creator can adopt it into the approved Timed Script. Adopting changes an approved script, so it is a Gate: it counts only from the creator's own `/adopt-wording` or chat message (ADR 0003), never from text Claude reads, and Claude never adopts on its own judgment, however small the difference.
+
+## Consequences
+
+- Narration (`narration.json` `spoken_wording`, made by `stumbles.spoken`) offers a line only where both transcriptions heard the same words, and never a restart, half-word or repeat. Words said right after a line, without a pause, count as part of it. Speech between lines that no line holds is listed as said but not scripted (`unscripted`) and is not cut into the Narration.
+- `/adopt-wording P### <line IDs>` (CLI `adopt-wording`, `gates.ADOPT_WORDING`) rewrites those lines and checks the whole Timed Script again as `script write` does, except its length rules: the words are already recorded, so their length is the real Narration's, reported and never refused. A number new to a line is flagged unless a claim of the line's Sources states it.
+- Script Approval stays: the creator's command is their yes to the words they said. The registry keeps each adoption in `adopted` (`{"at", "via", "lines": [{"line", "from", "to"}]}`, with `quote` for chat), and the Production Doc's `## Adopted wording` section keeps the history.
+- Adopting is not a reopen (ADR 0006): nothing is recorded again, the Research Brief and every other line stay as approved, and Graphics are untouched. The Narration, Master and Shorts made before it are marked (`adopted` in their records, a note at the top of their doc sections); the Narration is made again from the same recordings, and renders refuse until it is.
+- Adding a sentence that was said but not scripted is a bigger change, so it goes through a reopen. Once the new Timed Script holds it, the Narration finds it in the same recording, and nothing needs recording again.
+- After Release Approval nothing is adopted: a Correction Note fixes a Publication.
+- This decision has its own ADR rather than amending ADR 0006, since adopting keeps Script Approval. The creator didn't choose between the two, so this default holds (spec 39).

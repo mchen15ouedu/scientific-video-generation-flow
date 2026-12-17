@@ -48,9 +48,17 @@ _Avoid_: Materials, literature review, research notes
 A peer-reviewed paper, or a report or dataset from a government or scientific agency, that a factual claim rests on. Each has a Source ID.
 _Avoid_: Reference, material (a citation is how a Source is shown, not the Source itself)
 
+**Coverage**:
+What an agency dataset Source really holds: the first and last period with a value, and every period with none or too few to show. A line that says how long or how fully the record runs is checked against it.
+_Avoid_: Record length, completeness, span (a span is two dates a summary compares)
+
 **News Peg**:
 A news story or social-media post that makes a video timely. It is never used to support a factual claim.
 _Avoid_: Hook Source, Source (when meaning news)
+
+**Question Chain**:
+The ordered sub-questions research plans from a Question before it searches: what it would take, the mechanism, the objections a viewer would raise, the consequences, and each hypothesis the creator wrote in the Idea. Each link names the Sources that answer it, or says none was found. The Master's evidence Segments tell it, one question each.
+_Avoid_: Outline, research plan, Thread (a Thread links Productions)
 
 ### Scripting
 
@@ -66,6 +74,10 @@ _Avoid_: Tone guide, brand voice
 A continuous stretch of a Timed Script that makes one point. It carries its own narration text, visual direction and Source IDs. Shorts are built from Segments.
 _Avoid_: Scene, section, chapter, beat
 
+**Conjecture**:
+A step a Timed Script takes beyond its Sources that the evidence supports but doesn't prove, said as one ("Our conjecture: ...") with the Source IDs it rests on. Each evidence Segment ends on one.
+_Avoid_: Speculation, theory
+
 **Narration**:
 The creator's own recorded voice reading a Timed Script. Never synthetic.
 _Avoid_: Voiceover, VO, voice track
@@ -73,6 +85,10 @@ _Avoid_: Voiceover, VO, voice track
 **Take**:
 One reading of one line or Hook in a recording. A line read more than once has several; the last clean one is kept.
 _Avoid_: Attempt, version
+
+**Spoken wording**:
+A line as the creator said it in its kept Take, where that differs from the Timed Script and both transcriptions heard the same words. The Narration report offers it, and only the creator adopts it into the approved Timed Script; Script Approval stays.
+_Avoid_: Transcript, ad-lib text
 
 **Stumble**:
 A half-word, a restart or a repeat inside a kept Take, heard both in the whole recording and when the Take is transcribed again on its own. The Narration report lists it so the creator can record the line again.

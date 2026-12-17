@@ -13,6 +13,12 @@ Every graphic's source line prints its Source's citation and the day the data wa
 A citation that carries its own retrieval date has it left out of that line, with a note, so
 the line never shows two dates.
 
+Each chart also reports what its data holds and the values a line may quote (`chart_report`:
+`charts.coverage`, `charts.summary`), and its lines and its Source's finding are checked against
+them (`data_claims`), so the creator hears when the approved words say more than the data shows.
+`probe` does the same for one dataset at any stage, building no still and writing nothing, so
+research can check a finding before the Timed Script is written.
+
 A graphic is timeless: it is fitted to its Shot's real length only when a Master or Short
 is laid out from the Narration (`timeline`), where it replaces the Segment's title card.
 
@@ -32,14 +38,14 @@ import shutil
 from datetime import date
 from pathlib import Path
 
-from media_pipeline import brand, charts, datasets, layout, maps, remotion, reopen
+from media_pipeline import brand, charts, data_claims, datasets, layout, maps, remotion, reopen
 from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import read_record, read_text_exact, remove_folder, swap_folder, write_text_atomic
 from media_pipeline.paths import Paths, staging_dir
 from media_pipeline.production_doc import cell, write_section
 from media_pipeline.registry import RELEASE_APPROVAL, Production, Registry
-from media_pipeline.timed_script import DATA_KINDS, line_texts
+from media_pipeline.timed_script import DATA_KINDS, line_label, line_texts
 
 SECTION = "Graphics"
 AFTER = "Timed Script"  # build-spec order: the Graphics stage comes right after Script Approval
@@ -49,6 +55,9 @@ AGGREGATES = ("none", "monthly-mean", "annual-mean", "annual-max", "annual-total
 ALLOWED_AGGREGATES = {"day": AGGREGATES, "month": ("none", "annual-mean", "annual-max", "annual-total"),
                       "year": ("none",)}
 ITEM_FIELDS = ("shot", "title", "chart", "map", "skip")
+REPORT_FIELDS = ("coverage", "summary", "checks")  # what `build` reports about each chart's data
+PROBE_FIELDS = ("data", "aggregate", "compare", "check")
+MAX_CHECKS = 20  # sentences one probe checks
 CHART_FIELDS = ("type", "data", "aggregate", "y_label", "highlight")
 MAX_TITLE, MAX_LABEL, MAX_HIGHLIGHT = 70, 40, 30
 MAX_BASINS, MAX_CONTEXT, MAX_POINTS, MAX_BARS = 6, 3, 12, 80
@@ -135,6 +144,8 @@ def build(paths: Paths, production: Production, spec) -> dict:
     if failures:
         raise PipelineError("Some graphics can't be drawn from their data. Nothing written.\n- " + "\n- ".join(failures))
     notes = _citation_notes(shots, items)
+    reports = {shot["id"]: chart_report(fetched[shot["id"]][0], items[shot["id"]]["chart"].get("aggregate", "none"))
+               for shot in shots if shot["id"] in fetched and "chart" in items[shot["id"]]}
 
     folder = paths.graphics_dir(code)
     staging = staging_dir(folder)
@@ -171,7 +182,7 @@ def build(paths: Paths, production: Production, spec) -> dict:
             spec_part = {key: item[key] for key in ("chart", "map") if key in item}
             built.append({"id": shot["id"], "kind": shot["kind"], "segment": shot["segment"],
                           "source": shot["source"]["id"], "title": item["title"].strip(), **spec_part,
-                          "credit": credit, "data": data, "layouts": layouts})
+                          "credit": credit, "data": data, "layouts": layouts, **reports.get(shot["id"], {})})
         peak = None
         if stills:
             jobs = staging / "stills.json"
@@ -182,6 +193,9 @@ def build(paths: Paths, production: Production, spec) -> dict:
             missing = [Path(still["out"]).name for still in stills if not Path(still["out"]).is_file()]
             if missing:
                 raise PipelineError(f"Remotion reported success but wrote no {', '.join(missing)}. Nothing recorded.")
+        for shot in built:  # a reused graphic's lines are unchanged, but its Source's finding may not be
+            if "coverage" in shot:
+                shot["checks"] = data_claims.check(_claim_texts(script, shot, brief), shot)
     except BaseException:
         remove_folder(staging)
         raise
@@ -196,6 +210,8 @@ def build(paths: Paths, production: Production, spec) -> dict:
     doc = paths.production_doc(code)
     write_text_atomic(doc, write_section(read_text_exact(doc), SECTION, render_section(record), after=AFTER))
     return {"code": code, "built": [shot["id"] for shot in built], "skipped": [shot["id"] for shot in skipped],
+            "report": {shot["id"]: {key: shot[key] for key in REPORT_FIELDS if key in shot} for shot in built
+                       if "coverage" in shot},
             "notes": notes, "folder": str(folder), "peak_memory_gb": peak, "doc": str(doc)}
 
 
@@ -363,16 +379,20 @@ def _chart_problems(chart: dict, where: str, source: dict) -> list[str]:
                 f"{where}: the chart fetches {provider} data for {named}, but its Source {source['id']} names no "
                 f"{named} in its citation or link. Fetch the dataset the Source names, or skip it with a reason."
             )
-        step = datasets.PROVIDERS[provider].step
-        how = chart.get("aggregate", "none")
-        if how not in AGGREGATES:
-            found.append(f"{where}: aggregate {how!r} must be one of {', '.join(AGGREGATES)}.")
-        elif how not in ALLOWED_AGGREGATES[step]:
-            found.append(f"{where}: {provider} gives one value a {step}, so aggregate must be one of "
-                         f"{', '.join(ALLOWED_AGGREGATES[step])}.")
+        found += _aggregate_problems(chart.get("aggregate", "none"), provider, where)
     if "highlight" in chart:
         found += _highlight_problems(chart["highlight"], where)
     return found
+
+
+def _aggregate_problems(how, provider: str, where: str) -> list[str]:
+    step = datasets.PROVIDERS[provider].step
+    if how not in AGGREGATES:
+        return [f"{where}: aggregate {how!r} must be one of {', '.join(AGGREGATES)}."]
+    if how not in ALLOWED_AGGREGATES[step]:
+        return [f"{where}: {provider} gives one value a {step}, so aggregate must be one of "
+                f"{', '.join(ALLOWED_AGGREGATES[step])}."]
+    return []
 
 
 def _highlight_problems(highlight, where: str) -> list[str]:
@@ -435,6 +455,69 @@ def _map_naming_problems(spec_map: dict, where: str, source: dict) -> list[str]:
         f"Dataset or one of the map's HUCs ({', '.join(hucs)}){marks}. Draw the dataset the Source names, or "
         "skip it with a reason."
     ]
+
+
+# What a chart's data holds, for checking what the lines and the Source say about it.
+
+
+def probe(spec) -> dict:
+    """Fetch the one dataset a probe spec asks for and report on it, building no still and writing
+    nothing: what was fetched (`provider`, `dataset`, `url`, `retrieved`, `aggregate`), its
+    `coverage`, the `summary` values a line may quote (comparing the spec's two `compare` spans
+    when given), and `checks` of each `check` sentence against them (`data_claims.check`).
+    Research calls it to check an agency dataset's finding before the Timed Script is written.
+    A spec with any problem fetches nothing."""
+    problems = probe_problems(spec)
+    if problems:
+        raise PipelineError("The probe spec can't be run. Nothing fetched.\n- " + "\n- ".join(problems))
+    request, how = spec["data"], spec.get("aggregate", "none")
+    found = datasets.fetch_series(request)
+    spans = [(span["from"], span["to"]) for span in spec["compare"]] if "compare" in spec else None
+    report = chart_report(found, how, spans)
+    texts = [(f"text {n}", text.strip()) for n, text in enumerate(spec.get("check", []), 1)]
+    return {"provider": request["provider"], "dataset": datasets.dataset_name(request["provider"], request),
+            "url": found.url, "retrieved": found.retrieved, "aggregate": how, **report,
+            "checks": data_claims.check(texts, report)}
+
+
+def probe_problems(spec) -> list[str]:
+    """Every reason a probe spec can't be run: `data`, a series request as a chart's; optional
+    `aggregate`, as a chart's; `compare`, two spans ({"from", "to"}: YYYY, YYYY-MM or YYYY-MM-DD);
+    `check`, the sentences to check, such as a draft finding."""
+    if not isinstance(spec, dict):
+        return ["The probe spec must be a JSON object with 'data': a series request, as a chart's."]
+    found = [f"probe: unknown field '{key}' (allowed: {', '.join(PROBE_FIELDS)})." for key in spec if key not in PROBE_FIELDS]
+    found += datasets.request_problems(spec.get("data"), "probe")
+    provider = spec["data"].get("provider") if isinstance(spec.get("data"), dict) else None
+    if provider in datasets.SERIES_PROVIDERS:
+        found += _aggregate_problems(spec.get("aggregate", "none"), provider, "probe")
+    if "compare" in spec:
+        spans = spec["compare"]
+        if not (isinstance(spans, list) and len(spans) == 2 and all(
+                isinstance(span, dict) and set(span) == {"from", "to"} and all(
+                    isinstance(span[key], str) and _is_time(span[key]) for key in span) and span["from"] <= span["to"]
+                for span in spans)):
+            found.append("probe: 'compare' must be two spans, each {\"from\", \"to\"} as YYYY, YYYY-MM or YYYY-MM-DD, "
+                         "'from' not after 'to'.")
+    if "check" in spec:
+        texts = spec["check"]
+        if not (isinstance(texts, list) and 0 < len(texts) <= MAX_CHECKS and all(_one_line(text) for text in texts)):
+            found.append(f"probe: 'check' must be a list of 1 to {MAX_CHECKS} sentences, each one line.")
+    return found
+
+
+def chart_report(found: datasets.Fetched, how: str, spans: list[tuple[str, str]] | None = None) -> dict:
+    """What a fetched series holds (`coverage`, with the periods a chart summarised by `how` leaves
+    out) and the values a line may quote, from the series as that chart plots it (`summary`)."""
+    return {"coverage": charts.coverage(found.data, how), "summary": charts.summary(charts.aggregate(found.data, how), spans)}
+
+
+def _claim_texts(script: dict, shot: dict, brief: dict) -> list[tuple[str, str]]:
+    """What a chart's lines and its Source's finding say, each with where it is."""
+    texts = line_texts(script)
+    ids = next(found["lines"] for segment in script["segments"] for found in segment["shots"] if found["id"] == shot["id"])
+    source = next(source for source in brief["sources"] if source["id"] == shot["source"])
+    return [(line_label(line), texts[line]) for line in ids] + [(f"{source['id']}'s finding", source["finding"])]
 
 
 # Fetching and drawing.
@@ -525,11 +608,11 @@ def render_section(record: dict) -> str:
         "",
     ]
     if shots:
-        out += ["| Shot | Kind | Title | Source | Data | Stills |", "|---|---|---|---|---|---|"]
+        out += ["| Shot | Kind | Title | Source | Data | Coverage | Stills |", "|---|---|---|---|---|---|---|"]
         for shot in shots:
             stills = " · ".join(f"[{name}]({Path(part['still']).as_uri()})" for name, part in shot["layouts"].items())
             out.append(f"| {shot['id']} | {shot['kind'].title()} | {cell(shot['title'])} | {shot['source']} | "
-                       f"{cell(_describe_data(shot['data']))} | {stills} |")
+                       f"{cell(_describe_data(shot['data']))} | {cell(_describe_coverage(shot))} | {stills} |")
         out.append("")
     reused = [shot["id"] for shot in shots if "reused" in shot]
     if reused:
@@ -542,6 +625,15 @@ def render_section(record: dict) -> str:
         ]
         out += [f"- {skip['id']} ({skip['kind']}, {skip['source']}): {skip['reason']}" for skip in record["skipped"]]
         out.append("")
+    flags = [f'{shot["id"]}, {flag["where"]}, says "{flag["says"]}", but {flag["data"][0].lower()}{flag["data"][1:]}'
+             for shot in shots for flag in shot.get("checks", {}).get("coverage", [])]
+    flags += [f"{shot['id']}, {number['where']}, quotes {number['says']} ({number['value']:g} {number['unit']}), but the "
+              f"data gives {number['data']:g} {number['unit']}, {number['data_is']}: more than its rounding "
+              f"(± {number['within']:g} {number['unit']})."
+              for shot in shots for number in shot.get("checks", {}).get("numbers", []) if not number["matches"]]
+    if flags:
+        out += ["**Checked against the data.** What these lines and findings say doesn't match the data. Fixing a line "
+                "needs the creator to reopen the Timed Script (/reopen-script):", ""] + [f"- {flag}" for flag in flags] + [""]
     if record.get("notes"):
         out += ["**Notes from the build:**", ""] + [f"- {note}" for note in record["notes"]]
     return "\n".join(out).rstrip("\n") + "\n"
@@ -556,6 +648,21 @@ def _describe_data(data: list[dict]) -> str:
             parts.append(f"{found['provider']}: HUC {found['huc']} ({found['name']})")
         else:
             parts.append(f"{found['provider']}: site {found['site']}")
+    return "; ".join(parts)
+
+
+def _describe_coverage(shot: dict) -> str:
+    """A chart's coverage as the doc's table shows it; a dash for a map."""
+    found = shot.get("coverage")
+    if found is None:
+        return "—" if shot["kind"] == "map" else "not reported"
+    parts = [f"{found['first']} to {found['last']}"]
+    if found["missing"]:
+        parts.append("no data: " + ", ".join(charts.stretch(gap["from"], gap["to"]) for gap in found["missing"]))
+    if found["dropped"]:
+        unit = "months" if found["step"] == "month" else "days"
+        parts.append("left out (under 80%): " + ", ".join(f"{part['period']} ({part['values']} of {part['of']} {unit})"
+                                                          for part in found["dropped"]))
     return "; ".join(parts)
 
 

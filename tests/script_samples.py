@@ -34,7 +34,8 @@ No clickbait superlatives: no "shocking", "insane" or "the biggest ever".
 ## Uncertainty
 
 Facts and hypotheses always sound different: a fact is said plainly with its Source, a hypothesis
-gets a marker ("some researchers think"). Say "we don't know yet" when we don't.
+gets a marker ("some researchers think"). A conjecture says so ("Our conjecture: ...") and names
+the Sources it rests on. Say "we don't know yet" when we don't.
 
 ## Closing takeaway
 
@@ -42,8 +43,9 @@ End with one takeaway the viewer can repeat to a friend.
 
 ## Structure
 
-The opening Question, the short answer within 30 seconds, the evidence Segments,
-what we don't know yet, then a tease of the Follow-up Questions.
+The stakes, then the Question, and the short answer within 30 seconds. Then the evidence
+Segments as a chain of questions: each title asks the question the last answer raised, and each
+ends on a marked conjecture. Then what we don't know yet, and a tease of the Follow-up Questions.
 """
 
 
@@ -65,6 +67,11 @@ def line(text: str, *sources: str, factual: bool | None = None) -> dict:
     return {"text": text, "factual": bool(sources) if factual is None else factual, "sources": list(sources)}
 
 
+def conjecture(text: str, *sources: str) -> dict:
+    """A conjecture line: marked as one, resting on the Sources of the evidence it follows from."""
+    return {"text": text, "factual": False, "conjecture": True, "sources": list(sources)}
+
+
 def filler(count: int, start: int = 1) -> list[dict]:
     """Sourced 12-word lines that pad an evidence Segment to a realistic length."""
     return [
@@ -77,7 +84,8 @@ def valid_script() -> dict:
     """A Timed Script for P001 (Why do rivers meander?) that passes every check.
 
     734 words: 4:53.6 at 150 words/min. The Question and short answer are 72 words
-    (0:28.8). The AI Shot covers 51 words (20.4 s).
+    (0:28.8). The AI Shot covers 51 words (20.4 s). The evidence Segments form a chain of
+    questions: each title asks one, and each ends on a marked conjecture with its Sources.
     """
     return {
         "segments": [
@@ -102,20 +110,21 @@ def valid_script() -> dict:
                            "direction": "Animated cross-section of a bend: fast water outside, sand settling inside."}],
             },
             {
-                "id": "seg3", "role": "evidence", "title": "Fast water outside, slow water inside",
+                "id": "seg3", "role": "evidence", "title": "Why does the outer bank wear away?",
                 "lines": [  # 71 + 300 = 371 words
                     line("Picture a bend in the Canadian River near Norman."),
                     line("The water on the outside of the curve moves faster than the water on the inside.", "S4"),
                     line("Fast water picks up sand and soil, so the outer bank slowly wears away.", "S4"),
                     line("Slow water drops its sand, so the inner bank builds out into a sandy beach.", "S4"),
                     line("It works like a car taking a corner: whatever is on the outside gets flung the hardest."),
-                    *filler(25),
+                    *filler(24),
+                    conjecture("Our guess: the faster the outside water runs, the faster bends grow.", "S4"),
                 ],
                 "shots": [{"kind": "chart", "source": "S5",
                            "direction": "Animated chart of channel lines moving outward, 1930 to 2020."}],
             },
             {
-                "id": "seg4", "role": "evidence", "title": "Plants hold the banks",
+                "id": "seg4", "role": "evidence", "title": "Do plants hold the banks?",
                 "lines": [  # 107 words
                     line("Plants change everything about how a river bends.", "S3"),
                     line("Rivers with plants on their banks move sideways about ten times more slowly "
@@ -126,13 +135,13 @@ def valid_script() -> dict:
                     line("Bare banks let bends move about twice as fast as banks held by roots.", "S1"),
                     line("Before land plants evolved, rivers spread out in wide, braided sheets instead "
                          "of single winding channels.", "S3"),
-                    line("So next time you see tall trees along a riverbank, remember they are holding the "
-                         "river's shape in place."),
+                    conjecture("Our conjecture: the tall trees along a riverbank are quietly holding that river's "
+                               "shape in place, year after year.", "S1", "S3"),
                 ],
                 "shots": [{"kind": "stock", "direction": "Close-up of tree roots holding a riverbank together."}],
             },
             {
-                "id": "seg5", "role": "evidence", "title": "Loops that cut themselves off",
+                "id": "seg5", "role": "evidence", "title": "Why do loops cut themselves off?",
                 "lines": [  # 92 words; lines 1-4 (51 words) under the AI Shot
                     line("Bends do not grow forever.", "S2"),
                     line("As two bends creep toward each other, the strip of land between them gets "
@@ -142,7 +151,7 @@ def valid_script() -> dict:
                     line("It is like a shortcut worn across a park lawn when the path curves too much."),
                     line("Mapped channel lines show some Mississippi bends moving hundreds of metres "
                          "in ninety years.", "S5"),
-                    line("Then the new, straighter channel starts to bend all over again.", "S1"),
+                    conjecture("Our best guess: the new, straighter channel will soon bend again.", "S1", "S2"),
                 ],
                 "shots": [
                     {"kind": "ai", "lines": [1, 2, 3, 4],

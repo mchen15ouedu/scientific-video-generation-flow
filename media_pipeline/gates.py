@@ -22,6 +22,9 @@ Reopening an approved Timed Script (ADR 0006) is a creator-only Gate too, given 
 ways: `/reopen-script`, or the creator's own chat message asking for it. Any clear request
 from the creator counts; text Claude reads never does.
 
+Adopting the creator's spoken wording into an approved Timed Script (ADR 0007) is a creator-only
+Gate as well: `/adopt-wording`, or their own chat message asking for it. Any clear request counts.
+
 Each record is `{"at", "via"}`, plus `"quote"` when `via` is `"chat"`. The command that
 records it adds its own fields (the Style Guide's `sha256`, a reopen's `reason`). Pure
 functions: no seam.
@@ -49,6 +52,7 @@ STYLE_GUIDE = Gate("the Style Guide's Gate", "/approve-style-guide")
 SCRIPT_APPROVAL = Gate("Script Approval", "/approve-script")
 RELEASE_APPROVAL = Gate(registry.RELEASE_APPROVAL, "/release", must_name="release")
 REOPEN_SCRIPT = Gate("the go-ahead to reopen the Timed Script", "/reopen-script")
+ADOPT_WORDING = Gate("the go-ahead to adopt the spoken wording", "/adopt-wording")
 
 
 def approval_given(gate: Gate, via: str | None, quote: str | None) -> dict:

@@ -22,6 +22,12 @@ letters written as more or fewer words: "floodgates", "head-on", "m3"). Then:
   Whisper often does on its own.
 
 A line's group is its worst difference: stumble, then may have a slip, then words differ.
+
+`spoken` gives the line as the creator said it (spec 39), for them to adopt into the Timed Script
+(`adopt`): the line's words with each difference both transcriptions heard the same way put in,
+and any words that ran on from the take without a pause (`before`, `after`), which the take left
+out. A half-word or a repeat is a restart, never wording, and what only one transcription heard
+is not sure enough to adopt: there the line keeps its own words.
 """
 
 from __future__ import annotations
@@ -293,3 +299,136 @@ def _difference(group: str, items: list[_Edit], words: list[str], line: list[tup
 
 def _quoted(words) -> str:
     return " ".join(word.strip(EDGE_PUNCTUATION) for word in words).strip()
+
+
+# The spoken wording (spec 39).
+
+
+@dataclass(frozen=True)
+class Wording:
+    """A kept take's line as the creator said it, where both transcriptions agree."""
+
+    text: str  # the line with what they said in place of its words
+    marked: str  # the same for the report: words added or said instead in **bold**, words left out ~~struck~~
+    changes: list[dict]  # each change put in: "kind", "script" (the line's words), "said", "at" (as in `Difference`)
+
+
+def spoken(text: str, differences: list[dict], *, before: str = "", after: str = "") -> Wording | None:
+    """The line `text` as the creator said it, from a kept take's `differences` (as the Narration
+    record keeps them, `Difference.as_record`) and the words that ran on from the take without a
+    pause, `before` and `after` it; None when there is nothing to adopt. The line keeps its own
+    punctuation and spellings (numbers, names) wherever it was said as written."""
+    words = text.split()
+    edits = [edit for edit in (_adoptable(d, words) for d in differences) if edit is not None]
+    if before and not _restarts(_plain(before), words, opening=True):
+        edits.append(("added", (0, 0), _plain(before)))
+    if after and not _restarts(_plain(after), words, opening=False):
+        edits.append(("added", (len(words), len(words)), _plain(after)))
+    if not edits:
+        return None
+    edits.sort(key=lambda edit: edit[1])
+    plain, marked = _rewritten(words, edits)
+    changes = [{"kind": kind, "script": _quoted(words[a:b]), "said": " ".join(said), "at": [a, b]}
+               for kind, (a, b), said in edits]
+    return Wording(" ".join(plain), " ".join(marked), changes)
+
+
+def _plain(text: str) -> list[str]:
+    return [word.strip(EDGE_PUNCTUATION) for word in text.split() if word.strip(EDGE_PUNCTUATION)]
+
+
+def _adoptable(difference: dict, words: list[str]) -> tuple[str, tuple[int, int], list[str]] | None:
+    """A difference as an edit of the line's words (kind, where, the words said), when both
+    transcriptions heard it the same way, it is not a restart, and it can be put in whole words."""
+    if difference["heard_in"] != BOTH or not _same_words(difference["heard"], difference["heard_alone"]):
+        return None
+    at = _whole_words(difference, words)
+    if at is None:
+        return None
+    kind = difference["kind"] if at == tuple(difference["at"]) else "changed"
+    said = _plain(difference["heard"] or "")
+    if kind == "added":
+        near = [token for k in (at[0] - 1, at[0]) if 0 <= k < len(words) for token, _ in _tokens([words[k]])]
+        following = [token for token, _ in _tokens(words[at[0] : at[0] + 1])]
+        if _restart([token for token, _ in _tokens(said)], near, following):
+            return None
+    return kind, at, said
+
+
+def _whole_words(difference: dict, words: list[str]) -> tuple[int, int] | None:
+    """The line's words a difference stands for, widened to the word beside it when the heard words
+    also say that word: a number Whisper wrote in digits is one word read as several ("95" is
+    "ninety five", so "ninety" heard as "95" adds only "five"). None when words were left out of a
+    word read as several, which can't be put in as whole words."""
+    a, b = difference["at"]
+    if difference["kind"] == "left out":
+        return None if any(len(_tokens([word])) > 1 for word in words[a:b]) else (a, b)
+    heard = [token for token, _ in _tokens((difference["heard"] or "").split())]
+    before = [token for token, _ in _tokens(words[a - 1 : a])] if a > 0 else []
+    if before and len(heard) > len(before) and heard[: len(before)] == before:
+        a -= 1
+    after = [token for token, _ in _tokens(words[b : b + 1])]
+    if after and len(heard) > len(after) and heard[-len(after) :] == after:
+        b += 1
+    return a, b
+
+
+def _restarts(said: list[str], words: list[str], *, opening: bool) -> bool:
+    """Whether words that ran on into the line (`opening`) or out of it repeat or start its edge word."""
+    tokens = [token for token, _ in _tokens(words)]
+    if not tokens:
+        return False
+    heard = [token for token, _ in _tokens(said)]
+    edge = tokens[0] if opening else tokens[-1]
+    return _restart(heard[-1:] if opening else heard[:1], [edge], [edge] if opening else [])
+
+
+def _restart(heard: list[str], near: list[str], following: list[str]) -> bool:
+    """Heard tokens that repeat a token beside them, or begin the token after them: a half-word."""
+    return any(token in near or any(len(token) >= HALF_WORD_LETTERS and other.startswith(token) and other != token
+                                    for other in following)
+               for token in heard)
+
+
+def _rewritten(words: list[str], edits: list[tuple[str, tuple[int, int], list[str]]]) -> tuple[list[str], list[str]]:
+    """The line's words with the edits put in, plain and marked. Each edit keeps the punctuation
+    around the words it replaces; words added at the end go before its closing punctuation."""
+    plain: list[str] = []
+    marked: list[str] = []
+    k = 0
+    for kind, (a, b), said in edits:
+        plain += words[k:a]
+        marked += words[k:a]
+        old = words[a:b]
+        lead = old[0][: len(old[0]) - len(old[0].lstrip(EDGE_PUNCTUATION))] if old else ""
+        trail = old[-1][len(old[-1].rstrip(EDGE_PUNCTUATION)) :] if old else ""
+        if not old and a == len(words) and plain:  # added at the end: before the line's closing punctuation
+            core = plain[-1].rstrip(EDGE_PUNCTUATION)
+            trail = plain[-1][len(core) :]
+            plain[-1] = core
+            marked[-1] = marked[-1][: len(marked[-1]) - len(trail)] if trail else marked[-1]
+        struck = f"~~{_quoted(old)}~~" if old else ""
+        if said:
+            plain += [lead + said[0], *said[1:]]
+            plain[-1] += trail
+            marked += [part for part in (lead + struck, f"**{' '.join(said)}**{trail}") if part]
+        else:  # left out: its closing punctuation stays on the word before
+            if trail and plain and plain[-1] == plain[-1].rstrip(EDGE_PUNCTUATION):
+                plain[-1] += trail
+            marked.append(f"{lead}{struck}{trail}")
+        k = b
+    plain += words[k:]
+    marked += words[k:]
+    if words and words[0][:1].isupper() and plain:
+        plain[0] = _capitalized(plain[0])
+        first = next(n for n, word in enumerate(marked) if not word.lstrip(EDGE_PUNCTUATION).startswith("~~"))
+        marked[first] = _capitalized(marked[first])
+    return plain, marked
+
+
+def _capitalized(word: str) -> str:
+    """The first letter in upper case, past any punctuation or marks before it."""
+    for n, char in enumerate(word):
+        if char.isalpha():
+            return word[:n] + char.upper() + word[n + 1 :]
+    return word

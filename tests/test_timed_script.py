@@ -330,6 +330,156 @@ def test_a_sentence_with_a_number_but_no_source_id_is_flagged_even_if_not_marked
     ]
 
 
+# Conjectures: a third kind of line, besides fact and plain narration.
+
+
+def test_a_conjecture_is_recorded_as_its_own_kind_of_line_with_the_sources_it_rests_on(ready):
+    result = write_script(ready, valid_script())
+
+    assert result.exit_code == 0, result.err
+    seg4 = timed_script_json(ready)["segments"][3]
+    assert seg4["lines"][6] == {
+        "id": "seg4.l7",
+        "text": "Our conjecture: the tall trees along a riverbank are quietly holding that river's shape in place, "
+                "year after year.",
+        "factual": False, "conjecture": True, "sources": ["S1", "S3"], "words": 19,
+    }
+    assert "conjecture" not in seg4["lines"][0]
+    assert (
+        "7. Our conjecture: the tall trees along a riverbank are quietly holding that river's shape in place, "
+        "year after year. [S1, S3] _(conjecture)_\n"
+    ) in timed_script_section(ready)
+
+
+def test_a_conjecture_line_with_no_source_is_flagged(ready):
+    script = valid_script()
+    segment(script, "seg5")["lines"][6]["sources"] = []
+
+    result = write_script(ready, script)
+
+    assert result.exit_code == 0, result.err
+    assert timed_script_json(ready)["flags"] == [{
+        "line": "seg5.l7",
+        "text": "Our best guess: the new, straighter channel will soon bend again.",
+        "reason": "A conjecture, but it cites no Source ID for the evidence it rests on.",
+    }]
+    assert ("7. Our best guess: the new, straighter channel will soon bend again. _(conjecture)_ "
+            "**[Flagged: no Source]**") in timed_script_section(ready)
+
+
+def test_a_conjecture_line_with_no_marker_is_flagged(ready):
+    script = valid_script()
+    segment(script, "seg3")["lines"][-1]["text"] = "The faster the outside water runs, the faster the bends all grow."
+
+    write_script(ready, script)
+
+    [flag] = timed_script_json(ready)["flags"]
+    assert flag["line"] == "seg3.l30"
+    assert flag["reason"] == (
+        "A conjecture, but nothing marks it as one: say so, as in \"Our conjecture: ...\" or \"Our best guess: ...\"."
+    )
+    assert "**[Flagged: no marker]**" in timed_script_section(ready)
+
+
+def test_a_conjecture_is_not_a_fact(ready):
+    script = valid_script()
+    segment(script, "seg4")["lines"][6]["factual"] = True
+
+    result = write_script(ready, script)
+
+    assert_refused_and_nothing_written(ready, result, "seg4 line 7", "a conjecture isn't a fact", "factual")
+
+
+# The chain of questions: each evidence Segment asks one in its title and ends on a conjecture.
+
+
+def test_an_evidence_segment_whose_title_is_not_a_question_is_flagged(ready):
+    script = valid_script()
+    segment(script, "seg4")["title"] = "Plants hold the banks"
+
+    result = write_script(ready, script)
+
+    assert result.exit_code == 0, result.err
+    assert timed_script_json(ready)["flags"] == [{
+        "segment": "seg4",
+        "text": "Plants hold the banks",
+        "reason": "An evidence Segment's title is the question it answers, but this one doesn't end in '?'.",
+    }]
+    text = timed_script_section(ready)
+    assert "1 Segment flagged" in text
+    assert ("- Segment 4: Plants hold the banks _An evidence Segment's title is the question it answers, "
+            "but this one doesn't end in '?'._") in text
+    assert ready.run("status", "P001").json()["script"]["flagged"] == 1
+
+
+def test_an_evidence_segment_with_no_conjecture_is_flagged(ready):
+    script = valid_script()
+    segment(script, "seg5")["lines"][6] = line("Then the new, straighter channel starts to bend all over again.", "S1")
+
+    write_script(ready, script)
+
+    assert timed_script_json(ready)["flags"] == [{
+        "segment": "seg5",
+        "text": "Why do loops cut themselves off?",
+        "reason": "An evidence Segment ends on a marked conjecture, but this one has none.",
+    }]
+
+
+def test_an_evidence_segment_marked_as_evidence_only_needs_no_conjecture_and_is_reported(ready):
+    script = valid_script()
+    segment(script, "seg5")["lines"][6] = line("Then the new, straighter channel starts to bend all over again.", "S1")
+    segment(script, "seg5")["evidence"] = True
+
+    result = write_script(ready, script)
+
+    assert result.exit_code == 0, result.err
+    record = timed_script_json(ready)
+    assert record["flags"] == []
+    assert record["segments"][4]["evidence"] is True and "evidence" not in record["segments"][3]
+    assert result.json()["evidence_only"] == ["seg5"]
+    assert "_Evidence · evidence only, no conjecture · 92 words_" in timed_script_section(ready)
+
+
+@pytest.mark.parametrize(
+    "change, expected_in_error",
+    [
+        (lambda script: segment(script, "seg4").update(evidence=True), ["seg4", "has a conjecture", "'evidence'"]),
+        (lambda script: segment(script, "seg2").update(evidence=True), ["seg2", "only an evidence Segment"]),
+    ],
+    ids=["evidence-only-but-has-a-conjecture", "evidence-only-on-the-short-answer"],
+)
+def test_evidence_only_marks_an_evidence_segment_without_a_conjecture_and_nothing_else(ready, change, expected_in_error):
+    script = valid_script()
+    change(script)
+
+    result = write_script(ready, script)
+
+    assert_refused_and_nothing_written(ready, result, *expected_in_error)
+
+
+def test_the_doc_shows_the_chain_of_questions_at_a_glance_before_the_segments(ready):
+    script = valid_script()
+    segment(script, "seg5")["lines"][6] = line("Then the new, straighter channel starts to bend all over again.", "S1")
+    segment(script, "seg5")["evidence"] = True
+
+    write_script(ready, script)
+
+    text = timed_script_section(ready)
+    assert (
+        "### The question chain\n"
+        "\n"
+        "_Each evidence Segment asks the question the last answer raised and ends on a conjecture the evidence "
+        "supports._\n"
+        "\n"
+        "- **3 · Why does the outer bank wear away?** Our guess: the faster the outside water runs, the faster bends "
+        "grow. [S4]\n"
+        "- **4 · Do plants hold the banks?** Our conjecture: the tall trees along a riverbank are quietly holding that "
+        "river's shape in place, year after year. [S1, S3]\n"
+        "- **5 · Why do loops cut themselves off?** _Evidence only, no conjecture._\n"
+    ) in text
+    assert text.index("### The question chain") < text.index("### Segments")
+
+
 def test_each_segment_shows_its_target_times_visual_direction_and_the_source_ids_of_each_sentence(ready):
     write_script(ready, valid_script())
 
@@ -393,9 +543,10 @@ def test_the_hooks_for_the_three_shorts_come_after_the_segments_with_the_segment
         "1. **Short 1** · Segments 1 (Why do rivers bend?), 2 (The short answer) · \"Why do rivers meander?\" "
         "· about 0:34\n"
         "   Hook: Rivers almost never run straight, and the reason is hiding in every bend. [S4]\n"
-        "2. **Short 2** · Segment 4 (Plants hold the banks) · \"How much do plants slow a river down?\" · about 0:46\n"
+        "2. **Short 2** · Segment 4 (Do plants hold the banks?) · \"How much do plants slow a river down?\" "
+        "· about 0:46\n"
         "   Hook: Plants can slow a wandering river about tenfold. [S3]\n"
-        "3. **Short 3** · Segment 5 (Loops that cut themselves off) · \"How does a river cut off its own loop?\" "
+        "3. **Short 3** · Segment 5 (Why do loops cut themselves off?) · \"How does a river cut off its own loop?\" "
         "· about 0:42\n"
         "   Hook: Sometimes a river takes a shortcut and leaves a whole lake behind. [S2]\n"
     ) in hooks
@@ -419,9 +570,9 @@ def test_the_cost_estimate_prices_each_planned_shot_next_to_the_timed_script(rea
     text = timed_script_section(ready)
 
     cost = text[text.index("### Cost estimate"):]
-    assert "| seg5.shot1 | 5 · Loops that cut themselves off | AI Shot | 20.4 | $20.40 |" in cost
-    assert "| seg5.shot2 | 5 · Loops that cut themselves off | Stock footage | 16.4 | $0.00 |" in cost
-    assert "| seg3.shot1 | 3 · Fast water outside, slow water inside | Chart | 148.4 | $0.00 |" in cost
+    assert "| seg5.shot1 | 5 · Why do loops cut themselves off? | AI Shot | 20.4 | $20.40 |" in cost
+    assert "| seg5.shot2 | 5 · Why do loops cut themselves off? | Stock footage | 16.4 | $0.00 |" in cost
+    assert "| seg3.shot1 | 3 · Why does the outer bank wear away? | Chart | 148.4 | $0.00 |" in cost
     assert "**Expected: $20.40.** Up to $61.20 if every AI Shot is regenerated 2 times." in cost
     assert "AI Shots: 20.4 s of the 180 s allowed" in cost
     assert "not yet checked against Higgsfield's prices" in cost
@@ -443,7 +594,7 @@ def test_later_stages_get_stable_ids_and_target_times_for_every_segment_line_sho
     seg5 = record["segments"][4]
     assert (record["schema"], record["code"], record["question"]) == (1, "P001", "Why do rivers meander?")
     assert [s["id"] for s in record["segments"]] == [f"seg{n}" for n in range(1, 8)]
-    assert (seg5["role"], seg5["title"], seg5["words"]) == ("evidence", "Loops that cut themselves off", 92)
+    assert (seg5["role"], seg5["title"], seg5["words"]) == ("evidence", "Why do loops cut themselves off?", 92)
     assert seg5["lines"][0] == {"id": "seg5.l1", "text": "Bends do not grow forever.", "factual": True,
                                 "sources": ["S2"], "words": 5}
     assert seg5["shots"][0]["id"] == "seg5.shot1"

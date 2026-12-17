@@ -15,7 +15,7 @@ The creator touches it only five times: speaking the Idea, Script Approval, reco
 
 - **One Question per Master.** Wiki-style curiosity questions in Earth and environmental science, with water as the home base.
 - **Master (4–7 min):**
-  1. the opening Question
+  1. the stakes, then the opening Question
   2. the short answer within 30 s
   3. evidence Segments
   4. "what we don't know yet"
@@ -30,6 +30,12 @@ The creator touches it only five times: speaking the Idea, Script Approval, reco
   - No creator credentials, field or personal story. Research still puts the creator's own papers first when relevant: that is about evidence, not credibility.
   - The storytelling follows the Zenn channel (@Zenn0009): an "imagine you..." opening or a role the viewer plays, numbers landed as punchlines, the common myth turned into a twist, callbacks and a closing reframe. Borrow its techniques, never its lines or topics.
   - `style_guide.RULES` ("Voice", "Uncertainty") and the /style-guide skill follow this (spec 31).
+- **Every narrative is a chain of questions.** The creator, 2026-12-10, after P001's first approved script: "The channel's idea is full of scientifically supported conjectures. That's why I want to make them as an answering question format."
+  - Research plans the Question Chain before it searches, so every link has a Source or is listed as a limit. Each hypothesis the creator wrote in the Idea is tested and gets a verdict (supported, contradicted, untested), shown near the top of the doc. A hypothesis is a research input: the script voices it as a viewer's question only when a typical viewer would plausibly think it.
+  - Each evidence Segment's title is the question the previous answer raises; its first line asks it, it answers from the Sources, and it ends on a marked Conjecture ("Our conjecture: ...") with the Sources it rests on.
+  - The opening: "Stakes, then Question" (the creator, 2026-12-16). What's at stake comes first, and the Question follows within the opening; with the short answer it still ends by 30 s, about 75 words.
+  - A Question comparing two places ("Could A become B?") can use the comparison pattern in the /script skill, one Structure among others.
+  - `style_guide.RULES` ("Structure", "Uncertainty"), the /research, /script and /style-guide skills, and `script write`'s flags follow this (spec 36). `content/style-guide.md` changes only through the Style Guide Gate.
 
 ## Pipeline
 

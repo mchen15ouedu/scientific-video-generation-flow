@@ -55,9 +55,13 @@ def test_reopen_script_skill_can_only_be_run_by_the_creator():
     assert creator_only("reopen-script")
 
 
+def test_adopt_wording_skill_can_only_be_run_by_the_creator():
+    assert creator_only("adopt-wording")
+
+
 def test_the_approval_commands_are_the_gate_skills_own():
     assert sorted(command.split()[0] for command in approval_commands()) == [
-        "approve-script", "approve-style-guide", "reopen-script"]
+        "adopt-wording", "approve-script", "approve-style-guide", "reopen-script"]
 
 
 def test_the_reopen_skill_says_only_the_creator_reopens_and_what_happens_to_later_stages():
@@ -65,6 +69,21 @@ def test_the_reopen_skill_says_only_the_creator_reopens_and_what_happens_to_late
 
     assert "ADR 0006" in text and "stale" in text
     assert "media_pipeline reopen-script P### '<why>'" in text
+
+
+def test_the_adopt_skill_says_only_the_creator_adopts_and_the_narration_is_made_again():
+    text = (SKILLS / "adopt-wording" / "SKILL.md").read_text(encoding="utf-8")
+
+    assert "ADR 0007" in text and "Script Approval stays" in text
+    assert "media_pipeline adopt-wording P### <line IDs>" in text
+    assert "narration process" not in cli_patterns("adopt-wording")
+
+
+def test_the_narration_skill_offers_the_spoken_wording_but_never_adopts_it():
+    text = (SKILLS / "narration" / "SKILL.md").read_text(encoding="utf-8")
+
+    assert "`spoken_wording`" in text and "`unscripted`" in text and "/adopt-wording" in text
+    assert "media_pipeline adopt-wording" not in text
 
 
 @pytest.mark.parametrize("skill", ["pickup", "research", "style-guide", "script", "graphics", "narration", "scenes", "render"])
@@ -144,6 +163,49 @@ def test_the_research_skill_says_a_copy_read_from_another_government_site_goes_i
 
 def test_the_research_skill_says_to_check_an_odd_number_in_pdf_text_against_the_abstract():
     assert "Check any other number that looks odd against the paper's abstract" in research_step(4)
+
+
+def test_the_research_skill_plans_the_question_chain_before_it_searches():
+    step = research_step(3)
+
+    assert step.index("### Plan the question chain") < step.index("research openalex")
+    for kind in ("necessary conditions", "mechanism", "objections a viewer would raise", "consequences",
+                 "every hypothesis the creator wrote in the Idea"):
+        assert kind in step
+    assert "only when a typical viewer would plausibly think it" in step  # the creator's hypotheses are inputs
+
+
+def test_the_research_skill_writes_the_chain_with_its_sources_and_the_hypotheses_verdicts():
+    step = research_step(6)
+
+    assert '"chain": [' in step and "**chain**" in step
+    assert "`no_source_found`" in step and "becomes a limit" in step
+    assert "`verdict`" in step and "`supported`, `contradicted` or `untested`" in step
+
+
+def skill_step(skill: str, number: int) -> str:
+    text = (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8")
+    match = re.search(rf"^## {number}\. .*?(?=^## \d+\. |\Z)", text, re.MULTILINE | re.DOTALL)
+    assert match, f"{skill}/SKILL.md has no step {number}"
+    return match.group(0)
+
+
+def test_the_script_skill_tells_evidence_as_a_chain_of_questions_ending_on_marked_conjectures():
+    step = skill_step("script", 4)
+
+    assert '"conjecture": true' in step and "Our conjecture: ..." in step
+    assert "**conjecture**" in step and "flagged" in step
+    assert '"evidence": true' in step
+    assert "### The comparison pattern" in step and "Could we invent our way there?" in step
+    assert "a typical viewer would plausibly think it" in step
+    assert "the stakes, then the Question" in step
+
+
+def test_the_style_guide_skill_drafts_the_chain_rule():
+    step = skill_step("style-guide", 3)
+
+    assert "chain of questions" in step and "Our conjecture: ..." in step
+    assert "stakes" in step
 
 
 def cli_commands_used_by_skills():

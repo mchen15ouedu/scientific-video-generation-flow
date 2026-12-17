@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 from media_pipeline import (
+    adopt,
     datasets,
     full_text,
     gates,
@@ -77,6 +78,17 @@ def _parser() -> argparse.ArgumentParser:
     reopen_cmd.add_argument("reason", help="Why, in one line, as the creator gave it; kept in the history")
     _add_chat_approval_options(reopen_cmd)
     reopen_cmd.set_defaults(handler=_reopen_script)
+
+    adopt_cmd = commands.add_parser(
+        "adopt-wording",
+        help="Rewrite lines of an approved Timed Script to the words the creator said, as the Narration report "
+        "lists them; Script Approval stays and the Narration is made again from the same recordings. Run for the "
+        "creator's /adopt-wording or their own request in chat (ADR 0007)",
+    )
+    adopt_cmd.add_argument("code", help="Production code, such as P001")
+    adopt_cmd.add_argument("lines", nargs="+", help="Line IDs whose spoken wording to adopt, such as seg4.l1 or short2.hook")
+    _add_chat_approval_options(adopt_cmd)
+    adopt_cmd.set_defaults(handler=_adopt_wording)
 
     status = commands.add_parser("status", help="Print Productions from the registry as JSON")
     status.add_argument("code", nargs="?", help="One Production code, such as P001")
@@ -160,6 +172,16 @@ def _add_graphics_commands(commands) -> None:
     build_cmd.add_argument("spec", help="Path to the Graphics spec JSON file, or - for stdin")
     build_cmd.set_defaults(handler=_graphics_build)
 
+    probe_cmd = steps.add_parser(
+        "probe",
+        help="Fetch one dataset and print as JSON its coverage (first and last period, every missing or dropped "
+        "period), the values a line may quote, and checks of given sentences against them; no stills, nothing written",
+    )
+    probe_cmd.add_argument("code", help="Production code, such as P001")
+    probe_cmd.add_argument("spec", help="Path to the probe spec JSON file ({\"data\": <series request>, "
+                           "\"aggregate\", \"compare\", \"check\"}), or - for stdin")
+    probe_cmd.set_defaults(handler=_graphics_probe)
+
 
 def _graphics_plan(args) -> int:
     paths, production = _production(args.code)
@@ -186,6 +208,12 @@ def _graphics_build(args) -> int:
     paths, production = _production(args.code)
     graphics.check_ready(paths, production)
     _print_json(graphics.build(paths, production, _read_json(args.spec)))
+    return 0
+
+
+def _graphics_probe(args) -> int:
+    _, production = _production(args.code)
+    _print_json({"code": production.code, **graphics.probe(_read_json(args.spec))})
     return 0
 
 
@@ -626,6 +654,13 @@ def _reopen_script(args) -> int:
     return 0
 
 
+def _adopt_wording(args) -> int:
+    given = gates.approval_given(gates.ADOPT_WORDING, args.via, args.quote)
+    paths, production = _production(args.code)
+    _print_json(adopt.adopt(paths, production, given, args.lines))
+    return 0
+
+
 def _status(args) -> int:
     paths = load_paths()
     registry = Registry.load(paths.registry)
@@ -637,6 +672,7 @@ def _status(args) -> int:
 
 
 def _describe(paths, production) -> dict:
+    reopened, adopted = reopen.describe(paths, production), adopt.describe(production)
     return {
         "code": production.code,
         "question": production.question,
@@ -645,7 +681,9 @@ def _describe(paths, production) -> dict:
         "media": str(paths.media_dir(production.code)),
         "script_approved": production.script_approved,
         "script_approval": production.script_approval,
-        **reopen.describe(paths, production),
+        **reopened,
+        "adopted": adopted["adopted"],
+        "redo": reopened["redo"] + adopted["redo"],
         "research": production.research,
         "script": production.script,
         "narration": production.narration,

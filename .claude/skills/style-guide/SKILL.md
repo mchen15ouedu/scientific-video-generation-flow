@@ -36,6 +36,13 @@ Done when you can say in one line how a video opens, how it lands a fact, and ho
 
 One page of Markdown: the title `# Style Guide`, then one section per heading in `rules`, in that order, each saying what its rule asks in a sentence or three, with a short example where it helps. Write it for the agent that scripts every Master, as rules for the narrator.
 
+The channel tells every video as a chain of questions (spec 36). So the Structure section says:
+
+- the opening sets the stakes, then asks the Question; with the short answer, it ends by 30 s, about 75 words (the creator's decision of 2026-12-16);
+- evidence Segments form a chain of questions: each Segment's title is a question that follows from the previous answer, its first line asks it, it answers with Sources, and it ends on a marked conjecture ("Our conjecture: ...").
+
+The Uncertainty section adds the conjecture marker: a conjecture says it is one and names the Sources it rests on.
+
 ```bash
 C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline style-guide draft - <<'EOF'
 # Style Guide

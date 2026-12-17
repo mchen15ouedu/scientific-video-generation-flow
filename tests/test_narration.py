@@ -205,7 +205,7 @@ def test_a_line_never_read_is_reported_and_the_rest_of_its_segment_is_kept(appro
     report = narration_section(approved)
     assert "Lines not found" in report
     assert f"Segment 4, line 3: {text_of(approved, 'seg4.l3')}" in report
-    assert "| 4 | Plants hold the banks |" in report and "| 6 of 7 |" in report
+    assert "| 4 | Do plants hold the banks? |" in report and "| 6 of 7 |" in report
 
 
 def test_hooks_are_matched_by_their_own_ids(approved, narration_tools):
@@ -805,6 +805,102 @@ def test_each_take_heard_on_its_own_is_kept_and_heard_again_only_when_fresh_or_c
     assert changed["second_opinions"] == {"transcribed": 1, "reused": lines - 1} and after_change == lines + 1
     assert fresh["second_opinions"] == {"transcribed": lines, "reused": 0}
     assert narration_record(approved)["second_opinions"] == fresh["second_opinions"]
+
+
+# The spoken wording the creator can adopt, and speech no line holds (spec 39).
+
+AD_LIB = "Plants really change everything about how a river bends."  # seg4.l1, one word added
+
+
+def test_a_take_with_one_word_added_is_clean_and_its_spoken_wording_is_offered(approved, narration_tools):
+    drop(approved, narration_tools, "P001-narration.m4a", read_with(approved, {"seg4.l1": AD_LIB}))
+
+    out = approved.run("narration", "process", "P001").json()
+
+    record = narration_record(approved)
+    assert narrated_line(record, "seg4.l1")["take"]["clean"] is True
+    [offer] = out["spoken_wording"]
+    assert (offer["line"], offer["text"], offer["spoken"]) == ("seg4.l1", text_of(approved, "seg4.l1"), AD_LIB)
+    assert offer["changes"] == [{"kind": "added", "script": "", "said": "really", "at": [1, 1]}]
+    assert record["spoken_wording"] == out["spoken_wording"]
+    report = narration_section(approved)
+    assert "### Spoken wording you can adopt" in report
+    assert ("| Segment 4, line 1 | Plants change everything about how a river bends. | "
+            "Plants **really** change everything about how a river bends. |") in report
+    assert "/adopt-wording P001 seg4.l1" in report
+
+
+def test_the_report_says_in_plain_words_how_much_ad_libbing_a_take_allows(approved, narration_tools):
+    drop(approved, narration_tools, "P001-narration.m4a", read_everything(approved))
+
+    approved.run("narration", "process", "P001")
+
+    report = narration_section(approved)
+    assert "about 1 word in 10 added or left out" in report
+    assert "at least 75% of its words" in report and "at most 25% more words than the line" in report
+
+
+EXTRA = "That still surprises me every time I see it."  # said after seg4.l1, in no line of the script
+
+
+def read_adding(workspace, after: str, extra: str, *, pause: float = Speech.BETWEEN_LINES) -> tuple[Speech, list[dict]]:
+    """Every line read once, with `extra` said `pause` seconds after the line `after`; and its words."""
+    speech = Speech()
+    for item in timed_lines(workspace):
+        speech.say(item["text"])
+        if item["id"] == after:
+            speech.t += pause - Speech.BETWEEN_LINES
+            first = len(speech.words)
+            speech.say(extra)
+            said = speech.words[first:]
+    return speech, said
+
+
+def test_an_extra_sentence_between_lines_is_listed_as_said_but_not_scripted_and_not_cut_in(approved, narration_tools):
+    drop(approved, narration_tools, "P001-narration.m4a", read_everything(approved))
+    without = approved.run("narration", "process", "P001").json()
+    speech, said = read_adding(approved, "seg4.l1", EXTRA)
+    drop(approved, narration_tools, "P001-narration.m4a", speech)
+
+    out = approved.run("narration", "process", "P001").json()
+
+    assert out["unscripted"] == [{"heard": EXTRA, "recording": "P001-narration.m4a", "start": said[0]["start"],
+                                  "end": said[-1]["end"], "after": "seg4.l1", "before": "seg4.l2"}]
+    assert narration_record(approved)["unscripted"] == out["unscripted"]
+    assert out["segments"]["seg4"] == without["segments"]["seg4"]  # cut as if it was never said
+    assert out["spoken_wording"] == [] and out["to_check"] == []
+    report = narration_section(approved)
+    assert "### Said but not scripted" in report
+    assert f"| {EXTRA} | after Segment 4, line 1, before Segment 4, line 2 | P001-narration.m4a at {mmss(said[0]['start'])} |" in report
+    assert "/reopen-script P001" in report
+
+
+def test_a_false_start_or_a_word_or_two_between_lines_is_not_listed(approved, narration_tools):
+    speech = Speech()
+    for item in timed_lines(approved):
+        if item["id"] == "seg3.l2":
+            speech.say(item["text"], words=5)  # "The water on the outside" ... then starts again
+        if item["id"] == "seg5.l1":
+            speech.say("Okay, next.")
+        speech.say(item["text"])
+    drop(approved, narration_tools, "P001-narration.m4a", speech)
+
+    out = approved.run("narration", "process", "P001").json()
+
+    assert out["unscripted"] == []
+    assert "### Said but not scripted" not in narration_section(approved)
+
+
+def test_words_said_right_after_a_line_without_a_pause_join_its_spoken_wording(approved, narration_tools):
+    speech, said = read_adding(approved, "seg4.l1", "today.", pause=0.1)
+    drop(approved, narration_tools, "P001-narration.m4a", speech)
+
+    out = approved.run("narration", "process", "P001").json()
+
+    [offer] = out["spoken_wording"]
+    assert (offer["line"], offer["spoken"]) == ("seg4.l1", "Plants change everything about how a river bends today.")
+    assert offer["changes"] == [{"kind": "added", "script": "", "said": "today", "at": [8, 8]}]
+    assert out["unscripted"] == []
 
 
 # Keeping each recording's words between runs (spec 49).

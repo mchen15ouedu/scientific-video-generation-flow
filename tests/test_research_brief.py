@@ -115,6 +115,81 @@ def test_what_the_evidence_doesnt_say_lists_limits_disagreements_and_open_questi
     ) in brief
 
 
+def test_the_question_chain_lists_each_sub_question_in_order_with_the_sources_that_answer_it(p001):
+    write_brief(p001, valid_brief())
+
+    brief = research_brief(p001)
+
+    assert (
+        "### The question chain\n"
+        "\n"
+        "_Planned before searching: each sub-question, in order, with the Sources that answer it._\n"
+        "\n"
+        "1. Why does water wear away the outside of a bend? _(the mechanism; S4, S1)_\n"
+        "2. What would it take for a bend to stop growing? _(what it would take; S2)_\n"
+        "3. Don't plant roots hold riverbanks in place? _(a viewer's objection; S1, S3)_\n"
+        "4. How far can a bend move in a lifetime? _(a consequence; S5)_\n"
+    ) in brief
+    assert brief.index("### The question chain") < brief.index("### Sources")
+
+
+def test_a_sub_question_no_source_answers_becomes_a_limit(p001):
+    brief = valid_brief()
+    brief["chain"].append({"question": "Do rivers on other planets bend the same way?", "kind": "consequence",
+                           "sources": [], "no_source_found": True})
+
+    result = write_brief(p001, brief)
+
+    assert result.exit_code == 0, result.err
+    text = research_brief(p001)
+    assert "5. Do rivers on other planets bend the same way? _(a consequence; no Source found)_" in text
+    assert (
+        "**Limits**\n"
+        "\n"
+        "- Most migration rates come from a few dozen well-studied rivers.\n"
+        "- No Source found: Do rivers on other planets bend the same way?\n"
+    ) in text
+    recorded = json.loads((p001.content / "productions" / "P001" / "research-brief.json").read_text(encoding="utf-8"))
+    assert recorded["chain"][4]["no_source_found"] is True
+
+
+def with_hypotheses(brief):
+    """The creator's Idea guessed three things; research tested each one as a link of the chain."""
+    brief["chain"] += [
+        {"question": "Do rivers bend because the ground under them is uneven?", "kind": "hypothesis",
+         "sources": ["S4"], "verdict": "contradicted"},
+        {"question": "Do plants slow how fast bends move?", "kind": "hypothesis", "sources": ["S3"],
+         "verdict": "supported"},
+        {"question": "Do bigger floods make bends move faster?", "kind": "hypothesis", "sources": [],
+         "no_source_found": True, "verdict": "untested"},
+    ]
+    return brief
+
+
+def test_each_of_the_creators_hypotheses_gets_a_verdict_shown_near_the_top_of_the_doc(p001):
+    result = write_brief(p001, with_hypotheses(valid_brief()))
+
+    assert result.exit_code == 0, result.err
+    brief = research_brief(p001)
+    assert (
+        "### Your hypotheses\n"
+        "\n"
+        "_Each hypothesis in your Idea, tested against the Sources before the script._\n"
+        "\n"
+        "- **Contradicted.** Do rivers bend because the ground under them is uneven? _Sources: S4._\n"
+        "- **Supported.** Do plants slow how fast bends move? _Sources: S3._\n"
+        "- **Untested.** Do bigger floods make bends move faster? _No Source found._\n"
+    ) in brief
+    assert brief.index("### Your hypotheses") < brief.index("### The question chain") < brief.index("### Sources")
+    assert "5. Do rivers bend because the ground under them is uneven? _(your hypothesis; S4)_" in brief
+
+
+def test_an_idea_with_no_hypothesis_says_so(p001):
+    write_brief(p001, valid_brief())
+
+    assert "### Your hypotheses\n\n_Your Idea states no hypothesis to test._" in research_brief(p001)
+
+
 def agency_source(number: int) -> dict:
     return {
         "id": f"S{number}",
@@ -257,6 +332,54 @@ def blank_gap_item(brief):
     brief["evidence_gaps"]["limits"].append("  ")
 
 
+def chain_link_with_no_source_and_no_note(brief):
+    brief["chain"][2]["sources"] = []  # a sub-question with neither Source IDs nor "no Source found"
+
+
+def chain_of_one_link(brief):
+    del brief["chain"][1:]
+
+
+def chain_link_not_a_question(brief):
+    brief["chain"][0]["question"] = "Water wears away the outside of a bend."
+
+
+def chain_link_of_an_unknown_kind(brief):
+    brief["chain"][1]["kind"] = "background"
+
+
+def chain_link_cites_an_unknown_source(brief):
+    brief["chain"][3]["sources"] = ["S7"]
+
+
+def chain_link_cites_a_news_peg(brief):
+    brief["chain"][3]["sources"] = ["N1"]
+
+
+def chain_link_with_sources_and_no_source_found(brief):
+    brief["chain"][1]["no_source_found"] = True
+
+
+def hypothesis_without_a_verdict(brief):
+    del with_hypotheses(brief)["chain"][4]["verdict"]
+
+
+def hypothesis_with_an_unknown_verdict(brief):
+    with_hypotheses(brief)["chain"][5]["verdict"] = "partly"
+
+
+def supported_hypothesis_with_no_source(brief):
+    with_hypotheses(brief)["chain"][5].update(sources=[], no_source_found=True)
+
+
+def untested_hypothesis_with_sources(brief):
+    with_hypotheses(brief)["chain"][4]["verdict"] = "untested"
+
+
+def verdict_on_a_link_that_is_not_a_hypothesis(brief):
+    brief["chain"][0]["verdict"] = "supported"
+
+
 def news_peg_labelled_like_a_source(brief):
     brief["news_pegs"][0]["id"] = "S6"
 
@@ -312,6 +435,20 @@ def assert_refused_and_nothing_written(workspace, result, *expected_in_error):
         (no_limits, ["limits", "at least one"]),
         (no_open_questions, ["open_questions", "at least one"]),
         (blank_gap_item, ["limits", "one non-empty line"]),
+        (chain_link_with_no_source_and_no_note,
+         ["chain link 3", "Don't plant roots hold riverbanks in place?", "no Source IDs", "no_source_found"]),
+        (chain_of_one_link, ["question chain has 1 link", "at least 2"]),
+        (chain_link_not_a_question, ["chain link 1", "ending in '?'"]),
+        (chain_link_of_an_unknown_kind,
+         ["chain link 2", "'background'", "condition, mechanism, objection, consequence, hypothesis"]),
+        (chain_link_cites_an_unknown_source, ["chain link 4", "S7", "not a Source"]),
+        (chain_link_cites_a_news_peg, ["chain link 4", "N1", "News Peg"]),
+        (chain_link_with_sources_and_no_source_found, ["chain link 2", "not both"]),
+        (hypothesis_without_a_verdict, ["chain link 5", "verdict", "supported, contradicted, untested"]),
+        (hypothesis_with_an_unknown_verdict, ["chain link 6", "'partly'", "supported, contradicted, untested"]),
+        (supported_hypothesis_with_no_source, ["chain link 6", "supported", "Source IDs"]),
+        (untested_hypothesis_with_sources, ["chain link 5", "untested", "no Source"]),
+        (verdict_on_a_link_that_is_not_a_hypothesis, ["chain link 1", "only a hypothesis"]),
         (news_peg_labelled_like_a_source, ["News Peg IDs must run N1 to N1 in order", "S6"]),
         (news_peg_without_a_web_address, ["N1", "url"]),
         (news_peg_date_not_iso, ["N1", "YYYY-MM-DD"]),
@@ -360,9 +497,12 @@ def test_an_agency_source_off_the_list_is_refused_with_where_the_list_lives(p001
         ({**valid_brief(), "sources": [{**valid_brief()["sources"][0], "pages": "1-20"}] + valid_brief()["sources"][1:]},
          "S1: unknown field 'pages'"),
         ({**valid_brief(), "claims": [["S1"]]}, "claim 1 must be a JSON object"),
+        ({k: v for k, v in valid_brief().items() if k != "chain"}, "'chain' is missing"),
+        ({**valid_brief(), "chain": [{"question": "Why do bends grow?", "kind": "mechanism", "sources": [3]}]},
+         "chain link 1: 'sources' must list Source IDs as text"),
     ],
     ids=["not-an-object", "unknown-field", "sources-not-a-list", "no-evidence-gaps", "unknown-source-field",
-         "claim-not-an-object"],
+         "claim-not-an-object", "no-chain", "chain-source-not-text"],
 )
 def test_a_brief_that_is_not_the_expected_shape_is_refused_with_a_clear_message(p001, brief, expected_in_error):
     result = write_brief(p001, brief)

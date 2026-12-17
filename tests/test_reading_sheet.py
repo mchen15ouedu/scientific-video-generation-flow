@@ -91,6 +91,33 @@ def test_the_sheet_opens_with_the_question_the_length_and_how_to_record(approved
     assert '"Segment 3, line 9" is line 9 under heading 3' in opening  # as the Narration report names lines
 
 
+def test_the_sheet_shows_the_chain_of_questions_at_a_glance_before_the_lines(approved):
+    approved.run("narration", "sheet", "P001")
+
+    opening = read_sheet(approved).split("\n## 1. ", 1)[0]
+    assert (
+        "**The question chain**\n"
+        "\n"
+        "To find your way, not to read aloud: each evidence Segment's question under its heading number, then the "
+        "conjecture it ends on.\n"
+        "\n"
+        "- **3. Why does the outer bank wear away?** Our guess: the faster the outside water runs, the faster bends "
+        "grow.\n"
+        "- **4. Do plants hold the banks?** Our conjecture: the tall trees along a riverbank are quietly holding that "
+        "river's shape in place, year after year.\n"
+        "- **5. Why do loops cut themselves off?** Our best guess: the new, straighter channel will soon bend again."
+    ) in opening
+
+
+def test_the_sheet_says_in_plain_words_how_much_ad_libbing_a_take_allows(approved):
+    approved.run("narration", "sheet", "P001")
+
+    opening = read_sheet(approved).split("\n## 1. ", 1)[0]
+    assert "about 1 word in 10 added or left out" in opening
+    assert "at least 75% of its words" in opening and "at most 25% more words than the line" in opening
+    assert "/adopt-wording" in opening
+
+
 def test_the_hooks_are_read_like_the_lines(approved):
     approved.run("narration", "sheet", "P001")
 

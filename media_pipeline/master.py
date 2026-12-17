@@ -30,7 +30,8 @@ import os
 import shutil
 from pathlib import Path
 
-from media_pipeline import audio, brand, drops, graphics, music_license, remotion, reopen, scenes, sources_card, timeline
+from media_pipeline import (adopt, audio, brand, drops, graphics, music_license, remotion, reopen, scenes,
+                            sources_card, timeline)
 from media_pipeline.clock import mmss, now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import fingerprint, read_record, read_text_exact, remove_folder, swap_folder, write_text_atomic
@@ -313,7 +314,8 @@ def _render_card_stills(paths: Paths, card: dict, fps: int, staging: Path, folde
 
 def render_inputs(paths: Paths, production: Production) -> tuple[dict, dict]:
     """The Timed Script and Narration records of a Production ready to render: Narration made
-    from its approved Timed Script, with every line in it, and nothing stale since a reopen."""
+    from its approved Timed Script, with every line in it, and nothing stale since a reopen or an
+    adoption of spoken wording."""
     code = production.code
     reopen.check_current(paths, production)
     if production.narration is None or not paths.narration_record(code).exists():
@@ -321,6 +323,7 @@ def render_inputs(paths: Paths, production: Production) -> tuple[dict, dict]:
             f"{code} has no Narration yet. Record the Timed Script and put the recording in the Narration Drop "
             f"({paths.narration_drop}); /narration makes the clean Narration. Nothing written."
         )
+    adopt.check_current(production)
     script = read_record(paths.timed_script(code), f"{code}'s Timed Script", schema=1)
     narration = read_record(paths.narration_record(code), f"{code}'s Narration record", schema=1)
     if narration["unmatched"]:

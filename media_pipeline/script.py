@@ -83,6 +83,7 @@ def write(paths: Paths, production: Production, script) -> dict:
         "estimated_seconds": record["estimated_seconds"],
         "pace": _pace_used(paths, inputs.pace),
         "flagged": record["flags"],
+        "evidence_only": [segment["id"] for segment in record["segments"] if segment.get("evidence")],
         "cost": {key: record["cost"][key] for key in ("ai_seconds", "expected_usd", "worst_case_usd")},
         "script": str(paths.timed_script(production.code)),
         "doc": str(paths.production_doc(production.code)),

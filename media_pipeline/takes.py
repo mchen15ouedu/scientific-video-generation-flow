@@ -135,6 +135,7 @@ class Take:
 class Choice:
     take: Take
     takes: int  # how many times the line was read
+    spans: tuple[tuple[int, int], ...] = ()  # every take of the line, kept or not: (first, last) heard word
 
 
 def choose(lines: list[tuple[str, str]], heard: list[Heard], verify: Verify | None = None) -> dict[str, Choice | None]:
@@ -526,7 +527,17 @@ def _keep(takes: list[Take]) -> Choice | None:
     takes = sorted(takes, key=lambda take: take.first)
     clean = [take for take in takes if take.clean]
     kept = clean[-1] if clean else max(takes, key=lambda take: (take.ratio, take.first))
-    return Choice(kept, len(takes))
+    return Choice(kept, len(takes), tuple((take.first, take.last) for take in takes))
+
+
+def allowance() -> str:
+    """How much a take may differ from its line and still count, in plain words, for the Reading
+    Sheet and the Narration report (spec 39): `SLIP_SHARE`, `TAKE_RATIO` and `WINDOW`."""
+    return (
+        f"A take still counts as clean with about 1 word in {round(1 / SLIP_SHARE)} added or left out (at least "
+        f"one per sentence). A line is found only where what you said holds at least {TAKE_RATIO:.0%} of its words, "
+        f"with at most {WINDOW[1] - 1:.0%} more words than the line; past that it is reported as not found."
+    )
 
 
 def normalize(word: str) -> str:
