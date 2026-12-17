@@ -58,4 +58,4 @@
     - The rule puts "1927 and **in** 2002" under words differ, not stumble, because "in" is a small word and not a repeat. "Venice **in** Italy" lands there too, as on the sheet.
     - A pause with no added word ("storms once… spread") isn't caught. Whisper sometimes marks one with "..." ("about... 44,000" in P001's take5). That could become a hesitation signal later.
     - The lines on the sheet's stumble list now come from `P001-take5.webm`, which the creator recorded after the sheet. Its whole-recording words show no stumble in them.
-  - the fast suite: FASTSUITE passed
+  - the fast suite: 671 passed, after merging specs 28 and 37
