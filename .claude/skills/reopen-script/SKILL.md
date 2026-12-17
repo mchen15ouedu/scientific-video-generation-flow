@@ -22,7 +22,7 @@ Run every command from the repo root.
 3. Report the result to the creator. On exit code 1, report the error; nothing was recorded. Otherwise tell them:
    - Script Approval is cleared, and the doc's `## Reopened` section keeps the history ("approved ..., reopened ... because ...").
    - Each later stage already made (`stale` in the output) is kept, marked stale, not deleted. Its section in the Production Doc starts with a "Stale" note, and the old Reading Sheet says not to record from it.
-   - They edit the words in the Production Doc's `## Timed Script` section, or ask Claude to change the Research Brief or Timed Script. `/research P###` and `/script P###` work again as before approval. Research run again replaces the Brief and clears the Timed Script; a script-only edit keeps the Brief.
+   - They edit the words in the Production Doc's `## Timed Script` section, and Claude reads them back with `script import P###` (ADR 0008), or they ask Claude to change the Research Brief or Timed Script. Edits they made in the doc before the reopen are still there and are read the same way. `/research P###` and `/script P###` work again as before approval. Research run again replaces the Brief and clears the Timed Script; a script-only edit keeps the Brief.
    - Once they approve the new Timed Script, each stage redoes only what changed: Graphics rebuild only the chart and map Shots whose Source dataset, lines or direction changed; Narration keeps the takes of unchanged lines, and `narration sheet P###` writes a sheet of only the lines to record; `status P###` lists what is still stale and what to redo (`redo`).
 
 ## When the request comes in chat

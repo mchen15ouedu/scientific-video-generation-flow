@@ -126,3 +126,20 @@ Every evidence Segment of the pattern still asks its question in its title and e
 ## 5. Report
 
 Tell the creator, one line each: every Production scripted (code, estimated length, number of flagged sentences, expected cost, doc path), the pace its length was estimated at (`pace.words_per_minute` and `pace.from`, with `pace.warning` when there is one), and that it now waits for their review. End with the approval question for each, such as "Do you approve the Timed Script for P001?". They answer with `/approve-script P###` or a yes in chat. A clear yes in chat counts: record it as `.claude/skills/approve-script/SKILL.md` says under "When the yes comes in chat".
+
+### When the creator edits the words in the doc
+
+The creator can change the script's words themselves, in the Production Doc's `## Timed Script` (ADR 0008): the Segment titles in the `####` headings, the numbered lines with their Source tags, the Hooks, the questions of Shorts 2 and 3, and the Follow-up candidates. Tell them so when you report a script. The rest of the doc is regenerated. When they say they edited it, read their edits back before anything else:
+
+```bash
+C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline script import P###
+```
+
+- Exit code 0 rewrites the doc and lists what changed: `titles`, `lines` (`edited`, `added`, `removed`), `shots_dropped`, `short_questions`, `follow_ups`, `new_flags`, and the length and cost `before` and now. A kept line keeps its Sources and Shot. A line or Hook is a conjecture or the Reveal while it keeps its `_(conjecture)_` or `_(the Reveal)_` mark.
+- Check every edited and added line against the Research Brief. For each line in `new_flags`, find the Source in the brief that supports it, or ask the creator. Look as well for what no flag catches: a fact the Sources don't support, a superlative with no Source, a conjecture that now reads as a fact about today, and unclear wording. Never accept or rewrite their words silently: tell the creator each problem and what you suggest. A fix goes into the doc's line (a tag such as `[S2]`, or new words they agree to), then `script import` again.
+- Say which Shots in `shots_dropped` lost all their lines.
+- Exit code 1 means nothing was written, and their edits stay in the doc. Pass on every problem it lists, such as a length limit with its word count, two sentences on one line, or a Segment moved or deleted, so the creator can fix it.
+- Never run `script write` over edits not yet imported: it rewrites the doc's `## Timed Script`, and their edits would be lost.
+- After Script Approval, `script import` refuses. The words change only after the creator reopens the script (`/reopen-script`); you never reopen it on your own.
+
+Done when `script import` exits 0 and you have told the creator what changed and every problem found, with the approval question again.

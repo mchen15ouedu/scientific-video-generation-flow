@@ -760,6 +760,28 @@ def line_texts(record: dict) -> dict[str, str]:
     return texts | {short["hook"]["id"]: short["hook"]["text"] for short in record["shorts"]}
 
 
+def as_script(record: dict) -> dict:
+    """The Timed Script as Claude writes it (`FIELDS`), from its record: what `build` was given,
+    with each Shot's `lines` as line numbers. Building it again keeps every ID."""
+
+    def item(value: dict, kind: str) -> dict:
+        return {key: value[key] for key in FIELDS[kind] if key in value}
+
+    segments = []
+    for segment in record["segments"]:
+        numbers = {line["id"]: n for n, line in enumerate(segment["lines"], 1)}
+        segments.append({
+            **item(segment, "segment"),
+            "lines": [item(line, "line") for line in segment["lines"]],
+            "shots": [{**item(shot, "shot"), "lines": [numbers[line_id] for line_id in shot["lines"]]}
+                      for shot in segment["shots"]],
+        })
+    shorts = [{**item(short, "short"), "hook": item(short["hook"], "line")} for short in record["shorts"]]
+    shorts[0].pop("question", None)  # Short 1 asks the Production's own Question
+    return {"segments": segments, "shorts": shorts,
+            "follow_ups": [item(follow_up, "follow-up") for follow_up in record["follow_ups"]]}
+
+
 def find_short(record: dict, short_id: str) -> dict:
     """One Short of a Timed Script record, by its ID (`short1`)."""
     return next(short for short in record["shorts"] if short["id"] == short_id)

@@ -16,7 +16,7 @@ from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import read_text_exact, write_text_atomic
 from media_pipeline.paths import Paths
-from media_pipeline.production_doc import has_section, replace_section
+from media_pipeline.production_doc import has_section, refresh_header, replace_section
 from media_pipeline.registry import Production, Registry
 
 SECTION = "Timed Script"
@@ -46,8 +46,10 @@ def prepare(paths: Paths, production: Production) -> dict:
     }
 
 
-def write(paths: Paths, production: Production, script) -> dict:
-    """Check the whole Timed Script, then record it: registry first, then timed-script.json, then the doc."""
+def write(paths: Paths, production: Production, script, flag=None) -> dict:
+    """Check the whole Timed Script, then record it: registry first, then timed-script.json, then the doc.
+    `flag`, given the record built, returns more flags for it (`script import` flags the lines new
+    to the creator's edit); each flagged line is marked as the record's own flags mark it."""
     brief = _check_ready(paths, production)
     doc_text = _doc_text(paths, production)
     inputs = estimates.load(paths)
@@ -71,6 +73,8 @@ def write(paths: Paths, production: Production, script) -> dict:
         style_guide=style_guide.gate(paths)["approval"],
         reveal=reveal,
     )
+    if flag is not None:
+        _add_flags(record, flag(record))
     registry = Registry.load(paths.registry)
     registry.record_script(production.code, at, record["estimated_seconds"], len(record["flags"]))
     registry.save()
@@ -79,7 +83,7 @@ def write(paths: Paths, production: Production, script) -> dict:
     )
     write_text_atomic(
         paths.production_doc(production.code),
-        replace_section(doc_text, SECTION, timed_script.render(record, inputs)),
+        replace_section(refresh_header(doc_text, production.code), SECTION, timed_script.render(record, inputs)),
     )
     return {
         "code": production.code,
@@ -120,6 +124,16 @@ def check_approvable(paths: Paths, production: Production) -> None:
             f"{path} is not {code}'s Timed Script (schema {timed_script.SCHEMA_VERSION}); run /script {code} again, "
             "then approve. Nothing recorded."
         )
+
+
+def _add_flags(record: dict, flags: list[dict]) -> None:
+    """Add flags to a record, marking each flagged line that has no flag yet."""
+    lines = {line["id"]: line for segment in record["segments"] for line in segment["lines"]}
+    lines |= {short["hook"]["id"]: short["hook"] for short in record["shorts"]}
+    for item in flags:
+        if "line" in item:
+            lines[item["line"]].setdefault("flag", item["reason"])
+    record["flags"] += flags
 
 
 def _pace_used(paths: Paths, pace: estimates.Pace) -> dict:

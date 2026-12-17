@@ -23,7 +23,7 @@ A chain of Productions linked by Follow-up Questions.
 _Avoid_: Series, chain, playlist (a playlist is how a Thread is shown on YouTube)
 
 **Production Doc**:
-The shared document where the creator reviews one Production: its Research Brief, Timed Script, cost estimate, and later its release details and preview links.
+The shared document where the creator reviews one Production: its Research Brief, Timed Script, cost estimate, and later its release details and preview links. Its Timed Script section is the one place the creator edits the script's words.
 _Avoid_: Review doc, script doc
 
 ### Ideas and research
@@ -117,6 +117,10 @@ _Avoid_: Clip, b-roll (b-roll is one kind of Shot)
 **Music Drop**:
 The folder where the creator puts the music track chosen for a Production, named after it (`P001-....mp3`). The newest track named after a Production is the one its Master uses.
 _Avoid_: Music folder, soundtrack
+
+**Music Candidates**:
+Tracks fetched, only when the creator asks, for them to audition, kept in their own folder apart from the Music Drop, each with its license record. The creator chooses; only their choice moves a track into the Music Drop.
+_Avoid_: Shortlist, picks, suggested music
 
 ### Videos
 
