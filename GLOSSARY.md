@@ -82,6 +82,10 @@ _Avoid_: Inbox, upload folder
 The page the creator reads aloud while recording: an approved Timed Script's lines, numbered per Segment, and its Hooks, with nothing else. Generated beside the Production Doc and never edited; the script's words are edited in the doc's Timed Script.
 _Avoid_: Teleprompter, script printout, cue sheet
 
+**Pace Sample**:
+About a minute of the creator reading a fixed paragraph, put in the Narration Drop as `pace-sample.*` before the first Timed Script. It is measured the way Narration is, and its pace times every Timed Script until a Narration has been measured.
+_Avoid_: Test recording, voice sample, calibration clip
+
 **Shot**:
 One continuous visual laid under a Segment's Narration: a chart animation, a map, an AI-generated clip, or stock footage.
 _Avoid_: Clip, b-roll (b-roll is one kind of Shot)
