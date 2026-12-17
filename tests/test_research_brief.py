@@ -135,8 +135,8 @@ def test_the_question_chain_lists_each_sub_question_in_order_with_the_sources_th
 
 def test_a_sub_question_no_source_answers_becomes_a_limit(p001):
     brief = valid_brief()
-    brief["chain"].append({"question": "Do rivers on other planets bend the same way?", "kind": "consequence",
-                           "sources": [], "no_source_found": True})
+    brief["chain"].insert(4, {"question": "Do rivers on other planets bend the same way?", "kind": "consequence",
+                              "sources": [], "no_source_found": True})
 
     result = write_brief(p001, brief)
 
@@ -154,8 +154,9 @@ def test_a_sub_question_no_source_answers_becomes_a_limit(p001):
 
 
 def with_hypotheses(brief):
-    """The creator's Idea guessed three things; research tested each one as a link of the chain."""
-    brief["chain"] += [
+    """The creator's Idea guessed three things; research tested each one as a link of the chain,
+    planned before the Reveal (link 8)."""
+    brief["chain"][4:4] = [
         {"question": "Do rivers bend because the ground under them is uneven?", "kind": "hypothesis",
          "sources": ["S4"], "verdict": "contradicted"},
         {"question": "Do plants slow how fast bends move?", "kind": "hypothesis", "sources": ["S3"],
@@ -188,6 +189,53 @@ def test_an_idea_with_no_hypothesis_says_so(p001):
     write_brief(p001, valid_brief())
 
     assert "### Your hypotheses\n\n_Your Idea states no hypothesis to test._" in research_brief(p001)
+
+
+def test_the_reveal_is_a_link_of_the_chain_and_is_shown_near_the_top_of_the_doc(p001):
+    result = write_brief(p001, valid_brief())
+
+    assert result.exit_code == 0, result.err
+    brief = research_brief(p001)
+    assert (
+        "### The Reveal\n"
+        "\n"
+        "_The belief a viewer likely holds that the evidence corrects. The script sets it up, lands the correction "
+        "in its own beat and closes on it._\n"
+        "\n"
+        "- **You'd think:** A river bends to go around rocks and hills in its way.\n"
+        "- **The evidence:** Bends grow on their own: fast water wears away the outer bank while sand builds up "
+        "inside. _Sources: S4, S1._\n"
+    ) in brief
+    assert brief.index("### Your hypotheses") < brief.index("### The Reveal") < brief.index("### The question chain")
+    assert "5. Do rivers bend to get around rocks and hills in their way? _(the Reveal; S4, S1)_" in brief
+    recorded = json.loads((p001.content / "productions" / "P001" / "research-brief.json").read_text(encoding="utf-8"))
+    assert recorded["chain"][4]["belief"] == "A river bends to go around rocks and hills in its way."
+    assert result.json()["reveal"] == {
+        "belief": "A river bends to go around rocks and hills in its way.",
+        "correction": "Bends grow on their own: fast water wears away the outer bank while sand builds up inside.",
+        "sources": ["S4", "S1"],
+    }
+
+
+def test_a_brief_that_found_no_reveal_says_why_as_a_limit_and_leaves_going_ahead_to_the_creator(p001):
+    brief = valid_brief()
+    reveal = brief["chain"][4]
+    del reveal["belief"], reveal["correction"]
+    reveal["no_reveal"] = "The Sources agree with what a viewer would assume about bends."
+
+    result = write_brief(p001, brief)
+
+    assert result.exit_code == 0, result.err
+    text = research_brief(p001)
+    assert (
+        "### The Reveal\n"
+        "\n"
+        "**No Reveal found.** The Sources agree with what a viewer would assume about bends. You decide whether to "
+        "go ahead without one: the Timed Script will say so, and your Script Approval is your yes.\n"
+    ) in text
+    assert "5. Do rivers bend to get around rocks and hills in their way? _(the Reveal; S4, S1)_" in text
+    assert "- No Reveal found: The Sources agree with what a viewer would assume about bends.\n" in text
+    assert result.json()["reveal"] == {"none_found": "The Sources agree with what a viewer would assume about bends."}
 
 
 def agency_source(number: int) -> dict:
@@ -380,6 +428,34 @@ def verdict_on_a_link_that_is_not_a_hypothesis(brief):
     brief["chain"][0]["verdict"] = "supported"
 
 
+def brief_without_a_reveal(brief):
+    del brief["chain"][4]  # no link looks for the belief the evidence corrects, and none says why not
+
+
+def reveal_without_its_correction(brief):
+    del brief["chain"][4]["correction"]
+
+
+def reveal_and_a_reason_none_was_found(brief):
+    brief["chain"][4]["no_reveal"] = "Viewers hold no belief about bends."
+
+
+def reveal_whose_correction_no_source_shows(brief):
+    brief["chain"][4].update(sources=[], no_source_found=True)
+
+
+def belief_on_two_lines(brief):
+    brief["chain"][4]["belief"] = "A river bends\naround rocks."
+
+
+def two_reveals(brief):
+    brief["chain"].append({**brief["chain"][4], "question": "Isn't a meander just a lazy river?"})
+
+
+def belief_on_a_link_that_is_not_the_reveal(brief):
+    brief["chain"][0]["belief"] = "Water is lazy."
+
+
 def news_peg_labelled_like_a_source(brief):
     brief["news_pegs"][0]["id"] = "S6"
 
@@ -449,6 +525,13 @@ def assert_refused_and_nothing_written(workspace, result, *expected_in_error):
         (supported_hypothesis_with_no_source, ["chain link 6", "supported", "Source IDs"]),
         (untested_hypothesis_with_sources, ["chain link 5", "untested", "no Source"]),
         (verdict_on_a_link_that_is_not_a_hypothesis, ["chain link 1", "only a hypothesis"]),
+        (brief_without_a_reveal, ["no Reveal", "kind reveal", "belief", "correction", "no_reveal"]),
+        (reveal_without_its_correction, ["chain link 5", "the Reveal", "belief and correction", "no_reveal"]),
+        (reveal_and_a_reason_none_was_found, ["chain link 5", "not both"]),
+        (reveal_whose_correction_no_source_shows, ["chain link 5", "correction", "Sources that show it"]),
+        (belief_on_two_lines, ["chain link 5", "belief", "one non-empty line"]),
+        (two_reveals, ["2 Reveal links", "one belief"]),
+        (belief_on_a_link_that_is_not_the_reveal, ["chain link 1", "only the Reveal link"]),
         (news_peg_labelled_like_a_source, ["News Peg IDs must run N1 to N1 in order", "S6"]),
         (news_peg_without_a_web_address, ["N1", "url"]),
         (news_peg_date_not_iso, ["N1", "YYYY-MM-DD"]),

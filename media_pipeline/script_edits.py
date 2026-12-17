@@ -3,10 +3,11 @@
 The one copy of the words the creator edits is the Production Doc's `## Timed Script` section
 (the creator, 2026-12-16: "Production Doc"; ADR 0008). What they edit there: each Segment's
 title (its `####` heading), its numbered lines with their Source tags (`[S2, S3]`) and
-`_(conjecture)_` marks, the Hooks, the questions of Shorts 2 and 3 (Short 1 asks the
-Production's own Question) and the Follow-up candidates. The rest
+`_(conjecture)_` and `_(the Reveal)_` marks (spec 38), the Hooks, the questions of Shorts 2
+and 3 (Short 1 asks the Production's own Question) and the Follow-up candidates. The rest
 of the section (the summary, the flags, the question chain, the visuals, the timings and the
-cost) and the Reading Sheet are generated from timed-script.json and rewritten each time.
+cost) and the Reading Sheet are generated from timed-script.json and rewritten each time,
+never over a change the creator made there (`keep`, below).
 
 `read` parses those words out of a doc. `import_edits` (`script import P###`) folds them into
 the Timed Script:
@@ -78,8 +79,8 @@ def read(doc_text: str) -> dict:
     """The words the creator edits, from a Production Doc's `## Timed Script` section:
     `segments` [{"number", "title", "lines"}], `shorts` [{"number", "question", "hook"}] and
     `follow_ups` [{"question", "drawn_from"}]. A line or Hook is {"text", "sources",
-    "conjecture"}; `question` and `drawn_from` are None where the doc gives none. Refused with
-    every problem found when the section can't be read."""
+    "conjecture", "reveal"}; `question` and `drawn_from` are None where the doc gives none.
+    Refused with every problem found when the section can't be read."""
     words, found = _read(doc_text)
     if words is None:
         raise PipelineError("\n".join(f"{problem} Nothing written." for problem in found))
@@ -169,7 +170,7 @@ def _line(raw: str) -> dict:
     marks = [mark.strip().lower() for mark in MARK.findall(without_flag)]
     sources = list(dict.fromkeys(cite.strip() for tags in TAGS.findall(without_flag) for cite in tags.split(",")))
     return {"text": _plain(TAGS.sub("", MARK.sub("", without_flag))), "sources": sources,
-            "conjecture": "conjecture" in marks}
+            "conjecture": "conjecture" in marks, "reveal": "the reveal" in marks}
 
 
 def _plain(text: str) -> str:
@@ -331,8 +332,8 @@ def pending(record: dict, doc_text: str) -> list[dict]:
 
 
 def _marks(old: dict, new: dict) -> list[dict]:
-    """The lines and Hooks whose words stayed but whose Source tags or conjecture mark changed,
-    and the Follow-up candidates whose `_(from ...)_` changed."""
+    """The lines and Hooks whose words stayed but whose Source tags, conjecture mark or Reveal
+    mark changed, and the Follow-up candidates whose `_(from ...)_` changed."""
     pairs = []
     for n, (before, after) in enumerate(zip(old["segments"], new["segments"]), 1):
         for i, j in _align([line["text"] for line in before["lines"]], [line["text"] for line in after["lines"]]):
@@ -348,9 +349,10 @@ def _marks(old: dict, new: dict) -> list[dict]:
         if before["sources"] != after["sources"]:
             out.append(_difference(line, after["text"], before["text"],
                                    f"{label}: the doc has {_tags(after)}; the Timed Script has {_tags(before)}."))
-        if bool(before.get("conjecture")) != bool(after.get("conjecture")):
-            marked = "marks it a conjecture" if after.get("conjecture") else "no longer marks it a conjecture"
-            out.append(_difference(line, after["text"], before["text"], f"{label}: the doc {marked}."))
+        for mark, called in (("conjecture", "a conjecture"), ("reveal", "the Reveal")):
+            if bool(before.get(mark)) != bool(after.get(mark)):
+                marked = f"marks it {called}" if after.get(mark) else f"no longer marks it {called}"
+                out.append(_difference(line, after["text"], before["text"], f"{label}: the doc {marked}."))
     for i, j in _align([item["question"] for item in old["follow_ups"]], [item["question"] for item in new["follow_ups"]]):
         if i is not None and j is not None and old["follow_ups"][i]["drawn_from"] != new["follow_ups"][j]["drawn_from"]:
             item = new["follow_ups"][j]
@@ -523,17 +525,22 @@ class _Edit:
             line |= {"conjecture": True, "factual": False}
         else:
             line.pop("conjecture", None)
+        if mine["reveal"]:
+            line["reveal"] = True
+        else:
+            line.pop("reveal", None)
         if mine["text"] != before["text"]:
             entry = {"line": line_id, "from": before["text"], "to": mine["text"]}
             self.changes["lines"]["edited"].append(entry if was == line_id else {**entry, "was": was})
         return line
 
     def _new(self, line_id: str, mine: dict) -> dict:
-        """A line the creator added: a fact when they tagged its Source, a conjecture when marked."""
+        """A line the creator added: a fact when they tagged its Source, a conjecture or the Reveal when marked."""
         self.fresh.add(line_id)
         line = {"text": mine["text"], "factual": bool(mine["sources"]) and not mine["conjecture"],
                 "sources": mine["sources"]}
-        return line | {"conjecture": True} if mine["conjecture"] else line
+        marks = {"conjecture": mine["conjecture"], "reveal": mine["reveal"]}
+        return line | {mark: True for mark, given in marks.items() if given}
 
     def flags(self, built: dict, brief: dict) -> list[dict]:
         """For the record built from the edit, beyond its own flags: each new line with no Source

@@ -72,16 +72,19 @@ def test_writing_the_script_again_over_words_not_yet_imported_stops_and_shows_th
 
 
 
-def test_a_changed_source_tag_and_a_removed_line_are_shown_too(scripted):
+def test_a_changed_source_tag_a_removed_line_and_a_removed_mark_are_shown_too(scripted):
     edit(doc_path(scripted), "1. Plants change everything about how a river bends. [S3]",
          "1. Plants change everything about how a river bends. [S1]")
     edit(doc_path(scripted), "1. Bends do not grow forever. [S2]\n", "")
+    edit(doc_path(scripted), "every bend keeps making itself bigger. [S1, S4] _(the Reveal)_",
+         "every bend keeps making itself bigger. [S1, S4]")
 
     result = write_script(scripted, valid_script())
 
     assert result.exit_code == 1
     assert "Segment 4, line 1: the doc has [S1]; the Timed Script has [S3]." in result.err
     assert 'Segment 5, line 1, "Bends do not grow forever.", is not in the doc.' in result.err
+    assert "the doc no longer marks it the Reveal." in result.err
 
 
 def test_an_edit_in_the_text_made_from_the_timed_script_stops_the_write_and_the_import(scripted):

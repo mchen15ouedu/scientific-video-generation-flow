@@ -1,6 +1,6 @@
 ---
 name: style-guide
-description: Style Guide draft. Drafts, once, the one-page Style Guide every Timed Script follows (voice, reading level, analogies, numbers, uncertainty, closing takeaway, structure), for the creator to edit and approve. Use when asked to draft the Style Guide, and when the script stage finds none.
+description: Style Guide draft. Drafts, once, the one-page Style Guide every Timed Script follows (voice, reading level, analogies, numbers, uncertainty, the Reveal, closing takeaway, structure), for the creator to edit and approve. Use when asked to draft the Style Guide, and when the script stage finds none.
 allowed-tools: Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline style-guide *), Read
 ---
 
@@ -42,6 +42,8 @@ The channel tells every video as a chain of questions (spec 36). So the Structur
 - evidence Segments form a chain of questions: each Segment's title is a question that follows from the previous answer, its first line asks it, it answers with Sources, and it ends on a marked conjecture ("Our conjecture: ...").
 
 The Uncertainty section adds the conjecture marker: a conjecture says it is one and names the Sources it rests on.
+
+Every video flips one common belief (spec 38). So the Reveal section says: the video flips one belief a viewer likely holds, framed as their own assumption ("you'd think"), never "most people think" without a survey as its Source; it sets the belief up early, lands the correction in its own short beat with a callback ("Remember the rising sea? Here's the twist: ..."), at the evidence's own size. The Closing takeaway section closes on the Reveal. The short answer's twist stays: "You'd think X. It's really Y."
 
 ```bash
 C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline style-guide draft - <<'EOF'

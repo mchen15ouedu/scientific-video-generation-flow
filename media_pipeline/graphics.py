@@ -470,8 +470,13 @@ def probe(spec) -> dict:
     problems = probe_problems(spec)
     if problems:
         raise PipelineError("The probe spec can't be run. Nothing fetched.\n- " + "\n- ".join(problems))
+    return probe_report(spec, datasets.fetch_series(spec["data"]))
+
+
+def probe_report(spec: dict, found: datasets.Fetched) -> dict:
+    """`probe`'s report on the series a checked probe spec asks for, from a fetch the caller already
+    has (research logs its own: `research.fetch_dataset`)."""
     request, how = spec["data"], spec.get("aggregate", "none")
-    found = datasets.fetch_series(request)
     spans = [(span["from"], span["to"]) for span in spec["compare"]] if "compare" in spec else None
     report = chart_report(found, how, spans)
     texts = [(f"text {n}", text.strip()) for n, text in enumerate(spec.get("check", []), 1)]
@@ -480,29 +485,29 @@ def probe(spec) -> dict:
             "checks": data_claims.check(texts, report)}
 
 
-def probe_problems(spec) -> list[str]:
+def probe_problems(spec, where: str = "probe") -> list[str]:
     """Every reason a probe spec can't be run: `data`, a series request as a chart's; optional
     `aggregate`, as a chart's; `compare`, two spans ({"from", "to"}: YYYY, YYYY-MM or YYYY-MM-DD);
-    `check`, the sentences to check, such as a draft finding."""
+    `check`, the sentences to check, such as a draft finding. Each reason starts with `where`."""
     if not isinstance(spec, dict):
         return ["The probe spec must be a JSON object with 'data': a series request, as a chart's."]
-    found = [f"probe: unknown field '{key}' (allowed: {', '.join(PROBE_FIELDS)})." for key in spec if key not in PROBE_FIELDS]
-    found += datasets.request_problems(spec.get("data"), "probe")
+    found = [f"{where}: unknown field '{key}' (allowed: {', '.join(PROBE_FIELDS)})." for key in spec if key not in PROBE_FIELDS]
+    found += datasets.request_problems(spec.get("data"), where)
     provider = spec["data"].get("provider") if isinstance(spec.get("data"), dict) else None
     if provider in datasets.SERIES_PROVIDERS:
-        found += _aggregate_problems(spec.get("aggregate", "none"), provider, "probe")
+        found += _aggregate_problems(spec.get("aggregate", "none"), provider, where)
     if "compare" in spec:
         spans = spec["compare"]
         if not (isinstance(spans, list) and len(spans) == 2 and all(
                 isinstance(span, dict) and set(span) == {"from", "to"} and all(
                     isinstance(span[key], str) and _is_time(span[key]) for key in span) and span["from"] <= span["to"]
                 for span in spans)):
-            found.append("probe: 'compare' must be two spans, each {\"from\", \"to\"} as YYYY, YYYY-MM or YYYY-MM-DD, "
-                         "'from' not after 'to'.")
+            found.append(f"{where}: 'compare' must be two spans, each {{\"from\", \"to\"}} as YYYY, YYYY-MM or "
+                         "YYYY-MM-DD, 'from' not after 'to'.")
     if "check" in spec:
         texts = spec["check"]
         if not (isinstance(texts, list) and 0 < len(texts) <= MAX_CHECKS and all(_one_line(text) for text in texts)):
-            found.append(f"probe: 'check' must be a list of 1 to {MAX_CHECKS} sentences, each one line.")
+            found.append(f"{where}: 'check' must be a list of 1 to {MAX_CHECKS} sentences, each one line.")
     return found
 
 

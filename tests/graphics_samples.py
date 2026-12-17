@@ -10,6 +10,9 @@ from research_samples import brief_works, valid_brief
 from samples import doc_of, handle_sample_inbox, sections
 from script_samples import approve_style_guide, valid_script, write_file, write_script
 
+from media_pipeline import datasets, full_text
+from media_pipeline.paths import load_paths
+
 FLOW = {
     "id": "S6",
     "type": "agency-dataset",
@@ -79,12 +82,26 @@ def graphics_ready_p001(workspace, openalex, script: dict | None = None, brief: 
     handle_sample_inbox(workspace)
     openalex.add(*brief_works())
     brief = brief or graphics_brief()
+    log_dataset_fetches(brief)
     result = workspace.run("research", "write", "P001", write_file(workspace, "brief.json", json.dumps(brief)))
     assert result.exit_code == 0, result.err
     approve_style_guide(workspace)
     result = write_script(workspace, script or graphics_script())
     assert result.exit_code == 0, result.err
     assert workspace.run("approve-script", "P001").exit_code == 0
+
+
+def log_dataset_fetches(brief: dict, code: str = "P001") -> None:
+    """Log a fetch of each series the brief's agency datasets name, as `research dataset` logs one, so
+    `research write` takes them without asking the fake web (tests/test_research_dataset.py fetches for real)."""
+    paths = load_paths()
+    for source in brief["sources"]:
+        for request in datasets.datasets_named(source) if source["type"] == "agency-dataset" else []:
+            name = "-".join(str(value) for value in request.values())
+            full_text.log_copy(paths, code, {
+                "url": f"https://example.gov/{name}", "data_file": str(paths.research_dir(code) / f"dataset-{name}.json"),
+                "values": 0, "at": "2026-12-01T09:00:00-06:00", "dataset": {"provider": request["provider"], "request": request},
+            })
 
 
 def build(workspace, spec: dict | None = None, code: str = "P001"):
