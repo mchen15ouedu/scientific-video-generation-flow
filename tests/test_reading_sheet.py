@@ -141,12 +141,24 @@ def test_the_sheet_says_it_is_generated_and_that_the_words_are_edited_in_the_pro
 def test_running_again_rewrites_the_whole_sheet(approved):
     first = approved.run("narration", "sheet", "P001").json()
     made = read_sheet(approved)
-    sheet_path(approved).write_text(made.replace("Why do rivers bend?", "My own title") + "\nA note.\n", encoding="utf-8")
 
     again = approved.run("narration", "sheet", "P001").json()
 
     assert again == first
     assert read_sheet(approved) == made
+
+
+def test_running_again_over_a_hand_edited_sheet_stops_rather_than_lose_the_edits(approved):
+    approved.run("narration", "sheet", "P001")
+    edited = read_sheet(approved).replace("Why do rivers bend?", "My own title") + "\nA note.\n"
+    sheet_path(approved).write_text(edited, encoding="utf-8")
+
+    result = approved.run("narration", "sheet", "P001")
+
+    assert result.exit_code == 1
+    assert '"## 1. My own title" was typed in the sheet.' in result.err
+    assert '"A note." was typed in the sheet.' in result.err
+    assert read_sheet(approved) == edited
 
 
 def test_the_sheet_creates_the_narration_drop_its_recordings_go_to(approved):

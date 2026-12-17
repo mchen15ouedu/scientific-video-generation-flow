@@ -86,14 +86,15 @@ class Paths:
         return self.content_root / "productions" / code / "timed-script.json"
 
     def reading_sheet(self, code: str) -> Path:
-        """The Reading Sheet: the approved Timed Script's words for the creator to read aloud.
-        Generated beside the doc (synced to the phone), rewritten whole each time, never edited."""
+        """The Reading Sheet: the approved Timed Script's words for the creator to read aloud (after
+        a reopen, only the lines to record again). Generated beside the doc (synced to the phone),
+        read-only: the one sheet to read from, as the doc is the one copy to edit."""
         return self.content_root / "productions" / code / "reading-sheet.md"
 
-    def changed_lines_sheet(self, code: str) -> Path:
-        """After a reopen, the lines of the approved Timed Script to record again: only the new or
-        changed ones. Generated beside the Reading Sheet, never edited."""
-        return self.content_root / "productions" / code / "reading-sheet-changed-lines.md"
+    def copies_record(self, code: str) -> Path:
+        """The stored hash of each generated copy of the script's words as last written (the doc's
+        `## Timed Script`, the Reading Sheet), so writing one again never loses the creator's changes."""
+        return self.content_root / "productions" / code / "copies.json"
 
     def reopened_dir(self, code: str, number: int) -> Path:
         """The Timed Script and Research Brief as approved before reopen `number` (1, 2, ...):

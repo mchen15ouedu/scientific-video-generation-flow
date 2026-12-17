@@ -287,6 +287,8 @@ def test_a_reopen_after_narration_keeps_unchanged_takes_and_asks_only_for_the_ch
 
     sheet = narrated.run("narration", "sheet", "P001").json()
     assert sheet["changed_lines"]["lines"] == ["seg4.l2"]
+    assert sheet["changed_lines"]["sheet"] == sheet["sheet"]  # one sheet to read from (spec 47)
+    assert [path.name for path in Path(sheet["sheet"]).parent.glob("*sheet*")] == ["reading-sheet.md"]
     changed = Path(sheet["changed_lines"]["sheet"]).read_text(encoding="utf-8")
     assert "## 4. Do plants hold the banks?" in changed
     assert "2. Give a riverbank a thick coat of plants" in changed

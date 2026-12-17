@@ -20,7 +20,7 @@ Run every command from the repo root.
    ```
 
    Done when it exits.
-3. Report the result to the creator. On exit code 1, pass the error on; nothing was written. Otherwise tell them:
+3. Report the result to the creator. On exit code 1, pass the error on; nothing was written. It refuses when the Production Doc's `## Timed Script` or the Reading Sheet holds changes the creator made that writing them again would lose, and lists each one. Otherwise tell them:
    - each line adopted, from what the script said to what they said (`adopted`), and that the Production Doc's `## Timed Script` now has their words and its `## Adopted wording` section keeps the history;
    - every line in `flagged`, with its reason: a number new to a line with no Source needs a Source, and a number no claim of the line's Sources states needs checking against the Source. Read the adopted lines against the Research Brief yourself too: a new claim without a number also needs a Source. Report what you find; the creator decides;
    - the lengths measured on the real Narration (`lengths`): the Master, when the short answer ends, and each Short. The words were already recorded, so the length rules never refuse an adoption; anything outside its target is flagged at render for Release Approval;

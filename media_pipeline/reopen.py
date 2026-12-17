@@ -93,12 +93,9 @@ def reopen(paths: Paths, production: Production, given: dict, reason: str) -> di
     if scenes.exists() and "scenes" not in already:
         write_text_atomic(scenes, json.dumps({**read_record(scenes, f"{code}'s Scenes record"), STALE: number},
                                              indent=2, ensure_ascii=False) + "\n")
-    for sheet in (paths.reading_sheet(code), paths.changed_lines_sheet(code)):
-        if sheet.exists():
-            text = read_text_exact(sheet)
-            if text.startswith(STALE_BANNER):  # reopened again before a new sheet was made
-                text = text.split("\n\n", 1)[-1]
-            write_text_atomic(sheet, _stale_banner(code, at) + text)
+    sheet = paths.reading_sheet(code)
+    if sheet.exists():
+        write_text_atomic(sheet, _stale_banner(code, at) + without_banner(read_text_exact(sheet)))
     reopened = registry.get(code)
     write_doc(paths, reopened)
     return {"code": code, "reopened": at, "reason": reason, "stale": list(stale(paths, reopened)),
@@ -108,6 +105,11 @@ def reopen(paths: Paths, production: Production, given: dict, reason: str) -> di
 def _stale_banner(code: str, at: str) -> str:
     return (f"{STALE_BANNER} {code}'s Timed Script was reopened on {at[:10]}. Don't record from this sheet.** "
             f"`narration sheet {code}` writes a new one once the new Timed Script is approved.\n\n")
+
+
+def without_banner(sheet: str) -> str:
+    """A Reading Sheet's text without the stale banner a reopen put on top of it."""
+    return sheet.split("\n\n", 1)[-1] if sheet.startswith(STALE_BANNER) else sheet
 
 
 def stale(paths: Paths, production: Production) -> dict[str, int]:
@@ -217,14 +219,14 @@ def _words(text: str) -> str:
     return " ".join(word for word in (normalize(part) for part in text.split()) if word)
 
 
-def lines_to_record(paths: Paths, production: Production) -> tuple[list[str], int] | None:
+def lines_to_record(paths: Paths, production: Production, script: dict | None = None) -> tuple[list[str], int] | None:
     """Once the new Timed Script is approved while Narration is stale: the IDs of its lines
     (Segment lines, then Hooks) whose words no take in the stale Narration holds, and how many
     lines keep a take. A line is matched by its words, not its ID, as Narration finds takes. The
     creator's own words count as recorded too: a line as they said it (`spoken_wording`) and a
     sentence they said between lines (`unscripted`), which the Narration finds in the same
     recording once a line holds them (spec 39). None when Narration isn't stale or the Timed
-    Script waits for approval."""
+    Script waits for approval. `script` is the Timed Script record, when it isn't written yet."""
     number = stale(paths, production).get("narration")
     if number is None or not production.script_approved:
         return None
@@ -235,7 +237,7 @@ def lines_to_record(paths: Paths, production: Production) -> tuple[list[str], in
              if line["id"] in old_texts}
     heard |= {_words(item["spoken"]) for item in made.get("spoken_wording", [])}
     heard |= {_words(item["heard"]) for item in made.get("unscripted", [])}
-    texts = line_texts(_script(paths, code))
+    texts = line_texts(script or _script(paths, code))
     record = [line_id for line_id, text in texts.items() if _words(text) not in heard]
     return record, len(texts) - len(record)
 
@@ -271,7 +273,7 @@ def _details(paths: Paths, production: Production) -> dict[str, dict]:
                            "rebuild": [shot for shot in shots if shot not in reusable]}
             elif stage == "narration":
                 record, kept = lines_to_record(paths, production)
-                detail |= {"record": record, "kept": kept, "sheet": str(paths.changed_lines_sheet(code))}
+                detail |= {"record": record, "kept": kept, "sheet": str(paths.reading_sheet(code))}
             else:
                 detail |= {key: value for key, value in _changed(paths, code, number).items() if key == stage}
         details[stage] = detail

@@ -23,6 +23,10 @@ made by `stumbles.spoken`). The creator, and only the creator, adopts it: their
 Adopting is not a reopen (ADR 0006): nothing is re-recorded, the Research Brief and every other
 line stay as approved, and Graphics are untouched.
 
+Like any write of the doc's `## Timed Script` or the Reading Sheet, it first checks that neither
+holds changes the creator made that writing it again would lose (`script_edits.keep`,
+`reading_sheet.prepare`), and refuses, writing nothing, if one does.
+
 Reading and writing go through the registry and `files`: no seam of its own.
 """
 
@@ -30,13 +34,13 @@ from __future__ import annotations
 
 import json
 
-from media_pipeline import estimates, narration, reading_sheet, reopen, timed_script
+from media_pipeline import copies, estimates, narration, reading_sheet, reopen, timed_script
 from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
 from media_pipeline.estimates import Estimates, Pace
 from media_pipeline.files import read_record, read_text_exact, write_text_atomic
 from media_pipeline.paths import Paths
-from media_pipeline.production_doc import has_section, replace_section, section_body, write_section
+from media_pipeline.production_doc import has_section, refresh_header, replace_section, section_body, write_section
 from media_pipeline.registry import ADOPTED, ADOPTION_MARKED, RELEASE_APPROVAL, Production, Registry
 from media_pipeline.script import SECTION as TIMED_SCRIPT
 from media_pipeline.takes import normalize, spoken_text
@@ -51,6 +55,8 @@ def adopt(paths: Paths, production: Production, given: dict, line_ids: list[str]
     """Rewrite the lines `line_ids` of the Production's approved Timed Script to the words the
     creator said, as its Narration record lists them, and record it. `given` is how the creator
     asked (`gates.approval_given(gates.ADOPT_WORDING, ...)`)."""
+    from media_pipeline import script_edits  # imported here, not at the top: script_edits imports this module
+
     code = production.code
     if production.released:
         raise PipelineError(
@@ -100,7 +106,8 @@ def adopt(paths: Paths, production: Production, given: dict, line_ids: list[str]
             + "\n  - ".join(found)
         )
     doc = paths.production_doc(code)
-    if not doc.exists() or not has_section(read_text_exact(doc), TIMED_SCRIPT):
+    doc_text = read_text_exact(doc) if doc.exists() else ""
+    if not has_section(doc_text, TIMED_SCRIPT):
         raise PipelineError(f"{doc} is missing or has no '## {TIMED_SCRIPT}' heading; put it back (`pickup apply` "
                             "recreates a missing doc), then adopt. Nothing written.")
 
@@ -115,12 +122,15 @@ def adopt(paths: Paths, production: Production, given: dict, line_ids: list[str]
     registry = Registry.load(paths.registry)
     registry.adopt_wording(code, entry)
     registry.record_script(code, at, new["estimated_seconds"], len(new["flags"]))
+    adopted = registry.get(code)
+    body = timed_script.render(new, inputs)
+    script_edits.keep(paths, production, doc_text, body)  # the creator's changes in the doc, never lost
+    sheet = reading_sheet.prepare(paths, adopted, new) if paths.reading_sheet(code).exists() else None
     registry.save()
     write_text_atomic(paths.timed_script(code), json.dumps(new, indent=2, ensure_ascii=False) + "\n")
-    adopted = registry.get(code)
-    _write_doc(paths, adopted, new, inputs)
-    if paths.reading_sheet(code).exists():
-        reading_sheet.write(paths, adopted)  # a generated copy of the approved Timed Script
+    _write_doc(paths, adopted, body)
+    if sheet is not None:
+        sheet()  # a generated copy of the approved Timed Script, written again with the words adopted
     return {
         "code": code,
         "adopted": entry["lines"],
@@ -243,11 +253,13 @@ def check_current(production: Production) -> None:
     )
 
 
-def _write_doc(paths: Paths, production: Production, record: dict, inputs: Estimates) -> None:
-    """The doc's `## Timed Script` with the words adopted, the `## Adopted wording` history, and a
-    note at the top of each marked stage's section saying what to redo."""
-    doc = paths.production_doc(production.code)
-    text = replace_section(read_text_exact(doc), TIMED_SCRIPT, timed_script.render(record, inputs))
+def _write_doc(paths: Paths, production: Production, script_body: str) -> None:
+    """The doc's `## Timed Script` with the words adopted (`script_body`), the note under its title up to
+    date, the `## Adopted wording` history, and a note at the top of each marked stage's section
+    saying what to redo."""
+    code = production.code
+    doc = paths.production_doc(code)
+    text = replace_section(refresh_header(read_text_exact(doc), code), TIMED_SCRIPT, script_body)
     after = reopen.SECTION if has_section(text, reopen.SECTION) else TIMED_SCRIPT
     text = write_section(text, SECTION, _history(production), after=after)
     last = production.adopted[-1]["at"][:10]
@@ -262,6 +274,7 @@ def _write_doc(paths: Paths, production: Production, record: dict, inputs: Estim
         note = f"{reopen.STALE_NOTE} since the spoken wording was adopted on {last}.** {_redo(production.code, stage)}"
         text = replace_section(text, name, f"{note}\n\n{body}" if body else note)
     write_text_atomic(doc, text)
+    copies.remember(paths, code, copies.DOC, script_body)
 
 
 def _history(production: Production) -> str:
