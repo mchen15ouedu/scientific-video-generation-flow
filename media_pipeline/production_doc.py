@@ -30,6 +30,14 @@ def has_section(text: str, name: str) -> bool:
     return any(line.rstrip("\r\n") == f"## {name}" for line in text.splitlines())
 
 
+def section_body(text: str, name: str) -> str:
+    """The body under `## <name>`, up to the next `## ` heading, without its surrounding blank lines."""
+    lines = text.splitlines()
+    start = next(i for i, line in enumerate(lines) if line == f"## {name}")
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+    return "\n".join(lines[start + 1 : end]).strip("\n")
+
+
 def replace_section(text: str, name: str, body: str) -> str:
     """Replace the body under `## <name>`, up to the next `## ` heading, keeping every other line as it is."""
     lines = text.splitlines(keepends=True)

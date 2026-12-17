@@ -24,7 +24,7 @@ import json
 import os
 import time
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from media_pipeline.errors import PipelineError
@@ -37,6 +37,7 @@ except ImportError:  # not Windows
     import fcntl
 
 RELEASE_APPROVAL = "Release Approval"  # the creator's second Gate: what a stage flags waits for it
+STALE = "stale"  # in a later stage's record: the number of the reopen whose saved Timed Script it was built from
 
 SCHEMA_VERSION = 1
 
@@ -57,10 +58,19 @@ class Production:
     master: dict | None = None  # {"at", "seconds", "music", "flagged"} once the Master is rendered
     shorts: dict | None = None  # {"at", "seconds", "music", "flagged"} once the Shorts are rendered
     graphics: dict | None = None  # {"at", "built", "skipped"} once the chart and map Shots are built
+    reopened: list[dict] = field(default_factory=list)  # each reopen: {"at", "via", "reason", "approval"}, oldest first
+    release_approval: dict | None = None  # not written yet: ticket 17's `release` records it
+    published: dict | None = None  # not written yet: ticket 17 records it once a Publication is live
 
     @property
     def script_approved(self) -> bool:
         return self.script_approval is not None
+
+    @property
+    def released(self) -> bool:
+        """Whether Release Approval was given or anything was published: then the Timed Script
+        can't be reopened."""
+        return self.release_approval is not None or self.published is not None
 
 
 class Registry:
@@ -108,6 +118,25 @@ class Registry:
         `approve-script` CLI command is the only caller, run for the creator's /approve-script or
         their own yes in chat (ADR 0003)."""
         self._data["productions"][code]["script_approval"] = {"at": at, **given}
+
+    def reopen_script(self, code: str, entry: dict) -> None:
+        """Clear Script Approval and keep the reopen in the Production's history: `entry` is
+        {"at", "via" (and "quote"), "reason", "approval": the approval cleared}. The `reopen-script`
+        CLI command is the only caller, run for the creator's /reopen-script or their own message
+        in chat (ADR 0003, ADR 0006)."""
+        record = self._data["productions"][code]
+        record["script_approval"] = None
+        record["reopened"] = [*record.get("reopened", []), entry]
+
+    def mark_stale(self, code: str, stage: str, reopen: int) -> None:
+        """Mark a later stage's record (`graphics`, `narration`, `master`, `shorts`) stale: built
+        from the Timed Script saved at reopen number `reopen`. The stage's next run replaces its
+        record, which clears the mark."""
+        self._data["productions"][code][stage][STALE] = reopen
+
+    def clear_stale(self, code: str, stage: str) -> None:
+        """Nothing the stage's output uses changed in the Timed Script approved again."""
+        self._data["productions"][code][stage].pop(STALE, None)
 
     def record_research(self, code: str, at: str, sources: int) -> None:
         self._data["productions"][code]["research"] = {"at": at, "sources": sources}
@@ -203,6 +232,9 @@ class Registry:
             record.get("master"),
             record.get("shorts"),
             record.get("graphics"),
+            reopened=list(record.get("reopened", [])),
+            release_approval=record.get("release_approval"),
+            published=record.get("published"),
         )
 
     def _next_code(self) -> str:

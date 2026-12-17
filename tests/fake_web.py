@@ -45,6 +45,11 @@ def body_response(body: bytes, content_type: str, status: int = 200) -> Response
     return Response(url="", status=status, headers={"content-type": content_type}, body=body)
 
 
+def redirect_response(location: str, status: int = 301) -> Response:
+    """A redirect to `location`, as a server sends it. The fake web, like `web._send`, never follows it."""
+    return Response(url="", status=status, headers={"location": location, "content-type": "text/html"}, body=b"")
+
+
 class FakeWeb:
     def __init__(self):
         self.sent: list[Sent] = []

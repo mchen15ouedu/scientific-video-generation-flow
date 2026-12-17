@@ -22,6 +22,7 @@ from media_pipeline import (
     narration,
     pickup,
     reading_sheet,
+    reopen,
     research,
     scenes,
     scholarly,
@@ -65,6 +66,16 @@ def _parser() -> argparse.ArgumentParser:
     approve.add_argument("code", help="Production code, such as P001")
     _add_chat_approval_options(approve)
     approve.set_defaults(handler=_approve_script)
+
+    reopen_cmd = commands.add_parser(
+        "reopen-script",
+        help="Clear Script Approval so the Research Brief and Timed Script can change again; later stages are "
+        "marked stale, not deleted. Run for the creator's /reopen-script or their own request in chat (ADR 0006)",
+    )
+    reopen_cmd.add_argument("code", help="Production code, such as P001")
+    reopen_cmd.add_argument("reason", help="Why, in one line, as the creator gave it; kept in the history")
+    _add_chat_approval_options(reopen_cmd)
+    reopen_cmd.set_defaults(handler=_reopen_script)
 
     status = commands.add_parser("status", help="Print Productions from the registry as JSON")
     status.add_argument("code", nargs="?", help="One Production code, such as P001")
@@ -576,8 +587,20 @@ def _approve_script(args) -> int:
         return 0
     script.check_approvable(paths, production)
     registry.record_script_approval(production.code, now(), given)
+    reopen.settle(paths, production, registry)
     registry.save()
     print(f"Script Approval recorded for {production.code}: {production.question}")
+    approved = registry.get(production.code)
+    reopen.write_doc(paths, approved)
+    for line in reopen.describe(paths, approved)["redo"]:
+        print(f"Stale since the reopen: {line}")
+    return 0
+
+
+def _reopen_script(args) -> int:
+    given = gates.approval_given(gates.REOPEN_SCRIPT, args.via, args.quote)
+    paths, production = _production(args.code)
+    _print_json(reopen.reopen(paths, production, given, args.reason))
     return 0
 
 
@@ -600,6 +623,7 @@ def _describe(paths, production) -> dict:
         "media": str(paths.media_dir(production.code)),
         "script_approved": production.script_approved,
         "script_approval": production.script_approval,
+        **reopen.describe(paths, production),
         "research": production.research,
         "script": production.script,
         "narration": production.narration,

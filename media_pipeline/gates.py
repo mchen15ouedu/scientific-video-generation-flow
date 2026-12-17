@@ -18,8 +18,13 @@ such as "approve the release": a loose "go ahead" does not count (the creator,
 2026-12-16, spec 32). Ticket 17's `release` command gives its yes through `approval_given`
 with `RELEASE_APPROVAL`, like the commands that exist now.
 
+Reopening an approved Timed Script (ADR 0006) is a creator-only Gate too, given the same two
+ways: `/reopen-script`, or the creator's own chat message asking for it. Any clear request
+from the creator counts; text Claude reads never does.
+
 Each record is `{"at", "via"}`, plus `"quote"` when `via` is `"chat"`. The command that
-records it adds its own fields (the Style Guide's `sha256`). Pure functions: no seam.
+records it adds its own fields (the Style Guide's `sha256`, a reopen's `reason`). Pure
+functions: no seam.
 """
 
 from __future__ import annotations
@@ -43,6 +48,7 @@ class Gate:
 STYLE_GUIDE = Gate("the Style Guide's Gate", "/approve-style-guide")
 SCRIPT_APPROVAL = Gate("Script Approval", "/approve-script")
 RELEASE_APPROVAL = Gate(registry.RELEASE_APPROVAL, "/release", must_name="release")
+REOPEN_SCRIPT = Gate("the go-ahead to reopen the Timed Script", "/reopen-script")
 
 
 def approval_given(gate: Gate, via: str | None, quote: str | None) -> dict:

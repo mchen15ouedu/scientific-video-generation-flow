@@ -19,7 +19,7 @@ import json
 import shutil
 from pathlib import Path
 
-from media_pipeline import audio, brand, drops, graphics, remotion, scenes, timeline
+from media_pipeline import audio, brand, drops, graphics, remotion, reopen, scenes, timeline
 from media_pipeline.clock import mmss, now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import fingerprint, read_record, read_text_exact, remove_folder, swap_folder, write_text_atomic
@@ -207,8 +207,9 @@ def render_section(record: dict) -> str:
 
 def render_inputs(paths: Paths, production: Production) -> tuple[dict, dict]:
     """The Timed Script and Narration records of a Production ready to render: Narration made
-    from its approved Timed Script, with every line in it."""
+    from its approved Timed Script, with every line in it, and nothing stale since a reopen."""
     code = production.code
+    reopen.check_current(paths, production)
     if production.narration is None or not paths.narration_record(code).exists():
         raise PipelineError(
             f"{code} has no Narration yet. Record the Timed Script and put the recording in the Narration Drop "

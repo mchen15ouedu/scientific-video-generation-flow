@@ -90,6 +90,16 @@ class Paths:
         Generated beside the doc (synced to the phone), rewritten whole each time, never edited."""
         return self.content_root / "productions" / code / "reading-sheet.md"
 
+    def changed_lines_sheet(self, code: str) -> Path:
+        """After a reopen, the lines of the approved Timed Script to record again: only the new or
+        changed ones. Generated beside the Reading Sheet, never edited."""
+        return self.content_root / "productions" / code / "reading-sheet-changed-lines.md"
+
+    def reopened_dir(self, code: str, number: int) -> Path:
+        """The Timed Script and Research Brief as approved before reopen `number` (1, 2, ...):
+        what the later stages built before it were built from, compared once the new one is approved."""
+        return self.content_root / "productions" / code / "reopened" / str(number)
+
     def narration_record(self, code: str) -> Path:
         """The Narration stage's record: each Segment's and Hook's clean Narration, its line
         timings, and the lines not found. Later stages read it (never the doc)."""
