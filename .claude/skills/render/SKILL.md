@@ -31,7 +31,11 @@ Done when the track is in the Music Drop, or you have asked the creator for it a
 C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline render plan P###
 ```
 
-Exit code 1 means the Production is not ready (no Narration yet, or lines missing from it): report the error and stop. Otherwise it prints the Master's length in `seconds`, its `music` (`null`: no track yet, so go back to step 1), the brand `style` its title cards use, its target `limits` (4:00 to 7:00), `flags` (a Master past 7:00 or under 4:00, or a short answer ending after 30 s on the real Narration: each rendered anyway and flagged for Release Approval), and `graphics`: the chart and map Shots whose graphics replace their Segments' title cards (`shots`) and those that will show a title card (`title_cards`). If `graphics.built` is `false` while `title_cards` lists Shots, build the graphics first with the /graphics skill, then plan again.
+Exit code 1 means the Production is not ready (no Narration yet, or lines missing from it): report the error and stop. Otherwise it prints the Master's length in `seconds`, its `music` (`null`: no track yet, so go back to step 1), the brand `style` its title cards use, its target `limits` (4:00 to 7:00), `flags` (a Master past 7:00 or under 4:00, or a short answer ending after 30 s on the real Narration: each rendered anyway and flagged for Release Approval), and `graphics`: the chart and map Shots whose graphics replace their Segments' title cards (`shots`) and those that will show a title card (`title_cards`). If `graphics.built` is `false` while `title_cards` lists Shots, build the graphics first with the /graphics skill, then plan again. It also prints the `sources_card` the Master ends on: its `sources`, its length in `seconds` (counted in the Master's), and its `pages` in each layout.
+
+### Music that loops
+
+`music_loop` says how the track fills the Master: its length in `seconds`, the part that loops (`loop_seconds`, up to where its ending fade begins), and how many times it plays (`repeats`, 1 when the track is at least as long as the Master). Each repeat crossfades into the next, so there is no audible ending and restart. When it plays more than twice, `suggestion` asks for a track at least as long as the Master: pass it on to the creator with the track's length and `repeats`, and render with the track they choose. It is advice, not a flag; render with the current track if they keep it.
 
 ## 3. Render
 
@@ -45,13 +49,15 @@ Exit code 1 means nothing was recorded: report the error. If the render passed i
 
 Exit code 0 prints JSON: the Master's `file`, its length in `seconds`, the `music`, `flags` (including the Shots showing a title card, with no scene or graphic), `peak_memory_gb`, and the Production `doc`.
 
+The Master ends on the Sources card: every Source in the Research Brief, held a set time (spec 40). A card that can't be laid out legibly is refused with exit code 1, naming the Source; report it. The render also makes stills of the card in 16:9 and 9:16 and links them in the doc's `## Master` section.
+
 ## 4. Report
 
-Tell the creator, per Production, briefly: where the Master is and how long it runs, the title-card style and the music used, which chart and map Shots show a title card instead of a graphic, and every flag (a Master past 7:00 or under 4:00, a short answer ending after 30 s), each waiting for Release Approval. The full record is in the doc's `## Master` section.
+Tell the creator, per Production, briefly: where the Master is and how long it runs, the title-card style and the music used, which chart and map Shots show a title card instead of a graphic, that the Sources card stills are linked in the doc for them to check before Release Approval, and every flag (a Master past 7:00 or under 4:00, a short answer ending after 30 s), each waiting for Release Approval. The full record is in the doc's `## Master` section.
 
 ## 5. Shorts
 
-After the Master, render the Production's 3 Shorts. Each is built natively in 9:16 from its Segments (never cropped from the Master): its recorded Hook over a card asking the Short's question, then its Segments' Narration under their Shots, with burned-in captions and the same music. A Shot shows its graphic or its scene, drawn natively in 9:16; one with neither shows a 9:16 title card, flagged for Release Approval.
+After the Master, render the Production's 3 Shorts. Each is built natively in 9:16 from its Segments (never cropped from the Master): its recorded Hook over a card asking the Short's question, then its Segments' Narration under their Shots, with burned-in captions and the same music, ending on a Sources card with the Sources its own lines cite (or "Sources: see the full video" when they don't fit). A Shot shows its graphic or its scene, drawn natively in 9:16; one with neither shows a 9:16 title card, flagged for Release Approval.
 
 ```bash
 C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline render shorts-plan P###
@@ -63,7 +69,7 @@ Exit code 1 means the Production is not ready (no Narration yet, or a line or Ho
 C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline render shorts P###
 ```
 
-It takes a few minutes; run it in the background and wait for it. Exit code 1 means nothing was recorded: report the error, or retry with `--concurrency 2` if memory ran short. A Short past the 3-minute ceiling can't be rendered, since nothing is cut: tell the creator it needs fewer Segments or a shorter recording. Exit code 0 prints JSON: each Short's `file`, `seconds` and `flags`, `peak_memory_gb`, and the Production `doc`.
+It takes a few minutes; run it in the background and wait for it. Exit code 1 means nothing was recorded: report the error, or retry with `--concurrency 2` if memory ran short. A Short past the 3-minute ceiling can't be rendered, since nothing is cut: tell the creator it needs fewer Segments or a shorter recording. Exit code 0 prints JSON: each Short's `file`, `seconds` and `flags`, `peak_memory_gb`, and the Production `doc`. `shorts-plan` and `shorts.json` give each Short's `sources_card`.
 
 Tell the creator where the 3 Shorts are and how long each runs, and every flag (a Short under 30 s or past 60 s), each waiting for Release Approval. A Short past 60 s is fine on YouTube and Instagram, which accept up to 3 minutes, but YouTube blocks one over a minute that gets a Content ID claim: say so when the music could carry one. The full record is in the doc's `## Shorts` section.
 

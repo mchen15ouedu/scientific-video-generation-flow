@@ -9,6 +9,12 @@ read), the doc's `## Master`. A Master outside 4 to 7 minutes is flagged for Rel
 Approval, never cut.
 Each Shot shows its chart or map graphic, else its checked scene (`scenes`, spec 50), else
 its Segment's title card, flagged for Release Approval.
+The Master ends on the Sources card (`sources_card`, spec 40): every Source in the Research
+Brief, held the brand's `hold_seconds` a page, its stills rendered in 16:9 and 9:16 and
+linked in the doc so the creator sees them before Release Approval.
+A track shorter than the Master loops up to its ending fade, each repeat crossfading into the
+next (`audio.level_music`, spec 46); `plan` says how long the track is, how many times it plays,
+and suggests a track as long as the Master when it would play more than twice.
 Media goes in `<data>/productions/P###/master/`, outside OneDrive. `plan` says what
 `render` would make, with the same flags.
 """
@@ -16,14 +22,15 @@ Media goes in `<data>/productions/P###/master/`, outside OneDrive. `plan` says w
 from __future__ import annotations
 
 import json
+import math
 import shutil
 from pathlib import Path
 
-from media_pipeline import audio, brand, drops, graphics, remotion, reopen, scenes, timeline
+from media_pipeline import audio, brand, drops, graphics, remotion, reopen, scenes, sources_card, timeline
 from media_pipeline.clock import mmss, now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import fingerprint, read_record, read_text_exact, remove_folder, swap_folder, write_text_atomic
-from media_pipeline.layout import LANDSCAPE, LAYOUTS
+from media_pipeline.layout import LANDSCAPE, LAYOUTS, PORTRAIT
 from media_pipeline.paths import Paths, staging_dir
 from media_pipeline.production_doc import cell, write_section
 from media_pipeline.registry import RELEASE_APPROVAL, Production, Registry
@@ -32,6 +39,8 @@ SECTION = "Master"
 AFTER = "Narration"
 SCHEMA_VERSION = 1
 DEFAULT_CONCURRENCY = 4  # Chrome tabs rendering at once: the main lever on memory
+CARD_STILLS = "sources-card"  # the Sources card's stills, a folder in the Master's
+MOST_REPEATS = 2  # times a track may play in a Master before plan suggests a longer one
 
 
 def music_track(paths: Paths, code: str) -> Path | None:
@@ -61,25 +70,56 @@ def plan(paths: Paths, production: Production) -> dict:
     script, narration = render_inputs(paths, production)
     music = music_track(paths, code)
     card = brand.title_card(paths.brand)
+    sources = master_sources_card(paths, code)
+    seconds = timeline.master_seconds(narration, sources["seconds"])
     return {
         "code": code,
-        "seconds": timeline.master_seconds(narration),
+        "seconds": seconds,
         "limits": [timeline.MIN_SECONDS, timeline.MAX_SECONDS],
         "music": music.name if music else None,
         "music_drop": str(paths.music_drop),
+        "music_loop": music_loop(music, seconds) if music else None,
         "style": card["style"],
         "segments": [{"id": part["id"], "title": part["title"], "seconds": part["seconds"]}
                      for part in narration["segments"]],
-        "flags": length_flags(script, narration),
+        "sources_card": card_summary(sources),
+        "flags": length_flags(script, narration, sources["seconds"]),
         "graphics": graphics.coverage(paths, code, script),
     }
 
 
-def length_flags(script: dict, narration: dict) -> list[str]:
-    """What waits for Release Approval about the Master's length on the real Narration: a Master
-    over 7 minutes or under 4 (rendered whole all the same), and a short answer ending after 30 s."""
+def music_loop(music: Path, seconds: float) -> dict:
+    """What plan says of the track under a Master of `seconds`: its length, the part of it that loops
+    (up to its ending fade), how many times it plays, and a suggestion when that is more than twice."""
+    track = audio.music_loop(music)
+    plays = round(audio.repeats(track, seconds), 1)
+    suggestion = None
+    if plays > MOST_REPEATS:
+        suggestion = (f"{music.name} plays {plays:.1f} times in the {mmss(seconds)} Master. A track at least "
+                      f"{mmss(math.ceil(seconds))} long would play once.")
+    return {"seconds": round(track["seconds"], 1), "loop_seconds": round(track["loop_end"], 1), "repeats": plays,
+            "suggestion": suggestion}
+
+
+def master_sources_card(paths: Paths, code: str) -> dict:
+    """The Sources card this Production's Master ends on, in the brand's style and hold."""
+    settings = brand.sources_card(paths.brand)
+    return sources_card.master_card(sources_card.brief_sources(paths, code), style=settings["style"],
+                                    hold_seconds=settings["hold_seconds"])
+
+
+def card_summary(card: dict) -> dict:
+    """What plan, master.json and the doc say of the Sources card: its Sources, pages and length."""
+    return {"sources": card["sources"], "seconds": card["seconds"],
+            "pages": {LANDSCAPE.name: len(card["landscape"]["pages"]), PORTRAIT.name: len(card["portrait"]["pages"])}}
+
+
+def length_flags(script: dict, narration: dict, card_seconds: float | None = None) -> list[str]:
+    """What waits for Release Approval about the Master's length on the real Narration, its Sources
+    card of `card_seconds` included: a Master over 7 minutes or under 4 (rendered whole all the
+    same), and a short answer ending after 30 s."""
     found = []
-    seconds = timeline.master_seconds(narration)
+    seconds = timeline.master_seconds(narration, card_seconds)
     if seconds > timeline.MAX_SECONDS:
         found.append(f"The Master runs {mmss(seconds)} ({seconds:.1f} s), past {mmss(timeline.MAX_SECONDS)}: "
                      f"for {RELEASE_APPROVAL}.")
@@ -110,8 +150,11 @@ def render(paths: Paths, production: Production, *, layout: str = LANDSCAPE.name
     card = brand.title_card(paths.brand)
     drawn = graphics.shot_assets(paths, code)  # chart and map Shots replace their Segments' title cards
     shown = scenes.checked(paths, code)  # and every other Shot with a checked scene
+    sources = master_sources_card(paths, code)  # the card the Master ends on
     laid_out = timeline.build(script, narration, title_card=card, music_file="music.wav", graphics=drawn,
-                              graphic_style=brand.graphic_style(paths.brand), scenes=set(shown))
+                              graphic_style=brand.graphic_style(paths.brand), scenes=set(shown),
+                              sources_card=sources)
+    recorded = layout == LANDSCAPE.name  # the Master itself, not a layout check
 
     folder = paths.master_dir(code, layout)
     staging = staging_dir(folder)
@@ -127,6 +170,7 @@ def render(paths: Paths, production: Production, *, layout: str = LANDSCAPE.name
         out = staging / "master.mp4"
         remotion.prepare(paths)
         scenes.install(paths, shown)
+        stills = _render_card_stills(paths, sources, laid_out["fps"], staging, folder) if recorded else {}
         report = remotion.render(paths, composition=LAYOUTS[layout].composition, timeline=props, public=public,
                                  out=out, concurrency=concurrency)
         if not out.is_file():
@@ -144,7 +188,7 @@ def render(paths: Paths, production: Production, *, layout: str = LANDSCAPE.name
         "music": music.name,
         "peak_memory_gb": report["peak_memory_gb"],
     }
-    if layout != LANDSCAPE.name:  # a layout check, not the Master
+    if not recorded:  # a layout check, not the Master
         return result
 
     at = now()
@@ -163,12 +207,13 @@ def render(paths: Paths, production: Production, *, layout: str = LANDSCAPE.name
         "style": card["style"],
         "music": fingerprint(music),
         "chapters": [{"id": s["id"], "title": s["title"], "start": s["start"]} for s in laid_out["segments"]],
-        "flags": length_flags(script, narration) + ([scenes.title_card_flag(plain)] if plain else []),
+        "flags": length_flags(script, narration, sources["seconds"]) + ([scenes.title_card_flag(plain)] if plain else []),
         "concurrency": concurrency,
         "peak_memory_gb": report["peak_memory_gb"],
         "graphics": [shot["id"] for shot in windows if shot["graphic"]],
         "scenes": [shot["id"] for shot in windows if shot["scene"]],
         "title_cards": graphics.coverage(paths, code, script)["title_cards"],
+        "sources_card": {**card_summary(sources), "stills": stills},
     }
     registry = Registry.load(paths.registry)
     registry.record_master(code, at, record["seconds"], record["music"], len(record["flags"]))
@@ -196,6 +241,8 @@ def render_section(record: dict) -> str:
     if record.get("scenes"):
         out += [f"**Scenes** drawn and animated in place of title cards: {len(record['scenes'])} Shots "
                 f"({', '.join(record['scenes'])}).", ""]
+    if record.get("sources_card"):
+        out += [_card_line(record["sources_card"]), ""]
     if record.get("flags"):
         out += [f"**For {RELEASE_APPROVAL}.** Check each of these there.", ""]
         out += [f"- {flag}" for flag in record["flags"]]
@@ -203,6 +250,37 @@ def render_section(record: dict) -> str:
     out += ["### Chapters", "", "| Time | Segment |", "|---|---|"]
     out += [f"| {mmss(c['start'])} | {cell(c['title'])} |" for c in record["chapters"]]
     return "\n".join(out) + "\n"
+
+
+def _card_line(card: dict) -> str:
+    """The doc's line on the Sources card, with its stills."""
+    count, pages = len(card["sources"]), card["pages"]
+    paged = ", ".join(f"{n} page{'s' if n != 1 else ''} in {name}" for name, n in pages.items())
+    stills = " · ".join(f"[{name} {n}]({Path(still).as_uri()})" if len(outs) > 1 else f"[{name}]({Path(still).as_uri()})"
+                        for name, outs in card.get("stills", {}).items() for n, still in enumerate(outs, 1))
+    line = (f"**Sources card.** The last {card['seconds']:g} s hold on a card listing all {count} Sources "
+            f"({paged}). Check it before {RELEASE_APPROVAL}.")
+    return line + (f" Stills: {stills}." if stills else "")
+
+
+def _render_card_stills(paths: Paths, card: dict, fps: int, staging: Path, folder: Path) -> dict[str, list[str]]:
+    """Render a still of each page of the Sources card in 16:9 and 9:16 into `staging`, for the doc.
+    Returns their paths once `staging` becomes `folder`, by layout."""
+    out_dir = staging / CARD_STILLS
+    out_dir.mkdir(parents=True, exist_ok=True)
+    jobs = sources_card.stills(card, fps, out_dir)
+    listed = staging / "card-stills.json"
+    write_text_atomic(listed, json.dumps([{key: job[key] for key in ("composition", "props", "out", "frame")}
+                                          for job in jobs], ensure_ascii=False) + "\n")
+    remotion.render_stills(paths, jobs=listed)
+    listed.unlink()
+    missing = [Path(job["out"]).name for job in jobs if not Path(job["out"]).is_file()]
+    if missing:
+        raise PipelineError(f"Remotion reported success but wrote no {', '.join(missing)}. Nothing recorded.")
+    found: dict[str, list[str]] = {}
+    for job in jobs:
+        found.setdefault(job["layout"], []).append(str(folder / CARD_STILLS / Path(job["out"]).name))
+    return found
 
 
 def render_inputs(paths: Paths, production: Production) -> tuple[dict, dict]:

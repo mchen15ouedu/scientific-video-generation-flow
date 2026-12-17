@@ -1,6 +1,8 @@
 // A two-Segment timeline in the plain fallback style, with no audio, for the Studio
-// (`npm run studio` in the working copy). Real renders always pass the timeline.json the
-// Python render stage writes.
+// (`npm run studio` in the working copy), and a two-Source card (`SAMPLE_CARD`, spec 40) for the
+// `SourcesCard` compositions. Real renders always pass the timeline.json the Python render stage
+// writes; the card is as media_pipeline/sources_card.py lays out.
+import type {SourcesCardProps} from './SourcesCard';
 import type {Timeline} from './timeline';
 
 const font = (family: string, weight: number, fallback: string, lineHeight: number) => ({
@@ -65,4 +67,215 @@ export const SAMPLE: Timeline = {
 		},
 	],
 	music: {file: '', volume: [], silent_db: -60},
+};
+
+export const SAMPLE_CARD: SourcesCardProps = {
+	card: {
+		seconds: 10.0,
+		sources: ['S1', 'S2'],
+		style: {
+			style: 'Plain',
+			background: '#111111',
+			text: '#FFFFFF',
+			muted: '#B3B3B3',
+			accent: '#FFFFFF',
+			title_font: {
+				family: 'Inter',
+				weight: 700,
+				case: 'as-written',
+				line_height: 1.15,
+				fallback: '\'Segoe UI\', Arial, sans-serif',
+			},
+			body_font: {
+				family: 'Inter',
+				weight: 400,
+				case: 'as-written',
+				line_height: 1.4,
+				fallback: '\'Segoe UI\', Arial, sans-serif',
+			},
+		},
+		landscape: {
+			width: 1920,
+			height: 1080,
+			area: {
+				x: 115.2,
+				y: 248.4,
+				w: 1689.6,
+				h: 766.8,
+			},
+			title: {
+				lines: ['Sources'],
+				x: 115.2,
+				y: 75.6,
+				w: 1689.6,
+				size: 64.8,
+				line_height: 1.25,
+				font: 'title',
+				role: 'text',
+				align: 'left',
+			},
+			note: {
+				lines: ['Full citations and links in the description.'],
+				x: 115.2,
+				y: 161.8,
+				w: 1689.6,
+				size: 28.1,
+				line_height: 1.25,
+				font: 'body',
+				role: 'muted',
+				align: 'left',
+			},
+			pages: [
+				{
+					start: 0.0,
+					end: 10.0,
+					entries: [
+						{
+							source: 'S1',
+							label: {
+								lines: ['1.'],
+								x: 115.2,
+								y: 248.4,
+								w: 65.3,
+								size: 32.4,
+								line_height: 1.25,
+								font: 'body',
+								role: 'accent',
+								align: 'left',
+							},
+							text: {
+								lines: ['Ruiz et al. (2020). Meander migration', 'rates in alluvial rivers. Earth Surface', 'Dynamics.'],
+								x: 180.5,
+								y: 248.4,
+								w: 741.1,
+								size: 32.4,
+								line_height: 1.25,
+								font: 'body',
+								role: 'text',
+								align: 'left',
+							},
+						},
+						{
+							source: 'S2',
+							label: {
+								lines: ['2.'],
+								x: 998.4,
+								y: 248.4,
+								w: 65.3,
+								size: 32.4,
+								line_height: 1.25,
+								font: 'body',
+								role: 'accent',
+								align: 'left',
+							},
+							text: {
+								lines: ['U.S. Geological Survey (2019). How', 'rivers bend. Fact Sheet 2019-3001.'],
+								x: 1063.7,
+								y: 248.4,
+								w: 741.1,
+								size: 32.4,
+								line_height: 1.25,
+								font: 'body',
+								role: 'text',
+								align: 'left',
+							},
+						},
+					],
+				},
+			],
+		},
+		portrait: {
+			width: 1080,
+			height: 1920,
+			area: {
+				x: 86.4,
+				y: 403.2,
+				w: 820.8,
+				h: 1094.4,
+			},
+			title: {
+				lines: ['Sources'],
+				x: 86.4,
+				y: 211.2,
+				w: 820.8,
+				size: 64.8,
+				line_height: 1.25,
+				font: 'title',
+				role: 'text',
+				align: 'left',
+			},
+			note: {
+				lines: ['Full citations and links in the description.'],
+				x: 86.4,
+				y: 297.4,
+				w: 820.8,
+				size: 28.1,
+				line_height: 1.25,
+				font: 'body',
+				role: 'muted',
+				align: 'left',
+			},
+			pages: [
+				{
+					start: 0.0,
+					end: 10.0,
+					entries: [
+						{
+							source: 'S1',
+							label: {
+								lines: ['1.'],
+								x: 86.4,
+								y: 403.2,
+								w: 65.3,
+								size: 32.4,
+								line_height: 1.25,
+								font: 'body',
+								role: 'accent',
+								align: 'left',
+							},
+							text: {
+								lines: ['Ruiz et al. (2020). Meander migration', 'rates in alluvial rivers. Earth Surface', 'Dynamics.'],
+								x: 151.7,
+								y: 403.2,
+								w: 755.5,
+								size: 32.4,
+								line_height: 1.25,
+								font: 'body',
+								role: 'text',
+								align: 'left',
+							},
+						},
+						{
+							source: 'S2',
+							label: {
+								lines: ['2.'],
+								x: 86.4,
+								y: 544.1,
+								w: 65.3,
+								size: 32.4,
+								line_height: 1.25,
+								font: 'body',
+								role: 'accent',
+								align: 'left',
+							},
+							text: {
+								lines: ['U.S. Geological Survey (2019). How rivers', 'bend. Fact Sheet 2019-3001.'],
+								x: 151.7,
+								y: 544.1,
+								w: 755.5,
+								size: 32.4,
+								line_height: 1.25,
+								font: 'body',
+								role: 'text',
+								align: 'left',
+							},
+						},
+					],
+				},
+			],
+		},
+		start: 0,
+		end: 10.0,
+	},
+	seconds: 10.0,
 };

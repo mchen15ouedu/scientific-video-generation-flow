@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from media_pipeline.clock import mmss
-from media_pipeline.narration import LINE_PAD
+from media_pipeline.narration import LINE_PAD, LISTEN_PAUSE
 from fake_narration import Speech, wav_seconds
 from narration_samples import (
     approve_p002,
@@ -699,6 +699,112 @@ def test_words_the_aligner_could_not_place_take_their_neighbours_times(approved,
     word = next(w for w in line["words"] if w["text"] == "90")
     gap = next_start - previous_end
     assert word["end"] - word["start"] == pytest.approx(gap, abs=0.001)
+
+
+# Every stumble in a kept take is reported (spec 54).
+
+HALF_WORD = "Plants change everything about how a ri river bends."  # seg4.l1, with half of "river" first
+
+
+def test_an_added_half_word_both_transcriptions_heard_is_reported_as_a_stumble(approved, narration_tools):
+    drop(approved, narration_tools, "P001-narration.m4a", read_with(approved, {"seg4.l1": HALF_WORD}))
+
+    out = approved.run("narration", "process", "P001").json()
+
+    [item] = out["to_check"]
+    line = narrated_line(narration_record(approved), "seg4.l1")
+    assert (item["line"], item["group"], item["text"]) == ("seg4.l1", "stumble", text_of(approved, "seg4.l1"))
+    assert (item["part"], item["start"]) == ("seg4", line["start"])  # its time in the Segment
+    assert [(d["kind"], d["heard"], d["heard_alone"], d["heard_in"]) for d in item["differences"]] == [
+        ("added", "ri", "ri", "both")]
+    assert line["take"]["clean"] is True  # one added word in eight still counts as clean
+    assert HALF_WORD in narration_tools.transcribed_alone  # the kept take, transcribed again on its own
+    assert narration_record(approved)["to_check"] == out["to_check"]
+    report = narration_section(approved)
+    assert "### Lines to check" in report and "**Stumble" in report
+    assert f"| 0:00 | Segment 4, line 1 | {mmss(line['start'])} | {text_of(approved, 'seg4.l1')} | adds \"ri\" before \"river\" |" in report
+
+
+def test_a_word_only_one_transcription_changed_is_reported_as_may_have_a_slip(approved, narration_tools):
+    text = text_of(approved, "seg4.l1")  # "Plants change everything about how a river bends."
+    narration_tools.alone_hears(text, "Plants change everything about how a stream bends.")
+    drop(approved, narration_tools, "P001-narration.m4a", read_everything(approved))
+
+    out = approved.run("narration", "process", "P001").json()
+
+    [item] = out["to_check"]
+    assert (item["line"], item["group"]) == ("seg4.l1", "may have a slip")
+    assert [(d["kind"], d["script"], d["heard"], d["heard_alone"], d["heard_in"]) for d in item["differences"]] == [
+        ("changed", "river", None, "stream", "alone")]
+    assert narrated_line(narration_record(approved), "seg4.l1")["take"]["alone"] == (
+        "Plants change everything about how a stream bends.")
+    report = narration_section(approved)
+    assert "**May have a slip" in report and '"river" heard as "stream" (heard only on its own)' in report
+
+
+def test_a_word_whisper_only_misheard_a_different_way_each_time_is_not_reported(approved, narration_tools):
+    narration_tools.alone_hears("Plants change everything about how a liver bends.",
+                                "Plants change everything about how a giver bends.")
+    drop(approved, narration_tools, "P001-narration.m4a",
+         read_with(approved, {"seg4.l1": "Plants change everything about how a liver bends."}))
+
+    out = approved.run("narration", "process", "P001").json()
+
+    assert out["to_check"] == [] and out["listening"] is None
+    assert narrated_line(narration_record(approved), "seg4.l1")["take"]["alone"] == (
+        "Plants change everything about how a giver bends.")
+    assert not (media_folder(approved) / "lines-to-check.mp3").exists()
+    assert "Every kept take says what the script says" in narration_section(approved)
+
+
+def test_the_lines_to_check_are_joined_into_one_listening_file_stumbles_first(approved, narration_tools):
+    narration_tools.alone_hears(text_of(approved, "seg2.l2"), "Over the years, each bend grows and moves sideways.")
+    drop(approved, narration_tools, "P001-narration.m4a", read_with(approved, {"seg4.l1": HALF_WORD}))
+
+    out = approved.run("narration", "process", "P001").json()
+
+    stumble, slip = out["to_check"]
+    assert [(stumble["line"], stumble["group"]), (slip["line"], slip["group"])] == [
+        ("seg4.l1", "stumble"), ("seg2.l2", "may have a slip")]  # stumbles first, though later in the script
+    record = narration_record(approved)
+    first, second = narrated_line(record, "seg4.l1"), narrated_line(record, "seg2.l2")
+    listening = narration_tools.joins[-1]
+    parts, pause = narration_tools.joined[listening]
+    assert listening.name == "lines-to-check.mp3" and pause == LISTEN_PAUSE
+    assert [(path.name, start, end) for path, start, end in parts] == [
+        ("seg4.wav", first["start"], first["end"]), ("seg2.wav", second["start"], second["end"])]
+    gap = round(first["end"] - first["start"] + LISTEN_PAUSE, 3)
+    assert (stumble["listen_at"], slip["listen_at"]) == (0.0, gap)
+    path = media_folder(approved) / "lines-to-check.mp3"
+    assert path.exists()
+    assert out["listening"] == {"file": "lines-to-check.mp3", "path": str(path), "pause": LISTEN_PAUSE,
+                                "seconds": round(gap + second["end"] - second["start"], 3)}
+    assert record["listening"] == {key: value for key, value in out["listening"].items() if key != "path"}
+    report = narration_section(approved)
+    assert f"lines-to-check.mp3 ({mmss(out['listening']['seconds'])}, in the Narration folder)" in report
+    assert report.index("| Segment 4, line 1 |") < report.index("| Segment 2, line 2 |")
+    assert f"| {mmss(gap)} | Segment 2, line 2 | {mmss(second['start'])} |" in report
+
+
+def test_each_take_heard_on_its_own_is_kept_and_heard_again_only_when_fresh_or_changed(approved, narration_tools):
+    lines = len(timed_lines(approved))
+    first = drop(approved, narration_tools, "P001-narration.m4a", read_everything(approved, skip=("seg5.l6",)))
+    os.utime(first, (first.stat().st_atime, first.stat().st_mtime - 60))
+    drop(approved, narration_tools, "P001-pickups.m4a", Speech(start=2.0).say(text_of(approved, "seg5.l6")))
+    made = approved.run("narration", "process", "P001").json()
+    again = approved.run("narration", "process", "P001").json()
+    heard = len(narration_tools.transcribed_alone)
+    line = text_of(approved, "seg5.l6")
+    drop(approved, narration_tools, "P001-pickups.m4a", Speech(start=2.0).say(line).say(line))  # recorded again
+    changed = approved.run("narration", "process", "P001").json()
+    after_change = len(narration_tools.transcribed_alone)
+    fresh = approved.run("narration", "process", "P001", "--fresh").json()
+
+    assert made["second_opinions"] == {"transcribed": lines, "reused": 0}
+    assert again["second_opinions"] == {"transcribed": 0, "reused": lines} and heard == lines
+    assert changed["second_opinions"] == {"transcribed": 1, "reused": lines - 1} and after_change == lines + 1
+    assert fresh["second_opinions"] == {"transcribed": lines, "reused": 0}
+    assert narration_record(approved)["second_opinions"] == fresh["second_opinions"]
 
 
 # Keeping each recording's words between runs (spec 49).

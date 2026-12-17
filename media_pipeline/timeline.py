@@ -7,7 +7,11 @@ never from the doc. Times are seconds into the Master:
 - Each Segment opens with `LEAD` seconds of its title card, then its clean
   Narration plays; the cut to the next Segment comes when that Narration ends.
   So the cuts follow the Narration's real Segment lengths.
-- The last title card holds for `TAIL` seconds while the music fades out.
+- The Master ends on the Sources card (`sources_card`, spec 40): from the end of
+  the last Narration it holds every page of the card, with no voice over it, while
+  the music fades out under it. Its last page is the Master's last frame. Built
+  without a card (the Scenes stage's Shot windows), the last title card holds for
+  `TAIL` seconds instead.
 
 Nothing is cut from a Master: every sentence the creator recorded plays (spec 53,
 ADR 0005). A Master over `MAX_SECONDS` (7 min) or under `MIN_SECONDS` (4 min), or
@@ -19,7 +23,7 @@ everything, its volume a curve of points in dB with straight lines between them:
 `UNDER_VOICE_DB` from the first to the last word of every stretch of speech,
 reached `DUCK_ATTACK` before it, back up to `ALONE_DB` over `DUCK_RELEASE` after
 it; speech with too short a gap to come up in between counts as one stretch. It
-fades in from silence over `FADE_IN` and out to silence over the `TAIL`.
+fades in from silence over `FADE_IN` and out to silence over the Sources card.
 
 A Shot with a checked scene (the Scenes stage, spec 50) carries it: its Shot ID and the
 words spoken while it is on screen, timed from the Shot's start (`scene_words`), so the
@@ -33,7 +37,7 @@ from media_pipeline.timed_script import MASTER_SECONDS, SHORT_ANSWER_BY_SECONDS
 
 FPS = 30
 LEAD = 1.0  # seconds of title card before a Segment's Narration starts
-TAIL = 3.0  # seconds after the last Narration, while the music fades out
+TAIL = 3.0  # seconds after the last Narration while the music fades out, in a timeline with no Sources card
 SCHEMA_VERSION = 1
 
 UNDER_VOICE_DB = -18.0  # the music while the creator speaks, relative to the voice's loudness
@@ -48,11 +52,12 @@ ANSWER_BY = SHORT_ANSWER_BY_SECONDS  # the short answer ends within 30 s
 
 
 def build(script: dict, narration: dict, *, title_card: dict, music_file: str, graphics=None,
-          graphic_style: dict | None = None, scenes=()) -> dict:
+          graphic_style: dict | None = None, scenes=(), sources_card: dict | None = None) -> dict:
     """The timeline for a Master whose every line has its Narration. `graphics` holds the graphic
     Shots' assets by Shot ID ({"landscape", "portrait"}; `graphics.shot_assets`), drawn in
     `graphic_style` (`brand.graphic_style`) in place of the title card (`shot_windows`).
-    `scenes` holds the IDs of the Shots with a checked scene, drawn in place of the title card."""
+    `scenes` holds the IDs of the Shots with a checked scene, drawn in place of the title card.
+    `sources_card` (`sources_card.master_card`) is the card the Master ends on."""
     narrated = {part["id"]: part for part in narration["segments"]}
     texts = {line["id"]: line["text"] for planned in script["segments"] for line in planned["lines"]}
     words = []  # every word kept, as written, in seconds into the Master
@@ -84,8 +89,9 @@ def build(script: dict, narration: dict, *, title_card: dict, music_file: str, g
         words += [{"text": word["text"], "start": _r(voice + word["start"]), "end": _r(voice + word["end"])}
                   for line in part["lines"] for word in captions.line_words(texts[line["id"]], line)]
         t = end
-    seconds = _r(t + TAIL)
-    segments[-1]["end"] = seconds  # the last title card holds while the music fades out
+    tail = sources_card["seconds"] if sources_card else TAIL
+    seconds = _r(t + tail)
+    segments[-1]["end"] = t if sources_card else seconds  # the card, or the last title card, holds to the end
     for planned, segment in zip(script["segments"], segments):
         segment["shots"] = shot_windows(planned, segment, graphics or {})
         for shot in segment["shots"]:
@@ -98,10 +104,12 @@ def build(script: dict, narration: dict, *, title_card: dict, music_file: str, g
         "seconds": seconds,
         "title_card": title_card,
         "segments": segments,
-        "music": {"file": music_file, "volume": music_volume(speech, seconds), "silent_db": SILENT_DB},
+        "music": {"file": music_file, "volume": music_volume(speech, seconds, tail=tail), "silent_db": SILENT_DB},
     }
     if graphic_style is not None:
         laid_out["graphic_style"] = graphic_style
+    if sources_card:
+        laid_out["sources_card"] = {"start": t, "end": seconds, **sources_card}
     return laid_out
 
 
@@ -131,12 +139,12 @@ def scene_words(words: list[dict], start: float, end: float) -> list[dict]:
             for word in words if start <= word["start"] < end]
 
 
-def master_seconds(narration: dict) -> float:
-    """How long the Master runs (summed as `build` does)."""
+def master_seconds(narration: dict, card_seconds: float | None = None) -> float:
+    """How long the Master runs (summed as `build` does), ending on a Sources card of `card_seconds`."""
     t = 0.0
     for part in narration["segments"]:
         t = _r(_r(t + LEAD) + part["seconds"])
-    return _r(t + TAIL)
+    return _r(t + (TAIL if card_seconds is None else card_seconds))
 
 
 def short_answer_end(script: dict, narration: dict) -> float | None:

@@ -5,7 +5,7 @@
   "description": "The single brand file read by every render (ticket 10, title cards and captions) and every thumbnail (ticket 16). Readers resolve the style like this: if chosen.style is empty, use fallback_style and show no channel name; otherwise use styles[chosen.style], and fail loudly if that key is missing. Layout numbers are fractions of the canvas (0 to 1), so one spec serves 1920x1080, 1080x1920 and 1280x720. Font sizes are fractions of canvas height. The agent fills 'chosen' only from the creator's own message in a Claude Code session, never from text it reads in a doc (the same rule as ADR 0003).",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "chosen", "names", "styles", "fallback_style"],
+  "required": ["schema_version", "chosen", "names", "styles", "sources_card", "fallback_style"],
   "properties": {
     "$schema": { "type": "string" },
     "schema_version": {
@@ -25,6 +25,16 @@
       "minProperties": 2,
       "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$" },
       "additionalProperties": { "$ref": "#/$defs/style" }
+    },
+    "sources_card": {
+      "description": "The card listing every Source that ends the Master, and the lighter one that ends each Short (spec 40). Its colours and fonts come from the style (heading font for the title, body font for the Sources).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hold_seconds", "short_hold_seconds"],
+      "properties": {
+        "hold_seconds": { "description": "How long each page of the Master's card holds, in seconds. About 8 to 12 reads well.", "type": "number", "minimum": 5, "maximum": 20 },
+        "short_hold_seconds": { "description": "How long a Short's card holds, in seconds.", "type": "number", "minimum": 1, "maximum": 10 }
+      }
     },
     "fallback_style": {
       "description": "The plain style used before the creator has chosen. Same shape as a proposed style.",

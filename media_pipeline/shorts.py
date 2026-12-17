@@ -13,6 +13,8 @@ them: registry, shorts.json (what later stages read), the doc's `## Shorts`. Med
 `<data>/productions/P###/shorts/`, outside OneDrive, replacing the previous Shorts only
 when all 3 render. A Short outside 30 to 60 seconds is flagged for Release Approval,
 never cut. `plan` says how long each Short would run.
+Each Short ends on a lighter Sources card (`sources_card.short_card`, spec 40): the Sources
+its own lines cite, or "Sources: see the full video" when they don't fit one 9:16 page.
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ import json
 import shutil
 from pathlib import Path
 
-from media_pipeline import audio, brand, captions, graphics, master, remotion, scenes, short_timeline, timeline
+from media_pipeline import audio, brand, captions, graphics, master, remotion, scenes, short_timeline, sources_card, timeline
 from media_pipeline.clock import mmss, now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import fingerprint, read_text_exact, remove_folder, swap_folder, write_text_atomic
@@ -55,14 +57,17 @@ def plan(paths: Paths, production: Production) -> dict:
     code = production.code
     script, narration = master.render_inputs(paths, production)
     music = master.music_track(paths, code)
+    cards = short_cards(paths, code, script)
     shorts = []
     for short in script["shorts"]:
+        card = cards[short["id"]]
         shorts.append({
             "id": short["id"],
             "segments": short["segments"],
             "question": short["question"],
             "hook": short["hook"]["text"],
-            "seconds": short_timeline.short_seconds(script, narration, short["id"]),
+            "seconds": short_timeline.short_seconds(script, narration, short["id"], card["seconds"]),
+            "sources_card": card_summary(card),
         })
     return {
         "code": code,
@@ -75,6 +80,20 @@ def plan(paths: Paths, production: Production) -> dict:
     }
 
 
+def short_cards(paths: Paths, code: str, script: dict) -> dict[str, dict]:
+    """The Sources card each Short ends on, by Short ID, in the brand's style and hold."""
+    settings = brand.sources_card(paths.brand)
+    sources = sources_card.brief_sources(paths, code)
+    return {short["id"]: sources_card.short_card(sources, sources_card.cited_by(script, short), style=settings["style"],
+                                                 hold_seconds=settings["short_hold_seconds"])
+            for short in script["shorts"]}
+
+
+def card_summary(card: dict) -> dict:
+    """What plan, shorts.json and the doc say of a Short's Sources card."""
+    return {"sources": card["sources"], "fallback": card["fallback"], "seconds": card["seconds"]}
+
+
 def render(paths: Paths, production: Production, *, concurrency: int = DEFAULT_CONCURRENCY) -> dict:
     """Render the Production's 3 Shorts, every recorded sentence in each, and record them."""
     code = production.code
@@ -82,10 +101,12 @@ def render(paths: Paths, production: Production, *, concurrency: int = DEFAULT_C
         raise PipelineError("--concurrency must be 1 or more. Nothing written.")
     script, narration = master.render_inputs(paths, production)
     parts = narration_parts(narration)
+    cards = short_cards(paths, code, script)
     too_long = [f"Short {number} would run {mmss(seconds)}, past {mmss(short_timeline.CEILING)}, the longest "
                 "Short YouTube and Instagram accept"
                 for number, short in enumerate(script["shorts"], 1)
-                if (seconds := short_timeline.short_seconds(script, narration, short["id"])) > short_timeline.CEILING]
+                if (seconds := short_timeline.short_seconds(script, narration, short["id"], cards[short["id"]]["seconds"]))
+                > short_timeline.CEILING]
     if too_long:
         raise PipelineError("The Shorts can't be rendered: nothing is cut after recording, so give the Short fewer "
                             "Segments or record it shorter. Nothing written.\n- " + "\n- ".join(too_long))
@@ -123,7 +144,7 @@ def render(paths: Paths, production: Production, *, concurrency: int = DEFAULT_C
             laid_out = short_timeline.build(script, narration, short["id"], title_card=card,
                                             caption_style=caption_style, music_file="music.wav",
                                             assets=assets, graphics=drawn, graphic_style=graphic_style,
-                                            scenes=set(shown))
+                                            scenes=set(shown), sources_card=cards[short["id"]])
             for playing in laid_out["narration"]:
                 part = parts[playing["id"]]
                 shutil.copyfile(paths.narration_dir(code) / part["file"], public / "narration" / part["file"])
@@ -197,6 +218,7 @@ def _short_record(script: dict, short: dict, laid_out: dict, out: Path) -> dict:
         "hook": {"id": short["hook"]["id"], "text": short["hook"]["text"]},
         "shots": shots,
         "flags": flags,
+        "sources_card": card_summary(laid_out["sources_card"]),
     }
 
 
@@ -216,6 +238,13 @@ def render_section(record: dict, script: dict) -> str:
         f"{cell(', '.join(titles[s] for s in short['segments']))} | {mmss(short['seconds'])} | {short['file']} |"
         for short in record["shorts"]
     ]
+    cards = [(short["id"].removeprefix("short"), short["sources_card"]) for short in record["shorts"]
+             if short.get("sources_card")]
+    if cards:
+        listed = [f"Short {number}: {', '.join(card['sources'])}" if not card["fallback"]
+                  else f"Short {number}: \"{sources_card.SEE_FULL_VIDEO}\"" for number, card in cards]
+        out += ["", f"**Sources cards.** Each Short ends on a card with the Sources its own lines cite. "
+                    f"{'. '.join(listed)}."]
     flags = [flag for short in record["shorts"] for flag in short["flags"]]
     if flags:
         out += ["", f"**For {RELEASE_APPROVAL}.** Check each of these there.", ""]

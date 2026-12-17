@@ -82,6 +82,10 @@ _Avoid_: Voiceover, VO, voice track
 One reading of one line or Hook in a recording. A line read more than once has several; the last clean one is kept.
 _Avoid_: Attempt, version
 
+**Stumble**:
+A half-word, a restart or a repeat inside a kept Take, heard both in the whole recording and when the Take is transcribed again on its own. The Narration report lists it so the creator can record the line again.
+_Avoid_: Flub, blooper, mistake
+
 **Narration Drop**:
 The folder where the creator puts Narration recordings, each named after its Production (`P001-....m4a`).
 _Avoid_: Inbox, upload folder
@@ -115,6 +119,10 @@ _Avoid_: Clip, cut, Reel (a Reel is a Short published on Instagram)
 **Hook**:
 The one-sentence spoken opening of a Short, recorded by the creator along with the Narration.
 _Avoid_: Intro, teaser
+
+**Sources card**:
+The held card a Master ends on, listing every Source of its Research Brief in short form. Each Short ends on a lighter one, with only the Sources its own lines cite.
+_Avoid_: End card, credits, bibliography slide
 
 **Publication**:
 One Master or Short released on one platform, such as a YouTube video, a YouTube Short or an Instagram Reel.

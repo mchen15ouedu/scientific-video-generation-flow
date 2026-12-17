@@ -60,7 +60,7 @@ def test_each_short_is_rendered_natively_in_9_16_and_opens_with_its_hook_before_
         for playing, part_id in zip(played, [f"{short_id}.hook", *segments]):
             assert playing["start"] == pytest.approx(t)  # the Hook at once, then each Segment as the last ends
             t += part(narrated, part_id)["seconds"]
-        assert render["timeline"]["seconds"] == pytest.approx(t + 1.0)  # a second for the music to fade out
+        assert render["timeline"]["seconds"] == pytest.approx(t + 3.0)  # then the 3-s Sources card (spec 40)
         assert {p["file"] for p in played} <= set(render["public"])
     files = {short["id"]: short["file"] for short in out["shorts"]}
     assert files["short2"].endswith(str(Path("P001") / "shorts" / "short2.mp4")) and Path(files["short2"]).is_file()
@@ -91,7 +91,8 @@ def test_shots_without_a_9_16_layout_fall_back_to_9_16_title_cards_with_their_se
         ("The short answer", ["seg2.shot1"], None),
     ]
     seg2 = short1["narration"][2]
-    assert (short1["visuals"][2]["start"], short1["visuals"][2]["end"]) == (seg2["start"], short1["seconds"])
+    assert (short1["visuals"][2]["start"], short1["visuals"][2]["end"]) == (seg2["start"],
+                                                                            short1["sources_card"]["start"])
     short3 = renders["short3"]["timeline"]
     # seg5's two Shots (an AI clip, then stock) have no 9:16 layout yet: one card holds through both
     assert [(v["title"], v["shots"]) for v in short3["visuals"][1:]] == [
@@ -122,7 +123,7 @@ def test_a_shot_with_a_9_16_layout_shows_it_from_its_first_line_and_the_others_s
     line5 = next(line for line in part(narrated, "seg5")["lines"] if line["id"] == "seg5.l5")
     assert visuals[1]["start"] == seg5["start"]
     assert visuals[1]["end"] == pytest.approx(seg5["start"] + line5["start"])  # the stock Shot covers lines 5-7
-    assert visuals[2]["start"] == visuals[1]["end"] and visuals[2]["end"] == timeline["seconds"]
+    assert visuals[2]["start"] == visuals[1]["end"] and visuals[2]["end"] == timeline["sources_card"]["start"]
     assert "shots/seg5.shot1.png" in render["public"]
 
 
@@ -203,7 +204,8 @@ def test_shorts_plan_says_how_long_each_short_runs(workspace, slow_narrated):
     assert plan["limits"] == [30, 60] and plan["ceiling"] == 180 and shorts["short2"]["segments"] == ["seg4"]
     assert shorts["short2"]["question"] == "How much do plants slow a river down?"
     hook, seg4 = part(slow_narrated, "short2.hook"), part(slow_narrated, "seg4")
-    assert shorts["short2"]["seconds"] == pytest.approx(hook["seconds"] + seg4["seconds"] + 1.0)
+    assert shorts["short2"]["seconds"] == pytest.approx(hook["seconds"] + seg4["seconds"] + 3.0)  # and its card
+    assert shorts["short2"]["sources_card"] == {"sources": ["S1", "S3"], "fallback": False, "seconds": 3.0}
     assert shorts["short2"]["seconds"] > 60
     assert "cut_candidates" not in shorts["short2"] and "over_by" not in shorts["short2"]
 

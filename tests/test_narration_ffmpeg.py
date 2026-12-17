@@ -6,6 +6,7 @@ from __future__ import annotations
 import math
 import random
 import re
+import statistics
 import subprocess
 import wave
 from array import array
@@ -111,3 +112,124 @@ def test_a_clip_too_short_to_measure_is_still_levelled_and_kept_whole(tmp_path, 
     channels, width, rate, seconds = params(tmp_path / "short1.hook.wav")
     assert (channels, width, rate) == (1, 2, 48_000)
     assert seconds == pytest.approx(params(raw)[3], abs=0.01)
+
+
+def tone_wav(path: Path, *, seconds: float, tone: tuple[float, float], rate: int = 48_000) -> None:
+    """A 16-bit mono WAV, silent but for a 440 Hz tone from tone[0] to tone[1] seconds."""
+    samples = array("h", (round(0.2 * 32767 * math.sin(2 * math.pi * 440 * n / rate))
+                          if tone[0] <= n / rate < tone[1] else 0 for n in range(round(seconds * rate))))
+    with wave.open(str(path), "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(rate)
+        f.writeframes(samples.tobytes())
+
+
+def test_join_puts_stretches_one_after_another_with_a_silent_pause_between(tmp_path, ffmpeg):
+    tone_wav(tmp_path / "seg1.wav", seconds=4.0, tone=(1.0, 3.0))
+    out = tmp_path / "alone.wav"
+
+    audio.join([(tmp_path / "seg1.wav", 1.0, 2.0), (tmp_path / "seg1.wav", 2.5, 3.0)], out, pause=1.5, rate=16_000)
+
+    channels, width, rate, seconds = params(out)
+    assert (channels, width, rate) == (1, 2, 16_000)
+    assert seconds == pytest.approx(3.0, abs=0.01)  # 1 s, 1.5 s of pause, 0.5 s
+    assert rms_db(out, 0.1, 0.9) > -20 and rms_db(out, 2.6, 2.9) > -20
+    with wave.open(str(out), "rb") as f:
+        f.setpos(round(1.1 * rate))
+        assert not any(array("h", f.readframes(round(1.3 * rate))))  # the pause is silence
+
+
+def test_join_writes_a_listening_file_as_mp3_when_asked(tmp_path, ffmpeg):
+    tone_wav(tmp_path / "seg1.wav", seconds=4.0, tone=(1.0, 3.0))
+    tone_wav(tmp_path / "seg2.wav", seconds=2.0, tone=(0.0, 2.0))
+    out = tmp_path / "lines-to-check.mp3"
+
+    audio.join([(tmp_path / "seg1.wav", 1.0, 3.0), (tmp_path / "seg2.wav", 0.5, 1.5)], out, pause=1.5, rate=48_000)
+
+    assert out.read_bytes()[:3] == b"ID3" or out.read_bytes()[0] == 0xFF  # an MP3 stream
+    audio.decode(out, tmp_path / "back.wav", 48_000)
+    assert params(tmp_path / "back.wav")[3] == pytest.approx(4.5, abs=0.1)  # MP3 frames pad the end a little
+
+
+# Music (spec 46): a track shorter than the Master loops without an audible ending and restart.
+
+
+def music_track(path: Path, ffmpeg: str, *, seconds: float, fade_from: float | None = None, rate: int = 44_100):
+    """Steady noise standing in for music, fading out evenly from `fade_from` seconds to silence at its
+    end (or not at all), encoded as MP3 like the creator's tracks."""
+    noise = random.Random(46)
+    samples = array("h")
+    for n in range(round(seconds * rate)):
+        t = n / rate
+        gain = 1.0 if fade_from is None or t < fade_from else (seconds - t) / (seconds - fade_from)
+        samples.append(round(gain * noise.uniform(-0.3, 0.3) * 32767))
+    raw = path.with_suffix(".source.wav")
+    with wave.open(str(raw), "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(rate)
+        f.writeframes(samples.tobytes())
+    subprocess.run([ffmpeg, "-hide_banner", "-y", "-i", str(raw), "-c:a", "libmp3lame", "-b:a", "192k", str(path)],
+                   check=True, capture_output=True)
+
+
+def levels(path: Path, step: float = 0.25) -> list[float]:
+    """The level in dB of each `step` seconds of a WAV, silence reading -120."""
+    with wave.open(str(path), "rb") as f:
+        rate, frames = f.getframerate(), f.getnframes()
+        out = []
+        for _ in range(int(frames / rate / step)):
+            samples = array("h", f.readframes(round(step * rate)))
+            power = sum(s * s for s in samples) / len(samples) / 32768**2
+            out.append(10 * math.log10(power) if power > 0 else -120.0)
+    return out
+
+
+def test_a_track_that_fades_out_loops_from_where_its_fade_begins(tmp_path, ffmpeg):
+    track = tmp_path / "P001-calm-river.mp3"
+    music_track(track, ffmpeg, seconds=20.0, fade_from=14.0)
+
+    found = audio.music_loop(track)
+
+    assert found["seconds"] == pytest.approx(20.0, abs=0.1)
+    assert 14.0 <= found["loop_end"] <= 15.5  # the fade begins at 14 s; by 15.5 s it is 2 dB down
+
+
+def test_a_track_that_does_not_fade_out_loops_whole(tmp_path, ffmpeg):
+    track = tmp_path / "P001-floating-cities.mp3"
+    music_track(track, ffmpeg, seconds=12.0)
+
+    found = audio.music_loop(track)
+
+    assert found["seconds"] == pytest.approx(12.0, abs=0.1)
+    assert found["loop_end"] == pytest.approx(found["seconds"])
+
+
+def test_a_track_that_fades_out_looped_to_three_times_its_length_has_no_gap_or_dip_at_the_seams(tmp_path, ffmpeg):
+    track = tmp_path / "P001-calm-river.mp3"
+    music_track(track, ffmpeg, seconds=20.0, fade_from=14.0)
+    out = tmp_path / "music.wav"
+
+    audio.level_music(track, out, 60.0)
+
+    channels, width, rate, seconds = params(out)
+    assert (channels, width, rate) == (2, 2, 48_000) and seconds == pytest.approx(60.0, abs=0.01)
+    heard = levels(out)
+    typical = statistics.median(heard)
+    quietest = min(range(len(heard)), key=heard.__getitem__)
+    assert heard[quietest] >= typical - 3.0, f"{typical - heard[quietest]:.1f} dB down at {quietest * 0.25:.2f} s"
+    assert integrated_loudness(out, ffmpeg) == pytest.approx(-16.0, abs=1.0)
+
+
+def test_a_track_as_long_as_the_master_plays_once_cut_at_its_length(tmp_path, ffmpeg):
+    track = tmp_path / "P001-calm-river.mp3"
+    music_track(track, ffmpeg, seconds=20.0, fade_from=14.0)
+    out = tmp_path / "music.wav"
+
+    audio.level_music(track, out, 10.0)
+
+    channels, width, rate, seconds = params(out)
+    assert (channels, width, rate) == (2, 2, 48_000) and seconds == pytest.approx(10.0, abs=0.01)
+    heard = levels(out)
+    assert min(heard) >= statistics.median(heard) - 1.0  # its steady start, none of its fade

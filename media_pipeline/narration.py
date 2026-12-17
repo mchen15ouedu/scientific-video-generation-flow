@@ -14,9 +14,14 @@ Narration Drop. `process` then:
    say; sentences keep `LINE_PAD` of room tone on each side), so
    every line's time in the clean file is known exactly;
 4. applies light noise reduction and levels the volume (ffmpeg, `audio`);
-5. records it: registry, narration.json (what later stages read), the measured
-   speaking pace, and the Production Doc's `## Narration` report, which ends with what
-   the real Narration means for the approved Timed Script's lengths (`lengths`).
+5. transcribes each kept take again on its own, as a second opinion (kept like the
+   recordings' words), compares both transcriptions with the line (`stumbles`), and
+   joins the lines worth checking into one listening file, `LISTENING`, with a pause
+   of `LISTEN_PAUSE` between them (spec 54);
+6. records it: registry, narration.json (what later stages read), the measured
+   speaking pace, and the Production Doc's `## Narration` report, which lists the
+   lines to check and ends with what the real Narration means for the approved Timed
+   Script's lengths (`lengths`).
 
 Recordings are heard oldest first (by modification time, then name), so a take
 in a newer recording beats one in an older recording. Only whole sentences are
@@ -35,7 +40,7 @@ from array import array
 from dataclasses import dataclass
 from pathlib import Path
 
-from media_pipeline import audio, drops, estimates, pace_sample, takes, timed_script, timeline, transcriber
+from media_pipeline import audio, drops, estimates, pace_sample, stumbles, takes, timed_script, timeline, transcriber
 from media_pipeline.clock import mmss, now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import fingerprint, read_text_exact, remove_folder, swap_folder, write_text_atomic
@@ -43,7 +48,7 @@ from media_pipeline.paths import Paths, staging_dir
 from media_pipeline.production_doc import cell, write_section
 from media_pipeline.registry import Production, Registry
 from media_pipeline.timed_script import line_label, line_texts, word_count
-from media_pipeline.transcripts import Transcripts
+from media_pipeline.transcripts import Transcript, Transcripts
 
 SECTION = "Narration"
 AFTER = "Timed Script"
@@ -59,6 +64,8 @@ QUIET_FRAME = 0.02  # seconds of audio per loudness measurement
 ROOM_TONE_MARGIN = 0.1  # seconds kept clear of any word when measuring the room's noise floor
 ROOM_TONE_SECONDS = 30  # enough room tone to measure
 ALIGN_PAD = 0.15  # seconds of audio either side of a take when its own line is aligned to it
+LISTENING = "lines-to-check.mp3"  # the lines to check, one after another, in the Narration folder
+LISTEN_PAUSE = 1.5  # seconds of silence between two lines in the listening file
 
 
 @dataclass(frozen=True)
@@ -177,6 +184,10 @@ def process(paths: Paths, production: Production, *, model: str = transcriber.DE
         "hooks": {part["id"]: part["seconds"] for part in record["hooks"]},
         "unmatched": record["unmatched"],
         "unclean": record["unclean"],
+        "to_check": record["to_check"],
+        "listening": None if record["listening"] is None else {**record["listening"],
+                                                               "path": str(folder / record["listening"]["file"])},
+        "second_opinions": record["second_opinions"],
         "pace": {**pace, "used_for_estimates": pooled},
         "lengths": lengths(script, record),
         "folder": str(folder),
@@ -222,7 +233,8 @@ class Heard:
 def _listen(paths, recordings, model, work: Path, kept: Transcripts, fingerprints: list[dict]):
     """Decode each recording for Whisper and for cutting, and get its words: transcribed, or kept
     from an earlier run (`kept`). Returns the words heard, the decoded files to cut from, each
-    recording's Transcript, and `verify`, the aligner check `takes.choose` calls."""
+    recording's Transcript, `verify`, the aligner check `takes.choose` calls, and `alone`, which
+    transcribes a take again on its own."""
     words: list[takes.Heard] = []
     sources: list[Path] = []
     for_words: list[Path] = []
@@ -245,14 +257,27 @@ def _listen(paths, recordings, model, work: Path, kept: Transcripts, fingerprint
         )
         return [[(w.text, w.score, w.start, w.end) for w in line] for line in placed]
 
-    return words, sources, transcripts, verify
+    def alone(n: int, pieces: list[Piece], name: str) -> Transcript:
+        """A take's pieces of recording `n` cut out on their own and transcribed, as a second
+        opinion on it; kept from an earlier run if the same pieces were heard by the same model."""
+        clip = work / "alone" / f"{name}.wav"
+
+        def cut() -> Path:
+            clip.parent.mkdir(exist_ok=True)
+            audio.join([(for_words[n], piece.start, piece.end) for piece in pieces], clip, rate=transcriber.SAMPLE_RATE)
+            return clip
+
+        return kept.alone(fingerprints[n], [(piece.start, piece.end) for piece in pieces], model=model,
+                          models_dir=paths.models_dir, cut=cut)
+
+    return words, sources, transcripts, verify, alone
 
 
 def _make(paths, code, script, recordings, model, staging: Path, work: Path, kept: Transcripts,
           fingerprints: list[dict]) -> dict:
     """Transcribe (or reuse the words `kept` from an earlier run), match and cut into `staging`;
     return the record's body."""
-    words, sources, transcripts, verify = _listen(paths, recordings, model, work, kept, fingerprints)
+    words, sources, transcripts, verify, alone = _listen(paths, recordings, model, work, kept, fingerprints)
     parts = _parts(script)
     lines = [(line["id"], line["text"]) for part in parts for line in part["lines"]]
     chosen = takes.choose(lines, words, verify=verify)
@@ -264,9 +289,16 @@ def _make(paths, code, script, recordings, model, staging: Path, work: Path, kep
 
     heard = Heard(recordings, sources, [_wav_seconds(s) for s in sources], words, _noise_floor(sources, words),
                   _speech_level(sources, words))
+    pieces_of = {line_id: _pieces(choice.take, heard) for line_id, choice in chosen.items() if choice is not None}
+    second = {line_id: alone(heard.words[chosen[line_id].take.first].recording, pieces, line_id)
+              for line_id, pieces in pieces_of.items()}
     made = {"segments": [], "hooks": []}
     for part in parts:
-        made[part["kind"]].append(_cut_part(part, chosen, heard, staging, work))
+        made[part["kind"]].append(_cut_part(part, chosen, pieces_of, second, heard, staging, work))
+    texts = dict(lines)
+    to_check = _to_check(made, texts, {line_id: _heard_in(chosen[line_id].take, pieces, heard)
+                                       for line_id, pieces in pieces_of.items()}, second)
+    listening = _listening(to_check, made, staging)
     remove_folder(work)
     write_text_atomic(
         staging / "transcript.json",
@@ -306,6 +338,10 @@ def _make(paths, code, script, recordings, model, staging: Path, work: Path, kep
         **made,
         "unmatched": unmatched,
         "unclean": unclean,
+        "to_check": to_check,
+        "listening": listening,
+        "second_opinions": {"transcribed": sum(not t.reused for t in second.values()),
+                            "reused": sum(t.reused for t in second.values())},
         "pace": {
             "words": spoken,
             "seconds": seconds,
@@ -329,9 +365,11 @@ def _parts(script: dict) -> list[dict]:
     return parts
 
 
-def _cut_part(part, chosen, heard: Heard, staging: Path, work: Path) -> dict:
-    """Cut one Segment or Hook from its kept takes, then clean it. Line and word times are
-    seconds into the clean file."""
+def _cut_part(part, chosen, pieces_of: dict[str, list[Piece]], second: dict[str, Transcript], heard: Heard,
+              staging: Path, work: Path) -> dict:
+    """Cut one Segment or Hook from its kept takes (each from its `pieces_of`), then clean it. Line
+    and word times are seconds into the clean file; each take records what it sounded like on its
+    own (`second`)."""
     pieces: list[Piece] = []
     lines = []
     offset = 0.0
@@ -341,7 +379,7 @@ def _cut_part(part, chosen, heard: Heard, staging: Path, work: Path) -> dict:
         if choice is None:
             continue
         take = choice.take
-        line_pieces = _pieces(take, heard)
+        line_pieces = pieces_of[line["id"]]
         start = offset
         words = []
         for piece in line_pieces:
@@ -370,6 +408,7 @@ def _cut_part(part, chosen, heard: Heard, staging: Path, work: Path) -> dict:
                     "missing": _missing(line["text"], take),
                     "cut_short": take.cut_short,
                     "shortened": _shortened(line_pieces),
+                    "alone": " ".join(w.text for w in second[line["id"]].words),
                 },
                 "words": words,
             }
@@ -383,6 +422,52 @@ def _cut_part(part, chosen, heard: Heard, staging: Path, work: Path) -> dict:
     audio.clean(raw, staging / name, heard.noise_floor)
     return {**record, "file": name, "seconds": round(_wav_seconds(staging / name), 3),
             "planned_seconds": part["planned_seconds"], "lines": lines}
+
+
+def _heard_in(take: takes.Take, pieces: list[Piece], heard: Heard) -> list[str]:
+    """The words the whole recording's transcription has where a take was cut from: every word of
+    its recording whose middle falls between the take's first and last piece."""
+    n, start, end = heard.words[take.first].recording, pieces[0].start, pieces[-1].end
+    return [w.text for w in heard.words if w.recording == n and start <= (w.start + w.end) / 2 < end]
+
+
+def _to_check(made: dict, texts: dict[str, str], in_recording: dict[str, list[str]],
+              second: dict[str, Transcript]) -> list[dict]:
+    """Every kept take worth the creator's ear (`stumbles`): stumbles first, then lines that may have
+    a slip, then lines whose words differ, each in script order, with where it starts in the
+    listening file."""
+    found = []
+    for part in made["segments"] + made["hooks"]:
+        for line in part["lines"]:
+            alone = [w.text for w in second[line["id"]].words]
+            finding = stumbles.compare(texts[line["id"]], in_recording[line["id"]], alone)
+            if finding is not None:
+                found.append((finding, part, line, alone))
+    found.sort(key=lambda item: stumbles.GROUPS.index(item[0].group))
+    out, at = [], 0.0
+    for finding, part, line, alone in found:
+        out.append({
+            "line": line["id"], "group": finding.group, "text": texts[line["id"]], "part": part["id"],
+            "start": line["start"], "end": line["end"], "clean": line["take"]["clean"],
+            "heard": " ".join(in_recording[line["id"]]), "heard_alone": " ".join(alone),
+            "differences": [{**d.as_record(), "note": stumbles.describe(d)} for d in finding.differences],
+            "listen_at": round(at, 3),
+        })
+        at += line["end"] - line["start"] + LISTEN_PAUSE
+    return out
+
+
+def _listening(to_check: list[dict], made: dict, staging: Path) -> dict | None:
+    """Join the lines to check, as they sound in the clean Narration, into one file with a pause
+    between them (`LISTENING`); None, and no file, when there is nothing to check."""
+    if not to_check:
+        return None
+    files = {part["id"]: staging / part["file"] for part in made["segments"] + made["hooks"] if part["file"]}
+    audio.join([(files[item["part"]], item["start"], item["end"]) for item in to_check], staging / LISTENING,
+               pause=LISTEN_PAUSE, rate=audio.OUTPUT_RATE)
+    last = to_check[-1]
+    return {"file": LISTENING, "seconds": round(last["listen_at"] + last["end"] - last["start"], 3),
+            "pause": LISTEN_PAUSE}
 
 
 def _noise_floor(sources: list[Path], words: list[takes.Heard]) -> float:
@@ -614,7 +699,7 @@ def measure_pace_sample(paths: Paths, *, model: str = transcriber.DEFAULT_MODEL,
     lines = [(f"sample.l{n}", text) for n, text in enumerate(pace_sample.SENTENCES, 1)]
     try:
         kept = Transcripts(folder / "transcripts", fresh=fresh)
-        words, sources, transcripts, verify = _listen(paths, [recording], model, work, kept, [fingerprint(recording)])
+        words, sources, transcripts, verify, _ = _listen(paths, [recording], model, work, kept, [fingerprint(recording)])
         chosen = takes.choose(lines, words, verify=verify)
         heard = Heard([recording], sources, [_wav_seconds(sources[0])], words, audio.DEFAULT_NOISE_FLOOR,
                       _speech_level(sources, words))  # nothing is cleaned, so the noise floor is not measured
@@ -762,6 +847,45 @@ def _heard_note(closest: dict | None) -> str:
             f"{mmss(closest['start'])}: \"{closest['heard']}\")")
 
 
+CHECK_GROUPS = (
+    (stumbles.STUMBLE, "Stumble: record again.", "Both transcriptions heard an added half-word or a repeat."),
+    (stumbles.SLIP, "May have a slip: listen first.",
+     "Only one transcription heard it, or each heard it differently. Record it again only if you hear the slip."),
+    (stumbles.DIFFER, "Words differ, meaning the same: optional.", "Both transcriptions heard these small differences."),
+)
+
+
+def _check_report(record: dict) -> list[str]:
+    """The `### Lines to check` part of the report: every kept take with a stumble, a possible slip
+    or words that differ, and the listening file to hear them in."""
+    items, listening = record["to_check"], record["listening"]
+    out = ["### Lines to check", ""]
+    if not items:
+        return out + ["Every kept take says what the script says, heard in the whole recording and again on its own.", ""]
+    out += [
+        "Each kept take was transcribed again on its own, as a second opinion, and both transcriptions were "
+        "compared with the script; what Whisper misheard a different way each time is left out. Listen along in "
+        f"{listening['file']} ({mmss(listening['seconds'])}, in the Narration folder): it plays the lines below as "
+        "they sound in the Narration now, in this order, with a pause between them. \"Listen at\" is where a line "
+        "starts in it, and \"Starts at\" where it starts in its Segment or Hook. To replace a line, record it into a "
+        f"new file whose name starts with {record['code']}, put it in the Narration Drop, and the Narration is made "
+        "again; the newest clean take of each line wins.",
+        "",
+    ]
+    for group, title, why in CHECK_GROUPS:
+        rows = [item for item in items if item["group"] == group]
+        if not rows:
+            continue
+        out += [f"**{title}** {why}", "", "| Listen at | Line | Starts at | Script | Heard |", "|---|---|---|---|---|"]
+        out += [
+            f"| {mmss(item['listen_at'])} | {line_label(item['line'])}{'' if item['clean'] else ' (no clean take)'} | "
+            f"{mmss(item['start'])} | {cell(item['text'])} | {cell('; '.join(d['note'] for d in item['differences']))} |"
+            for item in rows
+        ]
+        out.append("")
+    return out
+
+
 def render(record: dict, script: dict, pooled: float | None) -> str:
     """The Production Doc's `## Narration` body."""
     segments, hooks = record["segments"], record["hooks"]
@@ -793,6 +917,7 @@ def render(record: dict, script: dict, pooled: float | None) -> str:
             for item in unclean
         ]
         out.append("")
+    out += _check_report(record)
     out += ["### Recordings", "", "| Recording | Length | Words |", "|---|---|---|"]
     out += [f"| {cell(item['name'])} | {mmss(item['seconds'])} | {_transcript_note(item)} |"
             for item in record["recordings"]]
