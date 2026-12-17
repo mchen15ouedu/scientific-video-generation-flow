@@ -176,6 +176,17 @@ class Paths:
         return self.data_root / "music-drop"
 
     @property
+    def music_candidates(self) -> Path:
+        """Tracks fetched for the creator to audition, apart from the Music Drop. Only the creator's
+        choice moves one into the Drop (`render music`)."""
+        return self.data_root / "music-candidates"
+
+    def music_record(self, code: str) -> Path:
+        """The Production's music record: each track `render music` put in the Music Drop, by name and
+        SHA-256, with its license record (source, title, artist, license, its URL, credit)."""
+        return self.content_root / "productions" / code / "music.json"
+
+    @property
     def remotion_dir(self) -> Path:
         """The Remotion working copy: the repo's remotion/ source, installed (node_modules,
         headless Chrome) and rendered from here, outside OneDrive."""

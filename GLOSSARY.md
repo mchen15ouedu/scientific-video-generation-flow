@@ -114,6 +114,10 @@ _Avoid_: Clip, b-roll (b-roll is one kind of Shot)
 The folder where the creator puts the music track chosen for a Production, named after it (`P001-....mp3`). The newest track named after a Production is the one its Master uses.
 _Avoid_: Music folder, soundtrack
 
+**Music Candidates**:
+Tracks fetched, only when the creator asks, for them to audition, kept in their own folder apart from the Music Drop, each with its license record. The creator chooses; only their choice moves a track into the Music Drop.
+_Avoid_: Shortlist, picks, suggested music
+
 ### Videos
 
 **Master**:
