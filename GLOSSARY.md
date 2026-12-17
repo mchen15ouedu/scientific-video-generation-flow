@@ -108,6 +108,10 @@ _Avoid_: Clip, cut, Reel (a Reel is a Short published on Instagram)
 The one-sentence spoken opening of a Short, recorded by the creator along with the Narration.
 _Avoid_: Intro, teaser
 
+**Sources card**:
+The held card a Master ends on, listing every Source of its Research Brief in short form. Each Short ends on a lighter one, with only the Sources its own lines cite.
+_Avoid_: End card, credits, bibliography slide
+
 **Publication**:
 One Master or Short released on one platform, such as a YouTube video, a YouTube Short or an Instagram Reel.
 _Avoid_: Post, upload, release

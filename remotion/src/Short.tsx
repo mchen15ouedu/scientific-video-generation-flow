@@ -3,13 +3,15 @@
 // music under it all, its volume following the curve the Python side computed. A chart or map Shot
 // draws its 9:16 graphic, animated over the Shot's length (./Graphic.tsx); a Shot with a scene
 // (spec 50) draws it natively in 9:16, moving on the words; another Shot with a 9:16 asset shows
-// it whole (scaled to fit, never cropped); one without shows a 9:16 title card.
+// it whole (scaled to fit, never cropped); one without shows a 9:16 title card. The Short ends on
+// its Sources card (spec 40), over the captions, held to the last frame.
 import React from 'react';
 import {AbsoluteFill, Html5Audio, Img, OffthreadVideo, Sequence, staticFile, useVideoConfig} from 'remotion';
 import {Captions} from './Captions';
 import {GraphicShot} from './Graphic';
 import {SceneShot} from './SceneShot';
 import type {ShortTimeline} from './shortTimeline';
+import {SourcesCard} from './SourcesCard';
 import {TitleCard} from './TitleCard';
 import {musicGain} from './timeline';
 
@@ -61,6 +63,15 @@ export const Short: React.FC<ShortTimeline> = (timeline) => {
 				) : null,
 			)}
 			<Captions style={timeline.caption_style} pages={timeline.captions} />
+			{timeline.sources_card ? (
+				<Sequence
+					name="Sources card"
+					from={frames(timeline.sources_card.start)}
+					durationInFrames={Math.max(1, frames(timeline.sources_card.end) - frames(timeline.sources_card.start))}
+				>
+					<SourcesCard card={timeline.sources_card} />
+				</Sequence>
+			) : null}
 			{timeline.music.file ? (
 				<Html5Audio
 					src={staticFile(timeline.music.file)}

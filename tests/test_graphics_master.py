@@ -73,11 +73,11 @@ def test_a_graphic_covers_its_shots_lines_on_the_narrations_real_timings(
     assert second["end"] == seg5["end"]
 
 
-def test_the_last_graphic_holds_while_the_music_fades_out(workspace, ready, render_tools):
+def test_the_last_shot_holds_until_the_sources_card(workspace, ready, render_tools):
     workspace.run("render", "master", "P001").json()
 
     last = render_tools.timeline["segments"][-1]
-    assert last["shots"][-1]["end"] == render_tools.timeline["seconds"]
+    assert last["shots"][-1]["end"] == render_tools.timeline["sources_card"]["start"] == last["end"]
 
 
 def test_without_graphics_every_segment_keeps_its_title_card(
