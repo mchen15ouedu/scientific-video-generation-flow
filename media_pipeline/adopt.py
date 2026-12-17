@@ -61,7 +61,7 @@ def adopt(paths: Paths, production: Production, given: dict, line_ids: list[str]
         raise PipelineError(
             f"{code}'s Timed Script has no Script Approval, so it can still change as a whole: put the words you said "
             f"(the Narration report lists them) in the `## Timed Script` section of the Production Doc, and "
-            f"/script {code} writes them in. Nothing written."
+            f"`script import {code}` reads them in. Nothing written."
         )
     if production.narration is None or not paths.narration_record(code).exists():
         raise PipelineError(
@@ -87,7 +87,7 @@ def adopt(paths: Paths, production: Production, given: dict, line_ids: list[str]
         raise PipelineError("Nothing adopted, nothing written:\n  - " + "\n  - ".join(problems))
     spoken = {line_id: offers[line_id]["spoken"] for line_id in wanted}
 
-    script = _as_script(record)
+    script = timed_script.as_script(record)
     for line_id, text in spoken.items():
         _line(script, line_id)["text"] = text
     brief = read_record(paths.research_brief(code), f"{code}'s Research Brief")
@@ -146,29 +146,8 @@ def _problem(code: str, line_id: str, text: str, offer: dict | None, made: dict)
     return None
 
 
-def _as_script(record: dict) -> dict:
-    """The Timed Script as Claude writes it (`timed_script.FIELDS`), from its record."""
-
-    def item(value: dict, kind: str) -> dict:
-        return {key: value[key] for key in timed_script.FIELDS[kind] if key in value}
-
-    segments = []
-    for segment in record["segments"]:
-        numbers = {line["id"]: n for n, line in enumerate(segment["lines"], 1)}
-        segments.append({
-            **item(segment, "segment"),
-            "lines": [item(line, "line") for line in segment["lines"]],
-            "shots": [{**item(shot, "shot"), "lines": [numbers[line_id] for line_id in shot["lines"]]}
-                      for shot in segment["shots"]],
-        })
-    shorts = [{**item(short, "short"), "hook": item(short["hook"], "line")} for short in record["shorts"]]
-    shorts[0].pop("question", None)  # Short 1 asks the Production's own Question
-    return {"segments": segments, "shorts": shorts,
-            "follow_ups": [item(follow_up, "follow-up") for follow_up in record["follow_ups"]]}
-
-
 def _line(script: dict, line_id: str) -> dict:
-    """A line of the script `_as_script` gives, by its ID in the record (`seg4.l1`, `short2.hook`)."""
+    """A line of the script `timed_script.as_script` gives, by its ID in the record (`seg4.l1`, `short2.hook`)."""
     head, tail = line_id.split(".")
     if tail == "hook":
         return script["shorts"][int(head.removeprefix("short")) - 1]["hook"]
@@ -197,15 +176,21 @@ def _number_flags(record: dict, before: dict[str, str], spoken: dict[str, str], 
         line = lines[line_id]
         if not line["sources"]:
             continue
-        claims = [claim["claim"] for claim in brief["claims"] if set(claim["sources"]) & set(line["sources"])]
-        new = [number for number in _numbers(text) if number not in _numbers(before[line_id])]
-        unstated = [number for number in new if not any(_states(claim, number) for claim in claims)]
+        unstated = unstated_numbers(text, before[line_id], line["sources"], brief)
         if unstated:
             cited = ", ".join(line["sources"])
             flags.append({"line": line_id, "text": text, "reason": (
                 f"Says {', '.join(unstated)}, said while recording and adopted; no claim citing {cited} in the "
                 "Research Brief states it. Check it against the Source, or record the line as written.")})
     return flags
+
+
+def unstated_numbers(text: str, before: str, sources: list[str], brief: dict) -> list[str]:
+    """The numbers `text` says that `before` didn't, which no claim citing one of `sources` in the
+    Research Brief states."""
+    claims = [claim["claim"] for claim in brief["claims"] if set(claim["sources"]) & set(sources)]
+    new = [number for number in _numbers(text) if number not in _numbers(before)]
+    return [number for number in new if not any(_states(claim, number) for claim in claims)]
 
 
 def _numbers(text: str) -> list[str]:
