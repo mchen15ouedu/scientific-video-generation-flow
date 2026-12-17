@@ -41,7 +41,7 @@
   - **Tests:**
     - `tests/test_sources_card.py` (new): the Master's last frame is the card, listing every Source in short form in ID order; it holds the brand's 10 s, with the music fading under it and no voice; the hold is a brand setting, and one out of range is refused; the title and note; the plain style, then the chosen one; stills in both layouts linked in the doc and the record; plan counts the card; the 9:16 check ends on it with no stills; 5 Sources on one page; 15 on one 16:9 page in two columns at 21.6 px or more, split into 9:16 pages ending on the last frame; 24 split into 16:9 pages each held its time; a very long citation and an unbroken 400-character one wrapped and shortened, never overflowing; the layout check catching small and overflowing text; short forms of six real-style citations; each Short's card with its own cited Sources; the one-line card when they don't fit or none are cited; shorts.json and the doc.
     - Updated for the card being the last frame: `tests/test_master.py` (length and last Segment), `tests/test_shorts.py` (length, last visual, plan), `tests/test_graphics_master.py` (the last Shot holds until the card). `tests/fake_render.py` fakes `render_stills`, which `conftest.py`'s `render_tools` now swaps in.
-    - the fast suite: FASTCOUNT
+    - the fast suite: 632 passed after merging integration dd46e70 (603 on the branch before it)
   - **Follow-ups:**
     - The Scenes stage still plans the last Shot's window with the old 3-s `TAIL` (`scenes._windows`), so that Shot's scene is checked 3 s longer than the Master shows it. Harmless, but worth aligning when spec 50's code is next touched.
     - The first real `render master` is the first look at the card and its stills. Check the 22.6-px P001 card on a phone.
