@@ -10,7 +10,9 @@
 - An agency report or dataset page is fetched by URL, only from a government or
   intergovernmental science agency's site (`AGENCY_DOMAINS`, the agency site
   list, whose additions the creator approves), and never from PubMed Central,
-  which holds papers. A refusal names the host and where the list lives.
+  which holds papers. A refusal names the host and where the list lives. A
+  page's redirect is followed only to another site on the list, and a 403 from a site
+  known to refuse automated reads (`BOT_BLOCKING_AGENCIES`) says what to read instead.
 - In PDF text, characters a known symbol font garbles are repaired
   (`SYMBOL_FONTS`), and numbers that still look garbled are listed to check.
 
@@ -25,6 +27,7 @@ import io
 import json
 import logging
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
@@ -61,6 +64,21 @@ AGENCY_DOMAINS = (
     "knmi.nl",  # KNMI, the Royal Netherlands Meteorological Institute
     "dwd.de",  # DWD, Germany's national weather service
 )
+
+# Agency sites that refuse the pipeline's reads with HTTP 403, by domain, and where their publications can
+# be read instead (`research fetch --url` on the copy). Found in the first real-Idea test, 2026-12-02.
+BOT_BLOCKING_AGENCIES = {
+    # Every address answered 403, even to curl with a browser's User-Agent.
+    "fema.gov": (
+        "a state agency's copy of the same publication on its .gov site, such as a state floodplain office's "
+        "(P002 read FEMA's Technical Bulletin 2 from Montana's, prod-dnrc.mt.gov)"
+    ),
+    # The US Department of Transportation's library. No copy that works is known yet.
+    "rosap.ntl.bts.gov": (
+        "the issuing agency's own copy of the report, for example on fhwa.dot.gov for a Federal Highway "
+        "Administration report. No copy known to work yet"
+    ),
+}
 
 # What a page says while it stands in for the document it should serve.
 PLACEHOLDER_PHRASES = (
@@ -148,19 +166,34 @@ def fetch_agency_page(paths: Paths, code: str, url: str) -> dict:
             "the PMC copy among the paper's open-access copies; only a `--doi` fetch lets a paper count as read. "
             "Nothing written."
         )
-    reading = _read(url)
+    reading = _read(url, may_redirect_to=is_agency_url)
     problem = reading.problem or _placeholder_problem(reading.text)
     if problem:
-        raise PipelineError(f"Could not read {url}: {problem}. Nothing written.")
+        raise PipelineError(f"Could not read {url}: {problem}.{_what_to_do(url, reading)} Nothing written.")
     return {**_save(paths, code, url, reading.text, doi=None), **reading.symbol_report()}
+
+
+def _what_to_do(url: str, reading: _Reading) -> str:
+    """What a failed agency read says next: the list a redirect's target is off, or what works instead of
+    a site known to refuse automated reads. Empty when there is nothing to add."""
+    target = urlsplit(reading.redirected_to)
+    if target.scheme in ("http", "https") and target.hostname:
+        return " " + not_on_agency_list(target.hostname)
+    blocking = _domain_of(urlsplit(url).hostname or "", BOT_BLOCKING_AGENCIES)
+    if reading.status == 403 and blocking:
+        return f" {blocking} refuses automated reads. Read a copy with `--url` instead: {BOT_BLOCKING_AGENCIES[blocking]}."
+    return ""
 
 
 def is_agency_url(url: str) -> bool:
     parts = urlsplit(url)
-    host = (parts.hostname or "").lower()
-    return parts.scheme in ("http", "https") and any(
-        host == domain or host.endswith("." + domain) for domain in AGENCY_DOMAINS
-    )
+    return parts.scheme in ("http", "https") and _domain_of(parts.hostname or "", AGENCY_DOMAINS) is not None
+
+
+def _domain_of(host: str, domains) -> str | None:
+    """The entry of `domains` that `host` is, or is under; None when there is none."""
+    host = host.lower()
+    return next((domain for domain in domains if host == domain or host.endswith("." + domain)), None)
 
 
 def not_on_agency_list(host: str) -> str:
@@ -182,6 +215,8 @@ class _Reading:
 
     text: str = ""
     problem: str = ""
+    status: int = 0  # the HTTP status of a reply that couldn't be read; 0 when there was none
+    redirected_to: str = ""  # where a redirect the read didn't follow pointed
     pdf: bool = False
     symbols_repaired: int = 0  # characters drawn in a symbol font, translated back (`SYMBOL_FONTS`)
 
@@ -192,13 +227,16 @@ class _Reading:
         }
 
 
-def _read(url: str) -> _Reading:
+def _read(url: str, may_redirect_to: Callable[[str], bool] | None = None) -> _Reading:
     try:
-        response = web.get(url)
+        response = web.get(url, may_redirect_to=may_redirect_to)
     except PipelineError as error:
         return _Reading(problem=str(error))
+    if target := web.redirect_target(response):  # `web.get` follows every redirect `may_redirect_to` allows
+        where = urlsplit(target).hostname or "an address that isn't on the web"
+        return _Reading(problem=f"it redirects to {where}, which wasn't followed", status=response.status, redirected_to=target)
     if not response.ok:
-        return _Reading(problem=f"HTTP {response.status}")
+        return _Reading(problem=f"HTTP {response.status}", status=response.status)
     repaired = 0
     pdf = response.content_type == "application/pdf" or response.body.startswith(b"%PDF")
     if pdf:

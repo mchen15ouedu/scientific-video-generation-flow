@@ -111,6 +111,27 @@ A paper with no open copy and no abstract can't be a Source, however well it fit
 
 Done when every Source you will cite has been read in full or judged from its abstract (for an agency publication, its summary), and no Source rests on a web summary alone.
 
+### Agency sites known to fail
+
+Some agency sites refuse automated reads, have moved, or have gone. `fetch --url` already handles three cases:
+
+- A redirect from https down to plain http is followed on https, on the same host. When the https address fails too, the error says so. Read another government site's copy (step 4).
+- A redirect to a host off the agency site list isn't followed, and the error names the host. Treat it as a refusal for that host (step 4).
+- A 403 from a site in `full_text.BOT_BLOCKING_AGENCIES` says what to read instead.
+
+The sites known to fail, from the first real-Idea test (2026-12-02):
+
+| Site | What fails | What to use instead |
+|---|---|---|
+| `fema.gov` | HTTP 403 on every page, even to a browser | A state agency's copy on its .gov site. P002 read Technical Bulletin 2 (2008) from Montana's, `prod-dnrc.mt.gov`. No copy of the 2025 edition was found. |
+| `tidesandcurrents.noaa.gov` (sea-level trend pages) | Redirects to plain http, which doesn't answer | `fetch --url` now follows it on https. For the data, the Graphics stage's `noaa-coops` provider reads `api.tidesandcurrents.noaa.gov`, which works. |
+| `rosap.ntl.bts.gov` | HTTP 403 | The issuing agency's own copy, for example on `fhwa.dot.gov` for a Federal Highway Administration report. No copy is known to work yet. |
+| `fpl.fs.usda.gov` | HTTP 502 | The same document on `research.fs.usda.gov` (Treesearch). P002 read the chapter there. |
+| `nca2023.globalchange.gov` | Gone: the name no longer resolves | No copy found yet. Look for the National Climate Assessment chapter on another agency's site, for example NOAA's library. |
+| `cordis.europa.eu` | HTTP 404 on the page tried | The project's current page on `cordis.europa.eu`, found with WebSearch. |
+
+When another agency site fails like this, say so in your report: the host, what failed, and any copy that worked. The creator adds it to this table.
+
 ## 5. Decide: Brief or Park
 
 Write a Brief only when 5 or more Sources from peer-reviewed papers or agency reports or datasets directly support an answer to the Question as asked. Otherwise Park it, with one line the creator can act on (for example "Only two studies measure this; too thin for a Master." or "The evidence answers a narrower question: why do Mississippi bends migrate?"):
