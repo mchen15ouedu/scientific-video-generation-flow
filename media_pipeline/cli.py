@@ -38,6 +38,9 @@ from media_pipeline.layout import LANDSCAPE, LAYOUTS
 from media_pipeline.paths import Paths, load_paths
 from media_pipeline.registry import Production, Registry
 
+# Every series provider's request fields, each a `research dataset` flag of the same name.
+DATASET_FIELDS = tuple(dict.fromkeys(field for name in datasets.SERIES_PROVIDERS for field in datasets.PROVIDERS[name].fields))
+
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
@@ -450,6 +453,25 @@ def _add_research_commands(commands) -> None:
     source.add_argument("--url", help="A government or intergovernmental agency page; never a paper")
     fetch.set_defaults(handler=_research_fetch)
 
+    dataset = steps.add_parser(
+        "dataset",
+        help="Fetch a dataset the Graphics stage can chart, log the fetch, and print as JSON its span, every gap, "
+        "the first and last 5-year means, the change, the trend, and checks of given sentences against them",
+    )
+    dataset.add_argument("code", help="Production code, such as P001")
+    dataset.add_argument("provider", help=f"The data provider: {', '.join(datasets.SERIES_PROVIDERS)}")
+    for field in DATASET_FIELDS:
+        dataset.add_argument(f"--{field}", type=float if field in ("latitude", "longitude") else str,
+                             help=_field_help(field))
+    dataset.add_argument("--aggregate", help="How to summarise the values, as a chart would: none (default), "
+                         "monthly-mean, annual-mean, annual-max or annual-total")
+    dataset.add_argument("--compare", nargs=2, action="append", metavar=("FROM", "TO"),
+                         help="A span to average (YYYY, YYYY-MM or YYYY-MM-DD); give it twice, for the two spans a "
+                         "finding compares. Default: the first and last 5 years")
+    dataset.add_argument("--check", action="append", metavar="SENTENCE",
+                         help="A sentence to check against the data, such as your draft finding; give it once per sentence")
+    dataset.set_defaults(handler=_research_dataset)
+
     write = steps.add_parser("write", help="Check a Research Brief JSON and write it into the Production Doc")
     write.add_argument("code", help="Production code, such as P001")
     write.add_argument("brief", help="Path to the Research Brief JSON file, or - for stdin")
@@ -582,6 +604,28 @@ def _research_fetch(args) -> int:
     else:
         _print_json(full_text.fetch_agency_page(paths, code, args.url))
     return 0
+
+
+def _research_dataset(args) -> int:
+    paths, production = _production(args.code)
+    request = {"provider": args.provider}
+    request.update({field: getattr(args, field) for field in DATASET_FIELDS if getattr(args, field) is not None})
+    spec = {"data": request}
+    if args.aggregate is not None:
+        spec["aggregate"] = args.aggregate
+    if args.compare:
+        spec["compare"] = [{"from": first, "to": last} for first, last in args.compare]
+    if args.check:
+        spec["check"] = args.check
+    _print_json(research.fetch_dataset(paths, production, spec))
+    return 0
+
+
+def _field_help(field: str) -> str:
+    """What a `research dataset` flag holds, for each provider that takes it."""
+    held = "; ".join(f"{name}: {provider.fields[field]}" for name, provider in datasets.PROVIDERS.items()
+                     if name in datasets.SERIES_PROVIDERS and field in provider.fields)
+    return f"{held}. Left out: the whole record the provider serves in one request" if field in ("start", "end") else held
 
 
 def _research_write(args) -> int:

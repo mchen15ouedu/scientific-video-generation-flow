@@ -83,10 +83,45 @@ C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline research lookup
 ```
 
 - OpenAlex is the main index; try 2 to 4 phrasings of each link of the chain. Crossref adds coverage. Semantic Scholar is often busy without a key: if it fails, carry on without it.
-- For agency reports and datasets (USGS, NOAA, NASA, EPA, Copernicus, WMO, IPCC and the like), use WebSearch with words from the Question, then read the page with `C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline research fetch P### --url <URL>`.
+- For agency reports and datasets (USGS, NOAA, NASA, EPA, Copernicus, WMO, IPCC and the like), use WebSearch with words from the Question, then read the page with `C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline research fetch P### --url <URL>`. For a measured record the Graphics stage can chart, see "Datasets for Graphics" below.
 - Note any recent news story or social post that makes the Question timely: it can be a News Peg.
 
 Done when each link of the chain has its shortlist of the most relevant candidates, or you know none answers it, favouring recent reviews, highly cited studies and agency syntheses that bear directly on it.
+
+### Datasets for Graphics
+
+A chart Shot is built only from a dataset an `agency-dataset` Source names. Without one, every chart Shot in the script falls back to a title card: P001's first Research Brief had 12 Sources and no dataset. So when a measured record bears on the Question (a tide gauge, a stream gauge, a temperature series), add it as a Source.
+
+Check each provider in `datasets.PROVIDERS` against the Question:
+
+| Provider | What it serves | The Source's citation or link names it by |
+|---|---|---|
+| `noaa-coops` | Monthly mean water levels at a NOAA tide gauge | the station's 7-digit ID, such as "station 8518750" |
+| `usgs-daily` | Daily values at a USGS monitoring location: streamflow, gage height, water temperature | the site number, such as "site 07289000" |
+| `ncei-cag` | NOAA Climate at a Glance: the global yearly temperature departure | "Climate at a Glance" |
+| `nasa-power` | NASA POWER daily estimates at a point: rain, air temperature, wind, sunlight | "NASA POWER" |
+| `usgs-wbd` | A basin's outline from the USGS Watershed Boundary Dataset, for a map | its HUC, or "Watershed Boundary Dataset" |
+
+For each series provider (all but `usgs-wbd`) that bears on the Question, find the station or site with WebSearch (the agency's page for it gives the ID), then fetch its data:
+
+```bash
+C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline research dataset P### noaa-coops --station 8518750 --aggregate annual-mean
+```
+
+- The flags are the provider's fields, which `research dataset --help` lists: `--station`, `--field` and `--datum` for `noaa-coops`; `--site`, `--parameter` and `--statistic` for `usgs-daily`; `--latitude`, `--longitude` and `--parameter` for `nasa-power`. Leave out `--start` and `--end` to get the whole record the provider serves in one request, up to today.
+- Give `--aggregate annual-mean` for monthly or daily values, as a chart of years plots them. `ncei-cag` is yearly already.
+- It prints the record's span (`coverage`: `first`, `last` and every `missing` stretch), the first and last 5 years' means, the `change` between them and the `trend_per_decade` (`summary`). It saves the data and logs the fetch beside the full text you read. A request with a problem is refused, naming each field to fix, and nothing is fetched.
+
+Add each dataset you fetched as an `agency-dataset` Source:
+
+- `link`: the agency's own page for it, such as the station's page.
+- `citation`: the station or site number, or the dataset's name, as the table says. Graphics charts only the dataset its Source names.
+- `full_text_read`: `true`, since you fetched its data.
+- `finding`: from the data `research dataset` printed, never from the page's description of the record. Check it as step 4's "Check each agency dataset against its data" says.
+
+`research write` and `research check` refuse an `agency-dataset` Source that names a station, a site or a dataset these providers serve until `research dataset` has fetched its data. A basin outline (`usgs-wbd`) is for maps: cite the Watershed Boundary Dataset with its HUC, and fetch nothing here.
+
+"None fits" is a valid end. Many Questions have no measured record behind them: P002, on seawater damage to buildings, has none. Then add no dataset, and don't force one. Done when each provider has its dataset fetched and added as a Source, or you know it doesn't bear on the Question.
 
 ### When an index is down
 
@@ -142,7 +177,7 @@ The sites known to fail, from the first real-Idea test (2026-12-02):
 | Site | What fails | What to use instead |
 |---|---|---|
 | `fema.gov` | HTTP 403 on every page, even to a browser | A state agency's copy on its .gov site. P002 read Technical Bulletin 2 (2008) from Montana's, `prod-dnrc.mt.gov`. No copy of the 2025 edition was found. |
-| `tidesandcurrents.noaa.gov` (sea-level trend pages) | Redirects to plain http, which doesn't answer | `fetch --url` now follows it on https. For the data, the Graphics stage's `noaa-coops` provider reads `api.tidesandcurrents.noaa.gov`, which works. |
+| `tidesandcurrents.noaa.gov` (sea-level trend pages) | Redirects to plain http, which doesn't answer | `fetch --url` now follows it on https. For the data, `research dataset P### noaa-coops --station <ID>` reads `api.tidesandcurrents.noaa.gov`, which works (step 3, "Datasets for Graphics"). |
 | `rosap.ntl.bts.gov` | HTTP 403 | The issuing agency's own copy, for example on `fhwa.dot.gov` for a Federal Highway Administration report. No copy is known to work yet. |
 | `fpl.fs.usda.gov` | HTTP 502 | The same document on `research.fs.usda.gov` (Treesearch). P002 read the chapter there. |
 | `nca2023.globalchange.gov` | Gone: the name no longer resolves | No copy found yet. Look for the National Climate Assessment chapter on another agency's site, for example NOAA's library. |
@@ -152,16 +187,13 @@ When another agency site fails like this, say so in your report: the host, what 
 
 ### Check each agency dataset against its data
 
-An agency's page describes its record ("measured every month since 1856"), but the data may have gaps. For every `agency-dataset` Source a Graphics provider serves (`noaa-coops` tide gauges, `usgs-daily` monitoring locations, `ncei-cag` Climate at a Glance, `nasa-power`), fetch the data and check your draft `finding` against it before you write the brief:
+An agency's page describes its record ("measured every month since 1856"), but the data may have gaps. For every `agency-dataset` Source a Graphics provider serves (`noaa-coops` tide gauges, `usgs-daily` monitoring locations, `ncei-cag` Climate at a Glance, `nasa-power`), check your draft `finding` against its data before you write the brief. Run the same `research dataset` as in step 3, "Datasets for Graphics", with the finding to check:
 
 ```bash
-C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline graphics probe P### - <<'EOF'
-{"data": {"provider": "noaa-coops", "station": "8518750", "start": "1856", "end": "2025"},
- "aggregate": "annual-mean", "check": ["<your draft finding>"]}
-EOF
+C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline research dataset P### noaa-coops --station 8518750 --aggregate annual-mean --check "<your draft finding>"
 ```
 
-A request with a problem is refused, naming the fields it needs. It prints the data's `coverage` (first and last period, every `missing` stretch), `summary` values (the first and last 5 years' means, the `change`, the trend; add `"compare"` with two `{"from", "to"}` spans for the years your finding names), and `checks` of your finding. Write the finding from the data: its real span, any long gap, and numbers the `summary` gives within their rounding. Done when no `checks` entry flags the finding and each of its numbers `matches`.
+A request with a problem is refused, naming the fields it needs. It prints the data's `coverage` (first and last period, every `missing` stretch), `summary` values (the first and last 5 years' means, the `change`, the trend; give `--compare FROM TO` twice for the years your finding names), and `checks` of your finding. Each run logs its fetch again, in place of the last one of the same data. Write the finding from the data: its real span, any long gap, and numbers the `summary` gives within their rounding. Done when no `checks` entry flags the finding and each of its numbers `matches`.
 
 ## 5. Decide: Brief or Park
 
@@ -220,7 +252,7 @@ EOF
 
 Field rules (the CLI enforces them):
 
-- **sources**: 5 to 15, with IDs `S1`, `S2`, ... in order. `type` is `paper`, `agency-report` or `agency-dataset`. A paper needs its `doi` (its link is made from it); an agency Source needs a `link` on the agency's own site (a government or intergovernmental agency's address; any other site is refused). `open_access` is OpenAlex's word for a paper (`gold`, `diamond`, `green`, `hybrid`, `bronze`, `closed`; it must match `lookup`), or `public` for an agency publication. An open paper needs `oa_url`. `full_text_read` is `true` only for a Source you saved with `research fetch`.
+- **sources**: 5 to 15, with IDs `S1`, `S2`, ... in order. `type` is `paper`, `agency-report` or `agency-dataset`. A paper needs its `doi` (its link is made from it); an agency Source needs a `link` on the agency's own site (a government or intergovernmental agency's address; any other site is refused). `open_access` is OpenAlex's word for a paper (`gold`, `diamond`, `green`, `hybrid`, `bronze`, `closed`; it must match `lookup`), or `public` for an agency publication. An open paper needs `oa_url`. `full_text_read` is `true` only for a Source you saved with `research fetch`, or an `agency-dataset` whose data `research dataset` fetched.
 - **oa_url** of an agency Source: only when you read another government site's copy (step 4). Then set `oa_url` to the copy you read and keep `link` on the agency's own page. It must be an http or https address.
 - **citation** of an `agency-dataset`: no retrieval or access date ("data retrieved 2026-12-02", "accessed 2 December 2026"). Graphics prints the day it fetches the data on the graphic's source line, so a date in the citation would show a second, older one.
 - **finding**: one plain-language sentence a 9th grader follows, numbers rounded and with units.

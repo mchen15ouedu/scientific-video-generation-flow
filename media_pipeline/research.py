@@ -9,13 +9,22 @@ still waiting for it; `write_brief` refuses, naming each paper OpenAlex couldn't
 
 Research run again before Script Approval removes a Timed Script written from the
 old research, so a stale script is never approved or recorded against the new brief.
+
+Datasets for Graphics: `fetch_dataset` fetches a series the Graphics stage can chart
+(`datasets`), reports on it as `graphics probe` does (`graphics.probe_report`: its span,
+every gap, the first and last 5-year means, the change and the trend), saves the data
+beside the full text and logs the fetch. `write_brief` needs that logged fetch behind an
+`agency-dataset` Source a provider serves, so its finding rests on the data, not on the
+station's web page.
 """
 
 from __future__ import annotations
 
 import json
+import re
+from datetime import date
 
-from media_pipeline import full_text, research_brief, scholarly
+from media_pipeline import datasets, full_text, graphics, research_brief, scholarly
 from media_pipeline.clock import now
 from media_pipeline.creator_papers import read_creator_papers
 from media_pipeline.errors import PipelineError
@@ -26,6 +35,7 @@ from media_pipeline.registry import Production, Registry
 
 SECTION = "Research Brief"
 SCRIPT_SECTION = "Timed Script"
+FIRST_YEAR = {"ncei-cag": 1850, "nasa-power": 1981}  # year: the first each provider serves (`datasets._range_problems`)
 
 
 def own_papers(paths: Paths) -> dict:
@@ -34,6 +44,55 @@ def own_papers(paths: Paths) -> dict:
     papers = scholarly.openalex_works_by_doi(dois) if dois else []
     found = {paper["doi"] for paper in papers}
     return {"papers": papers, "not_found": [doi for doi in dois if doi not in found], "not_dois": not_dois}
+
+
+def fetch_dataset(paths: Paths, production: Production, spec) -> dict:
+    """Fetch the series a probe spec asks for (`graphics.probe_problems`), save its data in the
+    Production's research folder, log the fetch, and return `graphics.probe_report` on it with the
+    saved `data_file`. A request without `start` or `end` asks for the whole record (`_whole_record`).
+    A request with any problem fetches and writes nothing."""
+    if isinstance(spec, dict) and isinstance(spec.get("data"), dict):
+        spec = {**spec, "data": _whole_record(spec["data"], date.fromisoformat(now()[:10]))}
+    problems = graphics.probe_problems(spec, "research dataset")
+    if problems:
+        raise PipelineError(
+            "The dataset request can't be run:\n  - " + "\n  - ".join(problems) + "\nNothing fetched or written."
+        )
+    request = spec["data"]
+    found = datasets.fetch_series(request)
+    report = graphics.probe_report(spec, found)
+    series = found.data
+    data_file = paths.research_dir(production.code) / f"{_data_file_name(request)}.json"
+    write_text_atomic(data_file, json.dumps({
+        "provider": request["provider"], "request": request, "url": found.url, "retrieved": found.retrieved,
+        "unit": series.unit, "step": series.step, "notes": series.notes, "points": [list(point) for point in series.points],
+    }, ensure_ascii=False) + "\n")
+    full_text.log_copy(paths, production.code, {
+        "url": found.url, "data_file": str(data_file), "values": len(series.points), "at": found.retrieved,
+        "dataset": {"provider": request["provider"], "request": request, "name": report["dataset"],
+                    "aggregate": report["aggregate"], "coverage": report["coverage"], "summary": report["summary"]},
+    })
+    return {"production": production.code, **report, "data_file": str(data_file)}
+
+
+def _whole_record(request: dict, today: date) -> dict:
+    """A series request with a missing `end` set to today (the last whole year for `ncei-cag`, whose
+    values are annual) and a missing `start` set as far back as the provider serves in one request."""
+    name = request.get("provider")
+    if name not in datasets.SERIES_PROVIDERS or ("start" in request and "end" in request):
+        return request
+    yearly = datasets.PROVIDERS[name].step != "day"  # asked by year: "YYYY"
+    end = request.get("end") or (str(today.year - (name == "ncei-cag")) if yearly else today.isoformat())
+    if "start" in request or not re.fullmatch(r"\d{4}", str(end)[:4]):
+        return {**request, "end": end}
+    first = max(int(str(end)[:4]) - datasets.MAX_YEARS[name] + 1, FIRST_YEAR.get(name, 0))
+    return {**request, "start": f"{first:04d}" if yearly else f"{first:04d}-01-01", "end": end}
+
+
+def _data_file_name(request: dict) -> str:
+    """"dataset-noaa-coops-8518750-msl-1990-2019": the provider, then each field's value in the provider's order."""
+    values = [str(request[key]) for key in datasets.PROVIDERS[request["provider"]].fields if key in request]
+    return re.sub(r"[^a-z0-9.]+", "-", "-".join(["dataset", request["provider"], *values]).lower()).strip("-")[:100]
 
 
 def write_brief(paths: Paths, production: Production, brief) -> dict:
