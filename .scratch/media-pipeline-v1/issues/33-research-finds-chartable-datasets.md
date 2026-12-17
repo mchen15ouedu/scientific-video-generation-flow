@@ -44,3 +44,4 @@
     - `research write` and `research check` refuse The Battery as S6 until its data is fetched, then write it, shown as read. A fetch of another station doesn't back it. Each provider spots the dataset a Source names (a USGS site in the citation or in the link, Climate at a Glance, NASA POWER). An NCEI accession, a USGS data release and another agency's station need no fetch.
     - `tests/graphics_samples.py`: `graphics_ready_p001` logs a fetch, through `full_text.log_copy`, for each series its brief's agency datasets name, so the graphics, reopen and graphics-Master tests keep writing their briefs without extra requests to the fake web.
   - **Seams tested:** the `research dataset`, `research write` and `research check` commands, through `workspace.run`.
+  - the fast suite: 823 passed, after merging the integration tip 02dbe11 (spec 45)
