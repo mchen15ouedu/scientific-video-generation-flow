@@ -12,6 +12,9 @@ its Segment's title card, flagged for Release Approval.
 The Master ends on the Sources card (`sources_card`, spec 40): every Source in the Research
 Brief, held the brand's `hold_seconds` a page, its stills rendered in 16:9 and 9:16 and
 linked in the doc so the creator sees them before Release Approval.
+A track shorter than the Master loops up to its ending fade, each repeat crossfading into the
+next (`audio.level_music`, spec 46); `plan` says how long the track is, how many times it plays,
+and suggests a track as long as the Master when it would play more than twice.
 Media goes in `<data>/productions/P###/master/`, outside OneDrive. `plan` says what
 `render` would make, with the same flags.
 """
@@ -19,6 +22,7 @@ Media goes in `<data>/productions/P###/master/`, outside OneDrive. `plan` says w
 from __future__ import annotations
 
 import json
+import math
 import shutil
 from pathlib import Path
 
@@ -36,6 +40,7 @@ AFTER = "Narration"
 SCHEMA_VERSION = 1
 DEFAULT_CONCURRENCY = 4  # Chrome tabs rendering at once: the main lever on memory
 CARD_STILLS = "sources-card"  # the Sources card's stills, a folder in the Master's
+MOST_REPEATS = 2  # times a track may play in a Master before plan suggests a longer one
 
 
 def music_track(paths: Paths, code: str) -> Path | None:
@@ -66,12 +71,14 @@ def plan(paths: Paths, production: Production) -> dict:
     music = music_track(paths, code)
     card = brand.title_card(paths.brand)
     sources = master_sources_card(paths, code)
+    seconds = timeline.master_seconds(narration, sources["seconds"])
     return {
         "code": code,
-        "seconds": timeline.master_seconds(narration, sources["seconds"]),
+        "seconds": seconds,
         "limits": [timeline.MIN_SECONDS, timeline.MAX_SECONDS],
         "music": music.name if music else None,
         "music_drop": str(paths.music_drop),
+        "music_loop": music_loop(music, seconds) if music else None,
         "style": card["style"],
         "segments": [{"id": part["id"], "title": part["title"], "seconds": part["seconds"]}
                      for part in narration["segments"]],
@@ -79,6 +86,19 @@ def plan(paths: Paths, production: Production) -> dict:
         "flags": length_flags(script, narration, sources["seconds"]),
         "graphics": graphics.coverage(paths, code, script),
     }
+
+
+def music_loop(music: Path, seconds: float) -> dict:
+    """What plan says of the track under a Master of `seconds`: its length, the part of it that loops
+    (up to its ending fade), how many times it plays, and a suggestion when that is more than twice."""
+    track = audio.music_loop(music)
+    plays = round(audio.repeats(track, seconds), 1)
+    suggestion = None
+    if plays > MOST_REPEATS:
+        suggestion = (f"{music.name} plays {plays:.1f} times in the {mmss(seconds)} Master. A track at least "
+                      f"{mmss(math.ceil(seconds))} long would play once.")
+    return {"seconds": round(track["seconds"], 1), "loop_seconds": round(track["loop_end"], 1), "repeats": plays,
+            "suggestion": suggestion}
 
 
 def master_sources_card(paths: Paths, code: str) -> dict:

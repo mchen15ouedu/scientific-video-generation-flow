@@ -4,6 +4,7 @@ Timed Script and the Narration, and hands it to Remotion with the music and the 
 Remotion and ffmpeg are faked at their doors (tests/fake_render.py, tests/fake_narration.py).
 """
 
+import math
 import os
 from pathlib import Path
 
@@ -23,6 +24,7 @@ from master_samples import (
 from narration_samples import approved_p001, drop, read_everything
 from samples import doc_of
 
+from media_pipeline.clock import mmss
 from media_pipeline.errors import PipelineError
 
 SEGMENTS = [f"seg{n}" for n in range(1, 8)]
@@ -139,6 +141,61 @@ def test_the_music_is_levelled_to_the_masters_length(workspace, narrated, render
     assert render_tools.levelled[-1]["seconds"] == pytest.approx(out["seconds"])
     assert "music.wav" in render_tools.renders[-1]["public"]
     assert render_tools.timeline["music"]["file"] == "music.wav"
+
+
+# A track shorter than the Master loops up to its ending fade, each repeat crossfading 3 s into the
+# next (spec 46; the seams are checked with real ffmpeg in test_narration_ffmpeg.py).
+
+
+def test_plan_says_how_long_the_track_is_and_that_one_as_long_as_the_master_plays_once(
+    workspace, narrated, render_tools
+):
+    seconds = workspace.run("render", "plan", "P001").json()["seconds"]
+    render_tools.tracks["P001-calm-river.mp3"] = {"seconds": 600.0, "loop_end": 590.5}
+
+    plan = workspace.run("render", "plan", "P001").json()
+
+    assert seconds < 600
+    assert plan["music_loop"] == {"seconds": 600.0, "loop_seconds": 590.5, "repeats": 1.0, "suggestion": None}
+
+
+def test_plan_says_a_shorter_track_loops_up_to_its_fade_and_how_many_times_it_plays(
+    workspace, narrated, render_tools
+):
+    seconds = workspace.run("render", "plan", "P001").json()["seconds"]
+    loop = (seconds + 3.0) / 2  # the first play runs to the fade; the repeat adds the loop less the crossfade
+    render_tools.tracks["P001-calm-river.mp3"] = {"seconds": loop + 8.0, "loop_end": loop}
+
+    plan = workspace.run("render", "plan", "P001").json()
+
+    assert plan["music_loop"]["seconds"] == pytest.approx(loop + 8.0, abs=0.05)
+    assert plan["music_loop"]["loop_seconds"] == pytest.approx(loop, abs=0.05)
+    assert plan["music_loop"]["repeats"] == 2.0
+    assert plan["music_loop"]["suggestion"] is None  # twice is fine
+
+
+def test_plan_suggests_a_track_as_long_as_the_master_when_it_would_repeat_more_than_twice(
+    workspace, narrated, render_tools
+):
+    seconds = workspace.run("render", "plan", "P001").json()["seconds"]
+    loop = (seconds + 6.0) / 3  # three plays, each repeat less the 3-s crossfade
+    render_tools.tracks["P001-calm-river.mp3"] = {"seconds": loop + 8.0, "loop_end": loop}
+
+    plan = workspace.run("render", "plan", "P001").json()
+
+    assert plan["music_loop"]["repeats"] == 3.0
+    suggestion = plan["music_loop"]["suggestion"]
+    assert "P001-calm-river.mp3" in suggestion and "3.0 times" in suggestion
+    assert f"at least {mmss(math.ceil(seconds))} long" in suggestion
+    assert plan["flags"] == length_flags(plan["flags"])  # advice, not something for Release Approval
+
+
+def test_plan_without_music_says_nothing_of_a_loop(workspace, openalex, narration_tools, render_tools):
+    narrated_p001(workspace, openalex, narration_tools)
+
+    plan = workspace.run("render", "plan", "P001").json()
+
+    assert plan["music"] is None and plan["music_loop"] is None
 
 
 def test_the_music_sits_18_db_down_on_every_word_the_creator_speaks(workspace, narrated, render_tools):
