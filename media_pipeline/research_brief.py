@@ -3,6 +3,13 @@
 Claude writes the brief as JSON (fields in `FIELDS`; see README.md, "Research
 Brief"). `check` lists every rule it breaks; `render` turns a brief that passed
 into the Production Doc's `## Research Brief` body.
+
+The question chain (`chain`) is the ordered list of sub-questions research plans
+before it searches: what it would take, the mechanism, a viewer's objections, the
+consequences, and each hypothesis the creator wrote in the Idea. Each link names the
+Source IDs that answer it, or says no Source was found, which the doc lists as a limit.
+A hypothesis link also carries its verdict, shown near the top of the doc. A new kind
+of link is one entry in `CHAIN_KINDS`.
 """
 
 from __future__ import annotations
@@ -18,8 +25,12 @@ from media_pipeline.scholarly import OPEN_ACCESS_UNKNOWN, normalize_doi
 # The brief's JSON fields: name -> (required, JSON type).
 FIELDS = {
     "brief": {
-        "sources": (True, list), "claims": (True, list), "evidence_gaps": (True, dict),
+        "sources": (True, list), "chain": (True, list), "claims": (True, list), "evidence_gaps": (True, dict),
         "news_pegs": (False, list), "creator_papers": (False, list),
+    },
+    "chain link": {
+        "question": (True, str), "kind": (True, str), "sources": (True, list), "no_source_found": (False, bool),
+        "verdict": (False, str),
     },
     "source": {
         "id": (True, str), "type": (True, str), "citation": (True, str), "doi": (False, str),
@@ -34,6 +45,7 @@ FIELDS = {
 JSON_TYPE_WORDS = {str: "text", bool: "true or false", list: "a list", dict: "a JSON object"}
 
 MIN_SOURCES, MAX_SOURCES = 5, 15
+MIN_CHAIN = 2  # links: a chain of questions has at least two
 TYPE_LABELS = {"paper": "Paper", "agency-report": "Agency report", "agency-dataset": "Agency dataset"}
 PAPER_ACCESS = ("gold", "diamond", "green", "hybrid", "bronze", "closed")  # OpenAlex's oa_status words
 AGENCY_ACCESS = (*PAPER_ACCESS, "public")
@@ -53,6 +65,16 @@ NEWS_DOMAINS = (
     "yahoo.com", "sciencedaily.com", "phys.org", "eurekalert.org", "newsweek.com", "time.com",
 )
 NOT_READ = "Full text not read; finding from the abstract or summary."
+# The kinds of link in the question chain -> how the doc labels one.
+CHAIN_KINDS = {
+    "condition": "what it would take",
+    "mechanism": "the mechanism",
+    "objection": "a viewer's objection",
+    "consequence": "a consequence",
+    "hypothesis": "your hypothesis",
+}
+# A hypothesis link's verdict -> how the doc shows it. Untested means no Source found.
+VERDICTS = {"supported": "Supported", "contradicted": "Contradicted", "untested": "Untested"}
 
 
 def check(brief, *, creator_dois: list[str], fetched: list[dict], look_up_papers) -> list[str]:
@@ -83,6 +105,7 @@ def check(brief, *, creator_dois: list[str], fetched: list[dict], look_up_papers
         if indexed is not None:
             found += _index_problems(source, indexed)
     pegs = brief.get("news_pegs", [])
+    found += _chain_problems(brief["chain"], set(ids), {peg["id"] for peg in pegs})
     found += _claim_problems(brief["claims"], set(ids), {peg["id"] for peg in pegs})
     found += _gap_problems(brief["evidence_gaps"])
     found += _peg_problems(pegs)
@@ -99,7 +122,7 @@ def _shape_problems(brief) -> list[str]:
     found = _field_problems(brief, "brief", "")
     if found:
         return found
-    for key, kind in (("sources", "source"), ("claims", "claim"), ("news_pegs", "news peg"),
+    for key, kind in (("sources", "source"), ("chain", "chain link"), ("claims", "claim"), ("news_pegs", "news peg"),
                       ("creator_papers", "creator paper")):
         for n, item in enumerate(brief.get(key, []), 1):
             where = f"{kind} {n}"
@@ -109,7 +132,7 @@ def _shape_problems(brief) -> list[str]:
             if kind == "source" and isinstance(item.get("id"), str):
                 where = item["id"]
             found += _field_problems(item, kind, where)
-            if kind == "claim" and isinstance(item.get("sources"), list):
+            if kind in ("claim", "chain link") and isinstance(item.get("sources"), list):
                 if not all(isinstance(cite, str) for cite in item["sources"]):
                     found.append(f'{where}: \'sources\' must list Source IDs as text, such as "S1".')
     gaps = brief["evidence_gaps"]
@@ -279,7 +302,55 @@ def _not_fetched_problem(source: dict) -> str:
     )
 
 
-# Claims, What the evidence doesn't say, News Pegs, the creator's papers.
+# The question chain, claims, What the evidence doesn't say, News Pegs, the creator's papers.
+
+
+def _chain_problems(chain: list[dict], source_ids: set[str], peg_ids: set[str]) -> list[str]:
+    """Each sub-question is a question of a known kind, answered by Sources or marked as having none."""
+    found = []
+    if len(chain) < MIN_CHAIN:
+        found.append(
+            f"The question chain has {len(chain)} link{'s' if len(chain) != 1 else ''}; plan at least {MIN_CHAIN} "
+            "sub-questions before searching (the research skill, step 3)."
+        )
+    for number, link in enumerate(chain, 1):
+        where = f"chain link {number}"
+        question = link["question"]
+        if not (_one_line(question) and question.strip().endswith("?")):
+            found.append(f"{where}: question must be one line ending in '?'.")
+        if link["kind"] not in CHAIN_KINDS:
+            found.append(f"{where}: kind {link['kind']!r} is not a kind of link; use one of {', '.join(CHAIN_KINDS)}.")
+        for cite in link["sources"]:
+            if cite in peg_ids:
+                found.append(f"{where} cites {cite}, a News Peg. A News Peg never answers a question.")
+            elif cite not in source_ids:
+                found.append(f"{where} cites {cite}, which is not a Source in this brief.")
+        no_source = link.get("no_source_found", False)
+        if not link["sources"] and not no_source:
+            found.append(
+                f"{where} ({question.strip()!r}) has no Source IDs. List the Sources that answer it, or set "
+                "no_source_found to true when none was found: it becomes a limit."
+            )
+        elif link["sources"] and no_source:
+            found.append(f"{where} lists Sources and sets no_source_found; give one or the other, not both.")
+        found += _verdict_problems(link, where)
+    return found
+
+
+def _verdict_problems(link: dict, where: str) -> list[str]:
+    """A hypothesis link has a verdict: supported or contradicted by its Sources, or untested with none."""
+    verdict = link.get("verdict")
+    if link["kind"] != "hypothesis":
+        return [] if verdict is None else [f"{where}: only a hypothesis link has a verdict; leave it out."]
+    if verdict not in VERDICTS:
+        given = "has no verdict" if verdict is None else f"has verdict {verdict!r}"
+        return [f"{where} is a hypothesis and {given}; give one of {', '.join(VERDICTS)}."]
+    if verdict == "untested" and link["sources"]:
+        return [f"{where}: an untested hypothesis has no Source that tests it; list none and set no_source_found, "
+                "or give the verdict its Sources support."]
+    if verdict != "untested" and not link["sources"]:
+        return [f"{where}: a {verdict} hypothesis needs the Source IDs that show it; with none, it is untested."]
+    return []
 
 
 def _claim_problems(claims: list[dict], source_ids: set[str], peg_ids: set[str]) -> list[str]:
@@ -403,6 +474,8 @@ def render(brief: dict, at: str) -> str:
         "",
         _creator_line(creator_entries),
         "",
+        *_hypothesis_lines(brief["chain"]),
+        *_chain_lines(brief["chain"]),
         "### Sources",
         "",
     ]
@@ -421,7 +494,10 @@ def render(brief: dict, at: str) -> str:
         lines.append(f"| {number} | {cell(claim['claim'])} | {', '.join(claim['sources'])} |")
     lines.append("")
 
-    gaps = brief["evidence_gaps"]
+    gaps = dict(brief["evidence_gaps"])
+    gaps["limits"] = gaps["limits"] + [
+        f"No Source found: {link['question']}" for link in brief["chain"] if link.get("no_source_found")
+    ]
     lines += ["### What the evidence doesn't say", ""]
     for key, label, empty in (
         ("limits", "Limits", None),
@@ -438,6 +514,33 @@ def render(brief: dict, at: str) -> str:
         f"- **{peg['id']}** · News Peg · {peg['title']}. {peg['outlet']}, {peg['date']}. {peg['url']}" for peg in pegs
     ] or ["_None._"]
     return "\n".join(lines).rstrip() + "\n"
+
+
+def _hypothesis_lines(chain: list[dict]) -> list[str]:
+    """The creator's hypotheses with their verdicts, first in the brief so they see them before the script."""
+    lines = ["### Your hypotheses", ""]
+    tested = [link for link in chain if link["kind"] == "hypothesis"]
+    if not tested:
+        return [*lines, "_Your Idea states no hypothesis to test._", ""]
+    lines += ["_Each hypothesis in your Idea, tested against the Sources before the script._", ""]
+    for link in tested:
+        evidence = f"Sources: {', '.join(link['sources'])}." if link["sources"] else "No Source found."
+        lines.append(f"- **{VERDICTS[link['verdict']]}.** {link['question']} _{evidence}_")
+    return [*lines, ""]
+
+
+def _chain_lines(chain: list[dict]) -> list[str]:
+    """The question chain, each link with its kind and the Sources that answer it."""
+    lines = [
+        "### The question chain",
+        "",
+        "_Planned before searching: each sub-question, in order, with the Sources that answer it._",
+        "",
+    ]
+    for number, link in enumerate(chain, 1):
+        answered = ", ".join(link["sources"]) or "no Source found"
+        lines.append(f"{number}. {link['question']} _({CHAIN_KINDS[link['kind']]}; {answered})_")
+    return [*lines, ""]
 
 
 def source_link(source: dict) -> str:

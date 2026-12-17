@@ -121,6 +121,25 @@ def test_the_uncertainty_rule_asks_that_facts_and_hypotheses_always_sound_differ
     assert "a marked hypothesis" in uncertainty
 
 
+def test_the_structure_rule_tells_the_evidence_as_a_chain_of_questions_after_a_stakes_first_opening(workspace):
+    structure = gate(workspace)["rules"]["## Structure"]
+
+    assert "the stakes, then the Question" in structure and "about 75 words" in structure
+    assert "the short answer within 30 s" in structure
+    assert "evidence Segments form a chain of questions" in structure
+    assert "each title is a question that follows from the previous answer" in structure
+    assert "its first line asks it" in structure and "answers it with Sources" in structure
+    assert "ends on a marked conjecture (\"Our conjecture: ...\")" in structure
+    assert not structure.startswith("the opening Question")  # the creator's decision of 2026-12-16: stakes first
+
+
+def test_the_uncertainty_rule_marks_each_conjecture_and_rests_it_on_sources(workspace):
+    uncertainty = gate(workspace)["rules"]["## Uncertainty"]
+
+    assert "a conjecture is marked as one (\"Our conjecture: ...\")" in uncertainty
+    assert "names the Sources it rests on" in uncertainty
+
+
 def test_without_a_style_guide_the_gate_says_one_must_be_drafted_and_approval_is_refused(workspace):
     approval = workspace.run("approve-style-guide")
 

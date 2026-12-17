@@ -52,6 +52,10 @@ _Avoid_: Reference, material (a citation is how a Source is shown, not the Sourc
 A news story or social-media post that makes a video timely. It is never used to support a factual claim.
 _Avoid_: Hook Source, Source (when meaning news)
 
+**Question Chain**:
+The ordered sub-questions research plans from a Question before it searches: what it would take, the mechanism, the objections a viewer would raise, the consequences, and each hypothesis the creator wrote in the Idea. Each link names the Sources that answer it, or says none was found. The Master's evidence Segments tell it, one question each.
+_Avoid_: Outline, research plan, Thread (a Thread links Productions)
+
 ### Scripting
 
 **Timed Script**:
@@ -65,6 +69,10 @@ _Avoid_: Tone guide, brand voice
 **Segment**:
 A continuous stretch of a Timed Script that makes one point. It carries its own narration text, visual direction and Source IDs. Shorts are built from Segments.
 _Avoid_: Scene, section, chapter, beat
+
+**Conjecture**:
+A step a Timed Script takes beyond its Sources that the evidence supports but doesn't prove, said as one ("Our conjecture: ...") with the Source IDs it rests on. Each evidence Segment ends on one.
+_Avoid_: Speculation, theory
 
 **Narration**:
 The creator's own recorded voice reading a Timed Script. Never synthetic.

@@ -95,7 +95,7 @@ def test_shots_without_a_9_16_layout_fall_back_to_9_16_title_cards_with_their_se
     short3 = renders["short3"]["timeline"]
     # seg5's two Shots (an AI clip, then stock) have no 9:16 layout yet: one card holds through both
     assert [(v["title"], v["shots"]) for v in short3["visuals"][1:]] == [
-        ("Loops that cut themselves off", ["seg5.shot1", "seg5.shot2"])
+        ("Why do loops cut themselves off?", ["seg5.shot1", "seg5.shot2"])
     ]
     assert short1["title_card"]["style"] == "Plain" and short1["title_card"]["portrait"]["title_box"]["w"] == 0.78
 
