@@ -98,7 +98,7 @@ def test_the_gate_lists_the_rules_a_draft_must_cover(workspace):
 
     assert list(rules) == [
         "## Voice", "## Reading level", "## Analogies", "## Numbers", "## No clickbait", "## Uncertainty",
-        "## Closing takeaway", "## Structure",
+        "## Reveal", "## Closing takeaway", "## Structure",
     ]
     assert "9th-grade" in rules["## Reading level"]
     assert "within 30 s" in rules["## Structure"]
@@ -131,6 +131,17 @@ def test_the_structure_rule_tells_the_evidence_as_a_chain_of_questions_after_a_s
     assert "its first line asks it" in structure and "answers it with Sources" in structure
     assert "ends on a marked conjecture (\"Our conjecture: ...\")" in structure
     assert not structure.startswith("the opening Question")  # the creator's decision of 2026-12-16: stakes first
+
+
+def test_the_reveal_rule_flips_one_belief_a_viewer_holds_and_closes_on_the_correction(workspace):
+    reveal = gate(workspace)["rules"]["## Reveal"]
+
+    assert "every video flips one belief a viewer likely holds" in reveal
+    assert "the viewer's own assumption (\"you'd think\")" in reveal
+    assert "never \"most people think\" unless a survey is its Source" in reveal
+    assert "set it up early, often in the opening scene" in reveal
+    assert "its own short beat with a callback" in reveal and "at the evidence's own size" in reveal
+    assert "close on it as the takeaway a viewer would repeat to a friend" in reveal
 
 
 def test_the_uncertainty_rule_marks_each_conjecture_and_rests_it_on_sources(workspace):

@@ -208,6 +208,42 @@ def test_the_style_guide_skill_drafts_the_chain_rule():
     assert "stakes" in step
 
 
+def test_the_research_skill_looks_for_the_reveal_as_a_link_of_the_chain():
+    step = research_step(3)
+
+    assert "what does everyone assume here, and is it right?" in step and "(`reveal`)" in step
+    assert "a belief a general viewer likely holds" in step and "not the creator's own hypothesis" in step
+    assert "which process applies to this place" in step
+
+
+def test_the_research_skill_writes_the_reveal_at_the_evidences_own_size_or_says_why_none_was_found():
+    step = research_step(6)
+
+    assert '"kind": "reveal"' in step and "**Reveal link**" in step
+    assert "`belief`" in step and "`correction`" in step and "`no_reveal`" in step
+    assert "doesn't overshoot its Sources" in step and '"about half of it is the land sinking"' in step
+
+
+def test_the_research_skill_leaves_going_ahead_without_a_reveal_to_the_creator():
+    step = research_step(7)
+
+    assert "the Reveal" in step and "whether to go ahead without one" in step
+
+
+def test_the_script_skill_lands_the_reveal_calls_back_to_it_and_builds_a_short_on_it():
+    step = skill_step("script", 4)
+
+    assert '"reveal": true' in step and "**reveal**" in step
+    assert "\"you'd think\"" in step and "\"most people think\"" in step
+    assert "closing Segment" in step and "Hook" in step and "refused" in step
+
+
+def test_the_style_guide_skill_drafts_the_reveal_rule():
+    step = skill_step("style-guide", 3)
+
+    assert "Reveal" in step and "you'd think" in step and "callback" in step
+
+
 def cli_commands_used_by_skills():
     for skill_md in sorted(SKILLS.glob("*/SKILL.md")):
         text = skill_md.read_text(encoding="utf-8")

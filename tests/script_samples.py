@@ -37,9 +37,15 @@ Facts and hypotheses always sound different: a fact is said plainly with its Sou
 gets a marker ("some researchers think"). A conjecture says so ("Our conjecture: ...") and names
 the Sources it rests on. Say "we don't know yet" when we don't.
 
+## Reveal
+
+Every video flips one belief a viewer likely holds: "you'd think" it, never "most people think" it
+without a survey. Set it up early, land the correction in its own short beat with a callback, as big
+as the evidence says.
+
 ## Closing takeaway
 
-End with one takeaway the viewer can repeat to a friend.
+Close on the Reveal: the one takeaway the viewer can repeat to a friend.
 
 ## Structure
 
@@ -72,6 +78,11 @@ def conjecture(text: str, *sources: str) -> dict:
     return {"text": text, "factual": False, "conjecture": True, "sources": list(sources)}
 
 
+def reveal(text: str, *sources: str) -> dict:
+    """A Reveal line: the evidence's correction of the belief a viewer likely holds, with its Sources."""
+    return {"text": text, "factual": True, "reveal": True, "sources": list(sources)}
+
+
 def filler(count: int, start: int = 1) -> list[dict]:
     """Sourced 12-word lines that pad an evidence Segment to a realistic length."""
     return [
@@ -86,6 +97,8 @@ def valid_script() -> dict:
     734 words: 4:53.6 at 150 words/min. The Question and short answer are 72 words
     (0:28.8). The AI Shot covers 51 words (20.4 s). The evidence Segments form a chain of
     questions: each title asks one, and each ends on a marked conjecture with its Sources.
+    The short answer lands the Reveal (bends grow on their own; nothing is in the river's way),
+    the closing Segment calls back to it, and Short 1 opens on it as its Hook.
     """
     return {
         "segments": [
@@ -104,7 +117,7 @@ def valid_script() -> dict:
                     line("Water runs fastest on the outside of a bend, so it wears that bank away "
                          "while sand piles up on the inside.", "S4"),
                     line("Over the years, each bend grows and creeps sideways.", "S1"),
-                    line("So a river bends because every bend keeps making itself bigger.", "S1", "S4"),
+                    reveal("So a river bends because every bend keeps making itself bigger.", "S1", "S4"),
                 ],
                 "shots": [{"kind": "diagram",
                            "direction": "Animated cross-section of a bend: fast water outside, sand settling inside."}],
@@ -175,7 +188,8 @@ def valid_script() -> dict:
             {
                 "id": "seg7", "role": "follow-up-tease", "title": "Coming up next",
                 "lines": [  # 44 words
-                    line("So here is the one thing to remember: every bend in a river keeps feeding itself."),
+                    reveal("So here is the one thing to remember: every bend in a river keeps feeding itself.",
+                           "S1", "S4"),
                     line("Next, I want to find out how bigger floods will reshape these bends."),
                     line("And I want to know why the best-studied rivers may not tell the whole story."),
                 ],
@@ -184,7 +198,7 @@ def valid_script() -> dict:
         ],
         "shorts": [
             {"segments": ["seg1", "seg2"],  # 13 + 72 words: 34 s
-             "hook": line("Rivers almost never run straight, and the reason is hiding in every bend.", "S4")},
+             "hook": reveal("Rivers almost never run straight, and the reason is hiding in every bend.", "S4")},
             {"segments": ["seg4"], "question": "How much do plants slow a river down?",  # 8 + 107 words: 46 s
              "hook": line("Plants can slow a wandering river about tenfold.", "S3")},
             {"segments": ["seg5"], "question": "How does a river cut off its own loop?",  # 12 + 92 words: 41.6 s

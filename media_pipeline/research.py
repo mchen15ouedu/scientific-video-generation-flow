@@ -72,7 +72,8 @@ def write_brief(paths: Paths, production: Production, brief) -> dict:
         doc_text = _reset_timed_script(doc_text, production, at, "the Research Brief changed",
                                        f"/script {production.code} writes a new one from the new brief")
     write_text_atomic(paths.production_doc(production.code), doc_text)
-    return {"code": production.code, "sources": len(brief["sources"]), "doc": str(paths.production_doc(production.code))}
+    return {"code": production.code, "sources": len(brief["sources"]), "reveal": research_brief.reveal(brief),
+            "doc": str(paths.production_doc(production.code))}
 
 
 def check_brief(paths: Paths, production: Production, brief) -> dict:

@@ -23,6 +23,7 @@ The creator touches it only five times: speaking the Idea, Script Approval, reco
 - **3 Shorts (30–60 s, 9:16).** Each opens with a spoken Hook and has burned-in captions.
   - Short 1: the Question and its 30-second answer.
   - Shorts 2–3: the two most surprising evidence Segments, each framed as its own small question.
+  - One of the three is built on the Reveal, with the Reveal as its Hook.
 - **Threads.** Each Thread gets a YouTube playlist. Every video's description links to the video it follows from, and the earlier video gets a "Follow-up: …" link added when the follow-up is published.
 - **English only, voice only.** The creator records all Narration and chooses the music.
 - **Voice: a storytelling narrator, not the creator's credentials.** Decided by the creator on 2026-12-02, reviewing the first Style Guide draft: "don't put my personal creditability in there. It's just spilling out facts and hypothesis type of video."
@@ -36,6 +37,11 @@ The creator touches it only five times: speaking the Idea, Script Approval, reco
   - The opening: "Stakes, then Question" (the creator, 2026-12-16). What's at stake comes first, and the Question follows within the opening; with the short answer it still ends by 30 s, about 75 words.
   - A Question comparing two places ("Could A become B?") can use the comparison pattern in the /script skill, one Structure among others.
   - `style_guide.RULES` ("Structure", "Uncertainty"), the /research, /script and /style-guide skills, and `script write`'s flags follow this (spec 36). `content/style-guide.md` changes only through the Style Guide Gate.
+- **Every video flips one common belief (the Reveal).** The creator, 2026-12-10: "In every video in the future, we need to have something like this to emphasize, which can change the general public's perceptions about something."
+  - Research finds the belief a general viewer likely holds and the evidence's correction of it, as one link of the Question Chain. The correction is true and no bigger than the evidence ("about half of it is the land sinking", not "it's the land, not the sea"): a Reveal never swaps one misconception for another. When none is found, the Brief says why, and the creator decides whether to go ahead.
+  - The Master sets the belief up early as the viewer's own assumption ("you'd think"), lands the correction in its own beat with a callback, and closes on it. One Short opens on it as its Hook.
+  - Release copy (title, description, thumbnail line) leads with it, within the No clickbait rule, once the release stage writes them (ticket 16).
+  - `style_guide.RULES` ("Reveal", "Closing takeaway"), the /research, /script and /style-guide skills, and `research write` and `script write` follow this (spec 38).
 
 ## Pipeline
 

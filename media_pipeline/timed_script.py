@@ -13,6 +13,12 @@ it is marked `"evidence": true`. What breaks these is flagged, not refused, like
 factual sentence with no Source; `question_chain` gives the chain the doc and the
 Reading Sheet show.
 
+The Reveal (`"reveal": true`) marks the lines that land the Research Brief's Reveal,
+the evidence's correction of a belief a viewer likely holds, each with its Source IDs.
+A script with none is refused, and so is one with no Short opening on it as its Hook;
+a closing Segment that never comes back to it is flagged. When research found no
+Reveal, the script marks none and is flagged, since going ahead is the creator's call.
+
 Claude writes the script as JSON (fields in `FIELDS`; see README.md, "Timed
 Script"). `check` lists every rule it breaks. `build` turns a script that passed
 into the record saved as timed-script.json: stable IDs for every Segment, line,
@@ -57,7 +63,8 @@ FIELDS = {
     "script": {"segments": (True, list), "shorts": (True, list), "follow_ups": (True, list)},
     "segment": {"id": (True, str), "role": (True, str), "title": (True, str), "lines": (True, list),
                 "shots": (True, list), "evidence": (False, bool)},
-    "line": {"text": (True, str), "factual": (True, bool), "sources": (True, list), "conjecture": (False, bool)},
+    "line": {"text": (True, str), "factual": (True, bool), "sources": (True, list), "conjecture": (False, bool),
+             "reveal": (False, bool)},
     "shot": {"kind": (True, str), "direction": (True, str), "source": (False, str), "lines": (False, list)},
     "short": {"segments": (True, list), "question": (False, str), "hook": (True, dict)},
     "follow-up": {"question": (True, str), "drawn_from": (True, str)},
@@ -72,13 +79,29 @@ CONJECTURE_NO_MARKER = (
 CONJECTURE_NO_SOURCE = "A conjecture, but it cites no Source ID for the evidence it rests on."
 TITLE_NOT_A_QUESTION = "An evidence Segment's title is the question it answers, but this one doesn't end in '?'."
 NO_CONJECTURE = "An evidence Segment ends on a marked conjecture, but this one has none."
+NO_CALLBACK = "The closing Segment never comes back to the Reveal: close on it, in a line marked \"reveal\": true."
+NO_REVEAL_FOUND = ("The Research Brief found no Reveal, so the script has none. You decide whether to go ahead without "
+                   "one: approve it as it is, or ask for more research.")
+PEOPLE_THINK_NO_SOURCE = ("Says what most people think, with no Source: frame it as the viewer's own assumption "
+                          "(\"you'd think ...\"), or cite the survey that shows it.")
+# A line claiming what people in general believe ("most people think", "everyone knows") states a fact
+# about them, which only a survey can back; the Reveal's belief is framed as the viewer's assumption instead.
+WHAT_PEOPLE_THINK = re.compile(
+    r"\b(?:most|many|lots of) (?:people|of us|viewers)\b|\b(?:everyone|everybody|the public)\b", re.IGNORECASE
+)
+BELIEF_VERB = re.compile(r"\b(?:think|thinks|thought|believe[sd]?|assume[sd]?|knows?|blames?|blamed|expects?)\b",
+                         re.IGNORECASE)
 # Words that mark a line as a conjecture, as the Style Guide's "Our conjecture: ..." does.
 CONJECTURE_MARKER = re.compile(r"\b(conjectur\w*|guess\w*|suspect\w*|think\w*|probably|likely|perhaps|maybe)\b",
                                re.IGNORECASE)
 
 
-def check(script, *, source_ids: set[str], peg_ids: set[str], pace: Pace) -> list[str]:
-    """Every rule the script breaks, so Claude can fix them all in one pass."""
+def check(script, *, source_ids: set[str], peg_ids: set[str], pace: Pace, reveal: dict | None = None) -> list[str]:
+    """Every rule the script breaks, so Claude can fix them all in one pass.
+
+    `reveal` is the Research Brief's Reveal (`research_brief.reveal`): the script must land it, unless
+    research found none. None skips that rule, for words adopted into an approved script, which keep
+    the lines marked when it was written."""
     found = _shape_problems(script)
     if found:
         return found
@@ -91,6 +114,8 @@ def check(script, *, source_ids: set[str], peg_ids: set[str], pace: Pace) -> lis
     if not short_found:
         found += _short_length_problems(script["shorts"], segments, pace)
     found += _follow_up_problems(script["follow_ups"])
+    if reveal is not None:
+        found += _reveal_problems(script, reveal)
     return found
 
 
@@ -216,6 +241,10 @@ def _line_problems(item: dict, where: str, source_ids: set[str], peg_ids: set[st
             found.append(f"{where} cites {cite}, which is not a Source in the Research Brief.")
     if item.get("conjecture") and item["factual"]:
         found.append(f"{where}: a conjecture isn't a fact; set factual to false.")
+    if item.get("reveal") and not item["sources"]:
+        found.append(f"{where} is the Reveal, so it needs the Source IDs that show the correction.")
+    if item.get("reveal") and item.get("conjecture"):
+        found.append(f"{where}: the Reveal is the evidence's correction, not a conjecture; mark it one or the other.")
     return found
 
 
@@ -369,6 +398,34 @@ def _follow_up_problems(follow_ups: list[dict]) -> list[str]:
     return found
 
 
+# The Reveal: the lines that land the Research Brief's Reveal.
+
+
+def _reveal_problems(script: dict, reveal: dict) -> list[str]:
+    """The script lands the Brief's Reveal in lines marked `reveal`, and one Short opens on it. When
+    research found none, no line is marked: `build` flags the script for the creator to decide."""
+    landing = {segment["id"] for segment in script["segments"]
+               if any(item.get("reveal") for item in segment["lines"])}
+    if "none_found" in reveal:
+        if landing or any(short["hook"].get("reveal") for short in script["shorts"]):
+            return [
+                f"The Research Brief found no Reveal ({reveal['none_found']}), so no line is marked \"reveal\": true. "
+                "Leave the marks out, or research the Reveal again first."
+            ]
+        return []
+    if not landing:
+        return [
+            "The script has no Reveal line. Mark the lines that land the Research Brief's Reveal (the evidence's "
+            "correction of the belief a viewer likely holds) \"reveal\": true, with their Source IDs."
+        ]
+    if not any(short["hook"].get("reveal") and landing & set(short["segments"]) for short in script["shorts"]):
+        return [
+            "No Short is built on the Reveal: one Short covers a Segment with a Reveal line and opens on the Reveal "
+            "as its Hook, marked \"reveal\": true."
+        ]
+    return []
+
+
 # Small predicates.
 
 
@@ -406,15 +463,20 @@ def _one_line(text) -> bool:
 # The record: what later stages read.
 
 
-def build(script: dict, *, code: str, question: str, estimates: Estimates, at: str, style_guide: dict) -> dict:
-    """The timed-script.json record for a script that passed `check`."""
+def build(script: dict, *, code: str, question: str, estimates: Estimates, at: str, style_guide: dict,
+          reveal: dict | None = None) -> dict:
+    """The timed-script.json record for a script that passed `check`, given the same `reveal`."""
     pace = estimates.pace
     flags: list[dict] = []
+    if reveal is not None and "none_found" in reveal:
+        flags.append({"script": code, "text": reveal["none_found"], "reason": NO_REVEAL_FOUND})
     segments = []
     spoken = 0  # words before the current Segment
     for segment in script["segments"]:
         sid = segment["id"]
         flags += _segment_flags(segment)
+        if reveal is not None and "none_found" not in reveal and segment is script["segments"][-1]:
+            flags += _callback_flags(segment)
         lines = []
         for number, item in enumerate(segment["lines"], 1):
             lines.append(_line_record(item, f"{sid}.l{number}", flags))
@@ -491,6 +553,13 @@ def _segment_flags(segment: dict) -> list[dict]:
     return [{"segment": segment["id"], "text": title, "reason": reason} for reason in reasons]
 
 
+def _callback_flags(segment: dict) -> list[dict]:
+    """The closing Segment comes back to the Reveal, the takeaway a viewer would repeat to a friend."""
+    if any(item.get("reveal") for item in segment["lines"]):
+        return []
+    return [{"segment": segment["id"], "text": segment["title"].strip(), "reason": NO_CALLBACK}]
+
+
 def _conjectures(segment: dict) -> list[dict]:
     """A Segment's conjecture lines, in a script or in its record."""
     return [item for item in segment["lines"] if item.get("conjecture")]
@@ -499,7 +568,8 @@ def _conjectures(segment: dict) -> list[dict]:
 def _line_record(item: dict, line_id: str, flags: list[dict]) -> dict:
     text = item["text"].strip()
     record = {"id": line_id, "text": text, "factual": item["factual"],
-              **({"conjecture": True} if item.get("conjecture") else {}), "sources": list(item["sources"]),
+              **({"conjecture": True} if item.get("conjecture") else {}),
+              **({"reveal": True} if item.get("reveal") else {}), "sources": list(item["sources"]),
               "words": word_count(text)}
     reason = None
     if item.get("conjecture"):
@@ -510,6 +580,8 @@ def _line_record(item: dict, line_id: str, flags: list[dict]) -> dict:
         reason = NO_SOURCE
     elif not item["sources"] and any(char.isdigit() for char in text):
         reason = NUMBER_NO_SOURCE
+    elif not item["sources"] and WHAT_PEOPLE_THINK.search(text) and BELIEF_VERB.search(text):
+        reason = PEOPLE_THINK_NO_SOURCE
     if reason:
         record["flag"] = reason
         flags.append({"line": line_id, "text": text, "reason": reason})
@@ -558,6 +630,9 @@ def render(record: dict, estimates: Estimates) -> str:
         f"{len(record['shorts'])} Shorts, {_flagged(flags)}._",
         "",
     ]
+    for flag in flags:
+        if "script" in flag:  # research found no Reveal: going ahead without one is the creator's call
+            lines += [f"**No Reveal.** {flag['text']} _{flag['reason']}_", ""]
     flagged_lines = [flag for flag in flags if "line" in flag]
     flagged_segments = [flag for flag in flags if "segment" in flag]
     if flagged_lines:
@@ -566,8 +641,8 @@ def render(record: dict, estimates: Estimates) -> str:
         lines.append("")
     if flagged_segments:
         lines += ["**Flagged Segments.** Each evidence Segment asks a question in its title and ends on a marked "
-                  "conjecture (the Style Guide's chain of questions). Each needs a rewrite, unless you accept it "
-                  "as it is.", ""]
+                  "conjecture (the Style Guide's chain of questions), and the closing Segment comes back to the "
+                  "Reveal. Each needs a rewrite, unless you accept it as it is.", ""]
         lines += [f"- Segment {flag['segment'].removeprefix('seg')}: {flag['text']} _{flag['reason']}_"
                   for flag in flagged_segments]
         lines.append("")
@@ -639,7 +714,8 @@ def _flagged(flags: list[dict]) -> str:
     counts = [(sum(kind in flag for flag in flags), noun)
               for kind, noun in (("line", "sentence"), ("segment", "Segment"))]
     parts = [f"{n} {noun}{'s' if n != 1 else ''}" for n, noun in counts if n]
-    return f"{' and '.join(parts)} flagged" if parts else "no sentences flagged"
+    flagged = f"{' and '.join(parts)} flagged" if parts else "no sentences flagged"
+    return f"no Reveal (yours to decide), {flagged}" if any("script" in flag for flag in flags) else flagged
 
 
 def _render_cost(record: dict, estimates: Estimates) -> list[str]:
@@ -704,6 +780,8 @@ def _spoken(item: dict, kind: bool = True) -> str:
         text += f" [{', '.join(item['sources'])}]"
     if kind and item.get("conjecture"):
         text += " _(conjecture)_"
+    if kind and item.get("reveal"):
+        text += " _(the Reveal)_"
     if item.get("flag"):
         missing = ["no marker"] if item.get("conjecture") and not CONJECTURE_MARKER.search(item["text"]) else []
         missing += ["no Source"] if not item["sources"] else []
