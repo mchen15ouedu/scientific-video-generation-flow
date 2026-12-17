@@ -39,7 +39,7 @@ It prints the Question, the paths of the Research Brief (`brief`) and the Style 
 
 ## 4. Write the script
 
-Write the Master as the Style Guide says, applying every rule to every Segment, then plan its Shots, Shorts and Follow-up candidates. The budgets from `prepare` are hard limits the CLI enforces: the whole narration runs `master_min` to `master_max` words, the Question and short answer together fit in `question_and_short_answer_max` words, and each Short, its Hook plus its Segments, runs `short_min` to `short_max` words.
+Write the Master as the Style Guide says, applying every rule to every Segment, then plan its Shots, Shorts and Follow-up candidates. Tell the evidence as a chain of questions, following the Research Brief's question chain: each evidence Segment asks the question the previous answer raised, answers it from the Sources, and ends on a conjecture the evidence supports, marked as one. The budgets from `prepare` are hard limits the CLI enforces: the whole narration runs `master_min` to `master_max` words, the Question and short answer together fit in `question_and_short_answer_max` words, and each Short, its Hook plus its Segments, runs `short_min` to `short_max` words.
 
 ```bash
 C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline script write P### - <<'EOF'
@@ -58,7 +58,14 @@ C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline script write P#
      "shots": [
        {"kind": "diagram", "lines": [1], "direction": "Cross-section of a bend: fast water outside, sand settling inside."},
        {"kind": "ai", "lines": [2], "direction": "Stylised animation of a bend creeping sideways; clearly illustrated, not real footage."}
-     ]}
+     ]},
+    {"id": "seg3", "role": "evidence", "title": "Why does the outside bank wear away?",
+     "lines": [
+       {"text": "So why does the outside of a bend wear away first?", "factual": false, "sources": []},
+       {"text": "The water there runs fastest, and fast water carries off sand and soil.", "factual": true, "sources": ["S4"]},
+       {"text": "Our conjecture: the faster that water runs, the faster the bend grows.", "factual": false, "conjecture": true, "sources": ["S4", "S1"]}
+     ],
+     "shots": [{"kind": "diagram", "direction": "Arrows of fast water hitting the outer bank; on 'wear away', the bank crumbles."}]}
   ],
   "shorts": [
     {"segments": ["seg1", "seg2"], "hook": {"text": "Rivers almost never run straight.", "factual": true, "sources": ["S4"]}},
@@ -78,14 +85,31 @@ EOF
 
 Field rules (the CLI enforces them):
 
-- **segments**: IDs `seg1`, `seg2`, ... in order. `role` runs `question` (opening the Master by asking the Question), `short-answer`, two or more `evidence`, `what-we-dont-know`, `follow-up-tease` (teasing the Follow-up candidates). `title` is one short line: it becomes the Segment's title card and chapter.
+- **segments**: IDs `seg1`, `seg2`, ... in order. `role` runs `question` (the opening: the stakes, then the Question, so one line ends in `?`), `short-answer`, two or more `evidence`, `what-we-dont-know`, `follow-up-tease` (teasing the Follow-up candidates). `title` is one short line: it becomes the Segment's title card and chapter. An evidence Segment's `title` is the question it answers, ending in `?`, and its first line asks it; a title that isn't a question is flagged. An evidence Segment with no conjecture is flagged too. Only when the evidence supports no conjecture, because the Segment just lays out what is known (P001's "How different is New York?"), mark it `"evidence": true`: it isn't flagged, and the doc and `evidence_only` report it to the creator. Use it rarely.
 - **lines**: one sentence each, because Narration is matched and cut by whole sentences. `factual` is `true` for every sentence that states a fact about the world; `sources` lists the Source IDs from the brief whose findings support it. A News Peg never supports a sentence. A factual sentence with no Source ID is written but flagged for the creator, so rewrite it to what a Source supports, or cut it, before you write; leave one flagged only when you want the creator to decide. A sentence with a number is flagged too when it cites no Source ID, even when `factual` is `false`. So a scenario line the viewer plays, such as "You run New York, and the year is 1856.", cites the Source its number comes from (here, the one that dates the gauge to 1856).
+- **conjecture**: `"conjecture": true` marks a conjecture, the third kind of line besides a fact and plain narration: a step the evidence supports but doesn't prove. Each evidence Segment ends on one. It says it is a conjecture, as the Style Guide does: "Our conjecture: ...", "Our best guess: ..." (the CLI looks for one of the words conjecture, guess, suspect, think, probably, likely, perhaps or maybe). It keeps `factual` `false` and lists in `sources` the Source IDs of the evidence it rests on. A conjecture with no marker or no Source ID is written but flagged.
 - **shots**: the Segment's visual direction, at least one Shot. `kind` is `chart`, `map` or `diagram` (graphics, free), `stock` (Pexels or Pixabay footage, free) or `ai` (paid per second). A chart or map is built from a dataset in the brief and names it in `source`: an `agency-dataset` Source the Graphics stage can fetch (USGS, NOAA or NASA data; maps outline USGS watershed basins), or its Shot shows a title card instead. `direction` is one line saying what is on screen. Every Shot without a built chart or map is drawn as a flat cartoon scene after the Narration (spec 50; stock and ai Shots too, for now), so write a direction a simple drawing can show: one idea, concrete objects (a seawall, a gauge, a column with a steel bar), and the spoken words that trigger each change ("on 'sinking', the ground drops"). With more than one Shot, each lists the line numbers it covers in `lines`, so together they cover every line once, in order. An AI Shot never poses as real footage of a real event, and all AI Shots together cover at most `ai_shots_max` words: reach for graphics and stock first.
 - **shorts**: exactly 3, each 30 to 60 s spoken (Hook plus Segments). Short 1 is `["seg1", "seg2"]`. Shorts 2 and 3 are the two most surprising evidence Segments, one each, with the small `question` that Short answers. Each `hook` is one sentence the creator records, with the same fields as a line.
 - **follow_ups**: 4 to 5 candidate Follow-up Questions, each one line ending in `?`. `drawn_from` names the part of "What the evidence doesn't say" it comes from (`limits`, `disagreements`, `open_questions`), or `new`; most come from the evidence.
 - Every text field is one line.
 
-Exit code 0 prints the estimated length, the flagged sentences and the cost estimate. Exit code 1 means nothing was written: fix every problem it lists and write again. Done when `script write` exits 0.
+Exit code 0 prints the estimated length, what it flagged (`flagged`: sentences, with `line`, and evidence Segments, with `segment`), the Segments marked evidence only (`evidence_only`) and the cost estimate. Exit code 1 means nothing was written: fix every problem it lists and write again. Done when `script write` exits 0.
+
+### The creator's hypotheses
+
+The Research Brief's question chain holds a verdict on each hypothesis the creator wrote in the Idea. Those are research inputs, not lines for the viewer. Use the facts research found for them anywhere they fit. But voice a hypothesis as a question the viewer "asks" only when a typical viewer would plausibly think it. In P001, "isn't Venice's lagoon filling up with mud, lifting the city?" was the creator's own thought with no study behind it, and regular viewers wouldn't hold it.
+
+### The comparison pattern
+
+When the Question compares two places ("Could A become B?"), use this named pattern, the creator's flow for P001. It is one Structure among others: pick it only for a comparison.
+
+1. **Stakes, then the comparison** (`question` and `short-answer`): the threat ("Manhattan will be under water, the city abandoned. Oh no!"), then "But wait, B already lives with it", then the Question and a vivid scene (gondolas on Broadway).
+2. **What B is going through now** (`evidence`).
+3. **How A differs from B** (`evidence`): first the similarities, then the key differences, named up front.
+4. **One Segment per difference** (`evidence`: the subway, the buildings, the storms), then what we don't know (`what-we-dont-know`).
+5. **What's next** (`follow-up-tease`), ending on "Could we invent our way there?": the opportunities (coatings, sealed subways, buildings that live with water), as Follow-up teases.
+
+Every evidence Segment of the pattern still asks its question in its title and ends on a marked conjecture.
 
 ## 5. Report
 

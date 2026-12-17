@@ -164,6 +164,13 @@ def valid_brief() -> dict:
                 "finding": "Mapped channel lines show some Mississippi bends moving hundreds of metres in 90 years.",
             },
         ],
+        # Planned before searching. The sample Idea states no hypothesis of the creator's to test.
+        "chain": [
+            {"question": "Why does water wear away the outside of a bend?", "kind": "mechanism", "sources": ["S4", "S1"]},
+            {"question": "What would it take for a bend to stop growing?", "kind": "condition", "sources": ["S2"]},
+            {"question": "Don't plant roots hold riverbanks in place?", "kind": "objection", "sources": ["S1", "S3"]},
+            {"question": "How far can a bend move in a lifetime?", "kind": "consequence", "sources": ["S5"]},
+        ],
         "claims": [
             {"claim": "River bends migrate as the outer bank erodes and the inner bank builds up.", "sources": ["S1", "S4"]},
             {"claim": "Bare banks let bends migrate faster than banks held by plant roots.", "sources": ["S1", "S3"]},

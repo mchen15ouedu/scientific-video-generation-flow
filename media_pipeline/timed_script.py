@@ -1,10 +1,17 @@
 """The Timed Script format: the JSON Claude writes, its checks, the record later
 stages read, and its Markdown.
 
-Channel format (docs/build-spec.md): a 4-7 min Master that opens with the
-Question, gives the short answer within 30 s, then evidence Segments, "what we
-don't know yet" and a tease of the Follow-up Questions; 3 Shorts built from
-Segments, each opening with a Hook.
+Channel format (docs/build-spec.md): a 4-7 min Master that opens on the stakes,
+then the Question, gives the short answer within 30 s, then evidence Segments told
+as a chain of questions, "what we don't know yet" and a tease of the Follow-up
+Questions; 3 Shorts built from Segments, each opening with a Hook.
+
+A line is a fact, plain narration, or a conjecture (`"conjecture": true`): a step
+the evidence supports but doesn't prove, marked as one and resting on Source IDs.
+Each evidence Segment's title is its question, and it ends on a conjecture unless
+it is marked `"evidence": true`. What breaks these is flagged, not refused, like a
+factual sentence with no Source; `question_chain` gives the chain the doc and the
+Reading Sheet show.
 
 Claude writes the script as JSON (fields in `FIELDS`; see README.md, "Timed
 Script"). `check` lists every rule it breaks. `build` turns a script that passed
@@ -49,8 +56,8 @@ DRAWN_FROM = {**GAPS, "new": "a new idea"}
 FIELDS = {
     "script": {"segments": (True, list), "shorts": (True, list), "follow_ups": (True, list)},
     "segment": {"id": (True, str), "role": (True, str), "title": (True, str), "lines": (True, list),
-                "shots": (True, list)},
-    "line": {"text": (True, str), "factual": (True, bool), "sources": (True, list)},
+                "shots": (True, list), "evidence": (False, bool)},
+    "line": {"text": (True, str), "factual": (True, bool), "sources": (True, list), "conjecture": (False, bool)},
     "shot": {"kind": (True, str), "direction": (True, str), "source": (False, str), "lines": (False, list)},
     "short": {"segments": (True, list), "question": (False, str), "hook": (True, dict)},
     "follow-up": {"question": (True, str), "drawn_from": (True, str)},
@@ -59,6 +66,15 @@ JSON_TYPE_WORDS = {str: "text", bool: "true or false", list: "a list", dict: "a 
 
 NO_SOURCE = "Factual, but cites no Source ID from the Research Brief."
 NUMBER_NO_SOURCE = "Has a number but cites no Source ID; if it states a fact, cite the Source."
+CONJECTURE_NO_MARKER = (
+    "A conjecture, but nothing marks it as one: say so, as in \"Our conjecture: ...\" or \"Our best guess: ...\"."
+)
+CONJECTURE_NO_SOURCE = "A conjecture, but it cites no Source ID for the evidence it rests on."
+TITLE_NOT_A_QUESTION = "An evidence Segment's title is the question it answers, but this one doesn't end in '?'."
+NO_CONJECTURE = "An evidence Segment ends on a marked conjecture, but this one has none."
+# Words that mark a line as a conjecture, as the Style Guide's "Our conjecture: ..." does.
+CONJECTURE_MARKER = re.compile(r"\b(conjectur\w*|guess\w*|suspect\w*|think\w*|probably|likely|perhaps|maybe)\b",
+                               re.IGNORECASE)
 
 
 def check(script, *, source_ids: set[str], peg_ids: set[str], pace: Pace) -> list[str]:
@@ -165,6 +181,11 @@ def _segment_problems(segments: list[dict], source_ids: set[str], peg_ids: set[s
             found += _line_problems(item, f"{where} line {number}", source_ids, peg_ids)
         if segment["role"] == "question" and not any(item["text"].strip().endswith("?") for item in segment["lines"]):
             found.append(f"{where} opens the Master and must ask the Question; no line ends with '?'.")
+        if segment.get("evidence") and segment["role"] != "evidence":
+            found.append(f"{where}: 'evidence' marks an evidence Segment with no conjecture; only an evidence Segment "
+                         "takes it.")
+        elif segment.get("evidence") and _conjectures(segment):
+            found.append(f"{where} has a conjecture, so leave out 'evidence': it marks an evidence Segment with none.")
         found += _shot_problems(segment, source_ids)
     return found
 
@@ -193,6 +214,8 @@ def _line_problems(item: dict, where: str, source_ids: set[str], peg_ids: set[st
             found.append(f"{where} cites {cite}, a News Peg. A News Peg never supports a claim.")
         elif cite not in source_ids:
             found.append(f"{where} cites {cite}, which is not a Source in the Research Brief.")
+    if item.get("conjecture") and item["factual"]:
+        found.append(f"{where}: a conjecture isn't a fact; set factual to false.")
     return found
 
 
@@ -391,6 +414,7 @@ def build(script: dict, *, code: str, question: str, estimates: Estimates, at: s
     spoken = 0  # words before the current Segment
     for segment in script["segments"]:
         sid = segment["id"]
+        flags += _segment_flags(segment)
         lines = []
         for number, item in enumerate(segment["lines"], 1):
             lines.append(_line_record(item, f"{sid}.l{number}", flags))
@@ -417,6 +441,7 @@ def build(script: dict, *, code: str, question: str, estimates: Estimates, at: s
                 "id": sid,
                 "role": segment["role"],
                 "title": segment["title"].strip(),
+                **({"evidence": True} if segment.get("evidence") else {}),
                 "start": _seconds(pace, spoken),
                 "end": _seconds(pace, spoken + words),
                 "words": words,
@@ -456,12 +481,32 @@ def build(script: dict, *, code: str, question: str, estimates: Estimates, at: s
     }
 
 
+def _segment_flags(segment: dict) -> list[dict]:
+    """An evidence Segment asks a question in its title and ends on a conjecture, unless marked evidence only."""
+    if segment["role"] != "evidence":
+        return []
+    title = segment["title"].strip()
+    reasons = [TITLE_NOT_A_QUESTION] if not title.endswith("?") else []
+    reasons += [NO_CONJECTURE] if not (_conjectures(segment) or segment.get("evidence")) else []
+    return [{"segment": segment["id"], "text": title, "reason": reason} for reason in reasons]
+
+
+def _conjectures(segment: dict) -> list[dict]:
+    """A Segment's conjecture lines, in a script or in its record."""
+    return [item for item in segment["lines"] if item.get("conjecture")]
+
+
 def _line_record(item: dict, line_id: str, flags: list[dict]) -> dict:
     text = item["text"].strip()
-    record = {"id": line_id, "text": text, "factual": item["factual"], "sources": list(item["sources"]),
+    record = {"id": line_id, "text": text, "factual": item["factual"],
+              **({"conjecture": True} if item.get("conjecture") else {}), "sources": list(item["sources"]),
               "words": word_count(text)}
     reason = None
-    if not item["sources"] and item["factual"]:
+    if item.get("conjecture"):
+        reasons = [CONJECTURE_NO_MARKER] if not CONJECTURE_MARKER.search(text) else []
+        reasons += [CONJECTURE_NO_SOURCE] if not item["sources"] else []
+        reason = " ".join(reasons)
+    elif not item["sources"] and item["factual"]:
         reason = NO_SOURCE
     elif not item["sources"] and any(char.isdigit() for char in text):
         reason = NUMBER_NO_SOURCE
@@ -506,25 +551,35 @@ def render(record: dict, estimates: Estimates) -> str:
     """The Production Doc's `## Timed Script` body for a record from `build`."""
     pace = estimates.pace
     flags = record["flags"]
-    flagged = f"{len(flags)} sentence{'s' if len(flags) != 1 else ''} flagged" if flags else "no sentences flagged"
     lines = [
         f"_Written {record['written'][:10]}, following the Style Guide you approved on "
         f"{record['style_guide']['approved'][:10]}. Estimated length {mmss(record['estimated_seconds'])} "
         f"({record['words']} words at {pace.describe()}). {len(record['segments'])} Segments, "
-        f"{len(record['shorts'])} Shorts, {flagged}._",
+        f"{len(record['shorts'])} Shorts, {_flagged(flags)}._",
         "",
     ]
-    if flags:
+    flagged_lines = [flag for flag in flags if "line" in flag]
+    flagged_segments = [flag for flag in flags if "segment" in flag]
+    if flagged_lines:
         lines += ["**Flagged sentences.** Each needs a Source ID from the Research Brief, a rewrite, or a cut.", ""]
-        lines += [f"- {line_label(flag['line'])}: {flag['text']} _{flag['reason']}_" for flag in flags]
+        lines += [f"- {line_label(flag['line'])}: {flag['text']} _{flag['reason']}_" for flag in flagged_lines]
+        lines.append("")
+    if flagged_segments:
+        lines += ["**Flagged Segments.** Each evidence Segment asks a question in its title and ends on a marked "
+                  "conjecture (the Style Guide's chain of questions). Each needs a rewrite, unless you accept it "
+                  "as it is.", ""]
+        lines += [f"- Segment {flag['segment'].removeprefix('seg')}: {flag['text']} _{flag['reason']}_"
+                  for flag in flagged_segments]
         lines.append("")
 
+    lines += _render_chain(record)
     lines += ["### Segments", ""]
     for number, segment in enumerate(record["segments"], 1):
         lines += [
             f"#### {number} · {segment['title']} · {mmss(segment['start'])}–{mmss(segment['end'])}",
             "",
-            f"_{ROLES[segment['role']]} · {segment['words']} words_",
+            f"_{ROLES[segment['role']]}{' · evidence only, no conjecture' if segment.get('evidence') else ''} · "
+            f"{segment['words']} words_",
             "",
         ]
         many = len(segment["shots"]) > 1
@@ -562,6 +617,31 @@ def render(record: dict, estimates: Estimates) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def _render_chain(record: dict) -> list[str]:
+    """The chain of questions at a glance: each evidence Segment's question and the conjecture it ends on."""
+    lines = [
+        "### The question chain",
+        "",
+        "_Each evidence Segment asks the question the last answer raised and ends on a conjecture the evidence "
+        "supports._",
+        "",
+    ]
+    for link in question_chain(record):
+        ends_on = " ".join(_spoken(item, kind=False) for item in link["conjectures"])
+        if not ends_on:
+            ends_on = "_Evidence only, no conjecture._" if link["evidence_only"] else "_No conjecture._"
+        lines.append(f"- **{link['number']} · {link['question']}** {ends_on}")
+    return [*lines, ""]
+
+
+def _flagged(flags: list[dict]) -> str:
+    """How many sentences and Segments are flagged, for the doc's summary line."""
+    counts = [(sum(kind in flag for flag in flags), noun)
+              for kind, noun in (("line", "sentence"), ("segment", "Segment"))]
+    parts = [f"{n} {noun}{'s' if n != 1 else ''}" for n, noun in counts if n]
+    return f"{' and '.join(parts)} flagged" if parts else "no sentences flagged"
+
+
 def _render_cost(record: dict, estimates: Estimates) -> list[str]:
     rates, cost = estimates.rates, record["cost"]
     segment_of = {shot["id"]: (n, segment["title"]) for n, segment in enumerate(record["segments"], 1)
@@ -586,6 +666,18 @@ def _render_cost(record: dict, estimates: Estimates) -> list[str]:
     return lines
 
 
+def question_chain(record: dict) -> list[dict]:
+    """The chain of questions in a Timed Script record: its evidence Segments in order, each with
+    `number` (its heading number in the doc and the Reading Sheet), `id`, `question` (its title),
+    `conjectures` (its conjecture line records) and `evidence_only` (marked as ending on none)."""
+    return [
+        {"number": number, "id": segment["id"], "question": segment["title"], "conjectures": _conjectures(segment),
+         "evidence_only": bool(segment.get("evidence"))}
+        for number, segment in enumerate(record["segments"], 1)
+        if segment["role"] == "evidence"
+    ]
+
+
 def line_texts(record: dict) -> dict[str, str]:
     """Every line's text in a Timed Script record by line ID: Segment lines and Hooks alike."""
     texts = {line["id"]: line["text"] for segment in record["segments"] for line in segment["lines"]}
@@ -605,12 +697,17 @@ def line_label(line_id: str) -> str:
     return f"Segment {head.removeprefix('seg')}, line {tail.removeprefix('l')}"
 
 
-def _spoken(item: dict) -> str:
+def _spoken(item: dict, kind: bool = True) -> str:
+    """A line as the doc shows it: its text, Source IDs, `(conjecture)` unless `kind` is false, and any flag."""
     text = item["text"]
     if item["sources"]:
         text += f" [{', '.join(item['sources'])}]"
+    if kind and item.get("conjecture"):
+        text += " _(conjecture)_"
     if item.get("flag"):
-        text += " **[Flagged: no Source]**"
+        missing = ["no marker"] if item.get("conjecture") and not CONJECTURE_MARKER.search(item["text"]) else []
+        missing += ["no Source"] if not item["sources"] else []
+        text += f" **[Flagged: {', '.join(missing)}]**"
     return text
 
 

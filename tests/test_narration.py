@@ -205,7 +205,7 @@ def test_a_line_never_read_is_reported_and_the_rest_of_its_segment_is_kept(appro
     report = narration_section(approved)
     assert "Lines not found" in report
     assert f"Segment 4, line 3: {text_of(approved, 'seg4.l3')}" in report
-    assert "| 4 | Plants hold the banks |" in report and "| 6 of 7 |" in report
+    assert "| 4 | Do plants hold the banks? |" in report and "| 6 of 7 |" in report
 
 
 def test_hooks_are_matched_by_their_own_ids(approved, narration_tools):

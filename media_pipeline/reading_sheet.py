@@ -2,10 +2,11 @@
 
 The Production Doc's `## Timed Script` puts each Segment's lines among its Shots' visual
 direction, Source IDs, timings and costs. The Reading Sheet keeps only what the creator
-says while recording: the Question, the length, how to record, each Segment's lines
-numbered as their line IDs (`seg3.l9` is line 9 under heading 3, which the Narration report
-calls "Segment 3, line 9"), then the Hooks. Each line is one paragraph with no hard wrap,
-so it reflows to a phone screen.
+says while recording: the Question, the length, how to record, the chain of questions at a
+glance (each evidence Segment's question and its conjecture, `timed_script.question_chain`), each
+Segment's lines numbered as their line IDs (`seg3.l9` is line 9 under heading 3, which the
+Narration report calls "Segment 3, line 9"), then the Hooks. Each line is one paragraph with
+no hard wrap, so it reflows to a phone screen.
 
 It is generated from timed-script.json and never edited: `write` rewrites it whole on
 every run, and its header says the words are edited in the Production Doc's
@@ -26,7 +27,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from media_pipeline import reopen
+from media_pipeline import reopen, timed_script
 from media_pipeline.clock import mmss
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import read_record, write_text_atomic
@@ -74,6 +75,7 @@ def render(record: dict, *, approved: str, drop: Path, doc: Path) -> str:
         _header(record, doc),
         _opening(record, approved),
         _how_to_record(record["code"], drop),
+        _chain(record),
         *(_segment(number, segment) for number, segment in enumerate(record["segments"], 1)),
         _hooks(record["shorts"]),
     ]
@@ -140,6 +142,23 @@ def _how_to_record(code: str, drop: Path) -> str:
         f"- Put the files in `{drop}`, then tell Claude to run Narration.",
         "- A quiet room helps most. Narration removes light noise and levels the volume.",
     ])
+
+
+def _chain(record: dict) -> str:
+    """The chain of questions at a glance, to find your way while reading: each evidence Segment's
+    question under its heading number, then its conjecture. No Source IDs, as everywhere on the sheet."""
+    lines = [
+        "**The question chain**",
+        "To find your way, not to read aloud: each evidence Segment's question under its heading number, then the "
+        "conjecture it ends on.",
+    ]
+    links = []
+    for link in timed_script.question_chain(record):
+        ends_on = " ".join(item["text"] for item in link["conjectures"])
+        if not ends_on and link["evidence_only"]:
+            ends_on = "Evidence only, no conjecture."
+        links.append(f"- **{link['number']}. {link['question']}** {ends_on}".rstrip())
+    return "\n\n".join(lines) + "\n\n" + "\n".join(links)
 
 
 def _segment(number: int, segment: dict) -> str:

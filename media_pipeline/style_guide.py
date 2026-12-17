@@ -30,12 +30,17 @@ RULES = {
     "No clickbait": "no clickbait superlatives",
     "Uncertainty": (
         "honest about uncertainty: facts and hypotheses always sound different, "
-        "a plain statement with its Source against a marked hypothesis"
+        "a plain statement with its Source against a marked hypothesis; "
+        # Spec 36: the conjecture each evidence Segment ends on.
+        "a conjecture is marked as one (\"Our conjecture: ...\") and names the Sources it rests on"
     ),
     "Closing takeaway": "one closing takeaway",
     "Structure": (
-        "the opening Question, the short answer within 30 s, evidence Segments, "
-        "\"what we don't know yet\", a tease of the Follow-up Questions"
+        # The creator's decision of 2026-12-16 ("Stakes, then Question") and spec 36's chain of questions.
+        "an opening on the stakes, then the Question, and the short answer within 30 s (about 75 words in all); "
+        "evidence Segments form a chain of questions: each title is a question that follows from the previous "
+        "answer, its first line asks it, it answers it with Sources, and it ends on a marked conjecture "
+        "(\"Our conjecture: ...\"); \"what we don't know yet\"; a tease of the Follow-up Questions"
     ),
 }
 
