@@ -50,6 +50,7 @@ It is measured exactly as a Narration is, in about a minute plus loading Whisper
 Tell the creator, per Production, briefly:
 
 - the Narration's length and the measured pace (`pace.words_per_minute`), and the pace future Timed Scripts will use (`pace.used_for_estimates`; `null` means the measurement looked wrong and was not used);
+- after a reopen, the lines the creator changed are expected among the unmatched ones until they record them: `narration sheet P###` writes a sheet of only those lines (`changed_lines`), and the takes of every unchanged line are kept;
 - every unmatched line, quoted, with what was heard closest to it (`closest`: a skipped or changed phrase, or nothing), and the fix: record just those lines into a new file whose name starts with the Production code and drop it in the Narration Drop, then run this again (the newest clean take of each line wins);
 - every unclean line, quoted, to listen to before rendering (say so when it may be cut short, `cut_short`);
 - the length at their pace (`lengths`): the Master against 4 to 7 minutes, when the short answer ends against 0:30, and each Short against 30 to 60 s. For anything outside its target, give the fixes the report names: render keeps every sentence and flags it for Release Approval, where the creator can accept the length; to shorten it, or to fix a late short answer, the creator reopens the Timed Script and records the changed lines again;

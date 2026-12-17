@@ -128,3 +128,7 @@ _Avoid_: Gate 1
 **Release Approval**:
 The Gate where the creator checks a Master, its Shorts, and their titles, descriptions, thumbnails and schedule, before anything is published.
 _Avoid_: Gate 2, final review
+
+**Reopen**:
+The creator clearing a Production's Script Approval so its Research Brief and Timed Script can change again, at any stage before Release Approval. Only the creator reopens. What later stages already made is kept, marked stale, and each redoes only what changed once the new Timed Script is approved.
+_Avoid_: Unapprove, unlock, revoke

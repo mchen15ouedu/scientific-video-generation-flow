@@ -51,8 +51,20 @@ def test_approve_style_guide_skill_can_only_be_run_by_the_creator():
     assert creator_only("approve-style-guide")
 
 
+def test_reopen_script_skill_can_only_be_run_by_the_creator():
+    assert creator_only("reopen-script")
+
+
 def test_the_approval_commands_are_the_gate_skills_own():
-    assert sorted(command.split()[0] for command in approval_commands()) == ["approve-script", "approve-style-guide"]
+    assert sorted(command.split()[0] for command in approval_commands()) == [
+        "approve-script", "approve-style-guide", "reopen-script"]
+
+
+def test_the_reopen_skill_says_only_the_creator_reopens_and_what_happens_to_later_stages():
+    text = (SKILLS / "reopen-script" / "SKILL.md").read_text(encoding="utf-8")
+
+    assert "ADR 0006" in text and "stale" in text
+    assert "media_pipeline reopen-script P### '<why>'" in text
 
 
 @pytest.mark.parametrize("skill", ["pickup", "research", "style-guide", "script", "graphics", "narration", "scenes", "render"])

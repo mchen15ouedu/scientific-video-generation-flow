@@ -15,16 +15,24 @@ the line never shows two dates.
 
 A graphic is timeless: it is fitted to its Shot's real length only when a Master or Short
 is laid out from the Narration (`timeline`), where it replaces the Segment's title card.
+
+After the creator reopens an approved Timed Script (ADR 0006, `reopen`), the old Graphics are
+kept, marked stale. Once the new Timed Script is approved, `plan` names each chart and map Shot
+whose graphic the stale build already made (same kind, direction, lines, and Source dataset,
+matched across renumbered Source IDs); `build` reuses those the spec leaves out, copying their
+assets, stills and data under the Shot's new ID without fetching or rendering again, and builds
+only the rest.
 """
 
 from __future__ import annotations
 
 import json
 import re
+import shutil
 from datetime import date
 from pathlib import Path
 
-from media_pipeline import brand, charts, datasets, layout, maps, remotion
+from media_pipeline import brand, charts, datasets, layout, maps, remotion, reopen
 from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import read_record, read_text_exact, remove_folder, swap_folder, write_text_atomic
@@ -56,10 +64,12 @@ def plan(paths: Paths, production: Production) -> dict:
     data providers a spec may ask."""
     code = production.code
     script, brief = _records(paths, production)
+    reusable = reopen.reusable_graphics(paths, production, script, brief)
     return {
         "code": code,
         "built": paths.graphics_record(code).exists(),
-        "shots": data_shots(script, brief),
+        "shots": [{**shot, "reuse": reusable[shot["id"]]["id"]} if shot["id"] in reusable else shot
+                  for shot in data_shots(script, brief)],
         "providers": datasets.describe(),
         "chart_types": list(CHART_TYPES),
         "aggregates": list(AGGREGATES),
@@ -91,18 +101,21 @@ def data_shots(script: dict, brief: dict) -> list[dict]:
 
 def build(paths: Paths, production: Production, spec) -> dict:
     """Check the whole spec, fetch every graphic's data, lay each out in 16:9 and 9:16, render
-    their stills, and record them. A spec with any problem, or any failed fetch, writes nothing."""
+    their stills, and record them. A spec with any problem, or any failed fetch, writes nothing.
+    After a reopen, a Shot `plan` marks `reuse` and the spec leaves out keeps its earlier graphic."""
     code = production.code
     script, brief = _records(paths, production)
     shots = data_shots(script, brief)
-    problems = spec_problems(spec, shots)
+    reusable = reopen.reusable_graphics(paths, production, script, brief)
+    problems = spec_problems(spec, shots, reusable=set(reusable))
     if problems:
         raise PipelineError("The Graphics spec can't be built. Nothing fetched or written.\n- " + "\n- ".join(problems))
     items = {item["shot"]: item for item in spec["graphics"]}
+    reused = {shot["id"]: reusable[shot["id"]] for shot in shots if shot["id"] not in items}
     fetched, failures = {}, []
     for shot in shots:
-        item = items[shot["id"]]
-        if "skip" not in item:
+        item = items.get(shot["id"])
+        if item is not None and "skip" not in item:
             try:
                 fetched[shot["id"]] = _fetch(item)
             except PipelineError as error:
@@ -130,7 +143,10 @@ def build(paths: Paths, production: Production, spec) -> dict:
     built, skipped, stills = [], [], []
     try:
         for shot in shots:
-            item = items[shot["id"]]
+            item = items.get(shot["id"])
+            if item is None:
+                built.append(_reuse(shot, reused[shot["id"]], staging, folder))
+                continue
             if "skip" in item:
                 skipped.append({"id": shot["id"], "kind": shot["kind"], "source": shot["source"]["id"],
                                 "reason": item["skip"].strip(), "flag": RELEASE_APPROVAL})
@@ -181,6 +197,27 @@ def build(paths: Paths, production: Production, spec) -> dict:
     write_text_atomic(doc, write_section(read_text_exact(doc), SECTION, render_section(record), after=AFTER))
     return {"code": code, "built": [shot["id"] for shot in built], "skipped": [shot["id"] for shot in skipped],
             "notes": notes, "folder": str(folder), "peak_memory_gb": peak, "doc": str(doc)}
+
+
+def _reuse(shot: dict, old: dict, staging: Path, folder: Path) -> dict:
+    """An earlier build's graphic for an unchanged Shot, copied into `staging` under the Shot's new
+    ID: its assets, stills and raw data, and its record with the new Shot, Segment and Source IDs."""
+    layouts = {}
+    for name, part in old["layouts"].items():
+        stem = f"{shot['id']}.{layout.LAYOUTS[name].slug}"
+        shutil.copyfile(part["asset"], staging / f"{stem}.json")
+        shutil.copyfile(part["still"], staging / f"{stem}.png")
+        layouts[name] = {"asset": str(folder / f"{stem}.json"), "still": str(folder / f"{stem}.png")}
+    data = []
+    for n, found in enumerate(old["data"], 1):
+        raw = []
+        for m, path in enumerate((path for path in found["raw"] if Path(path).is_file()), 1):
+            name = f"{shot['id']}.{n}.{m}.json"
+            shutil.copyfile(path, staging / "raw" / name)
+            raw.append(str(folder / "raw" / name))
+        data.append({**found, "raw": raw})
+    return {**old, "id": shot["id"], "segment": shot["segment"], "source": shot["source"]["id"],
+            "data": data, "layouts": layouts, "reused": old["id"]}
 
 
 # What later stages read: the Master's timeline, and Shorts (ticket 14).
@@ -244,9 +281,10 @@ def coverage(paths: Paths, code: str, script: dict) -> dict:
 # The spec Claude writes.
 
 
-def spec_problems(spec, shots: list[dict]) -> list[str]:
+def spec_problems(spec, shots: list[dict], *, reusable: set[str] = frozenset()) -> list[str]:
     """Every reason the spec can't be built: each chart and map Shot needs exactly one entry,
-    built from its own Source's dataset or skipped with a reason."""
+    built from its own Source's dataset or skipped with a reason. A Shot in `reusable` (an
+    unchanged graphic after a reopen) may have none: then its earlier graphic is kept."""
     if not isinstance(spec, dict) or not isinstance(spec.get("graphics"), list):
         return ["The spec must be a JSON object with a 'graphics' list: one entry per chart and map Shot."]
     found = [f"unknown field '{key}' (allowed: graphics)." for key in sorted(set(spec) - {"graphics"})]
@@ -267,7 +305,7 @@ def spec_problems(spec, shots: list[dict]) -> list[str]:
         seen.append(shot_id)
         found += _item_problems(item, by_id[shot_id])
     found += [f"{shot_id} ({by_id[shot_id]['kind']}) has no entry: build it, or skip it with a reason."
-              for shot_id in by_id if shot_id not in seen]
+              for shot_id in by_id if shot_id not in seen and shot_id not in reusable]
     return found
 
 
@@ -466,7 +504,7 @@ def _citation_notes(shots: list[dict], items: dict) -> list[str]:
     for shot in shots:
         source = shot["source"]
         _, dated = _citation(source["citation"])
-        if dated and "skip" not in items[shot["id"]] and source["id"] not in notes:
+        if dated and "skip" not in items.get(shot["id"], {"skip": "reused"}) and source["id"] not in notes:
             notes[source["id"]] = (
                 f"{source['id']}'s citation carries its own retrieval date ({dated}). The source line leaves it out "
                 "and shows the day the data was fetched. Leave retrieval dates out of dataset citations."
@@ -493,6 +531,10 @@ def render_section(record: dict) -> str:
             out.append(f"| {shot['id']} | {shot['kind'].title()} | {cell(shot['title'])} | {shot['source']} | "
                        f"{cell(_describe_data(shot['data']))} | {stills} |")
         out.append("")
+    reused = [shot["id"] for shot in shots if "reused" in shot]
+    if reused:
+        out += [f"**Reused unchanged:** {', '.join(reused)}. Their Source dataset, lines and direction did not change "
+                "when the Timed Script was reopened, so their data and stills were kept from the earlier build.", ""]
     if record["skipped"]:
         out += [
             "**Skipped, for Release Approval.** These chart and map Shots show their Segment's title card instead:",

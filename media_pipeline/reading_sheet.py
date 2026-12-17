@@ -13,14 +13,20 @@ every run, and its header says the words are edited in the Production Doc's
 creator never records a script that can still change. It lives beside the Production Doc
 (`paths.reading_sheet`), which OneDrive syncs to the phone.
 
-`write` checks the Production, creates the Narration Drop and saves the sheet; `render`
-is the Markdown alone, one small function per part of the sheet.
+After the creator reopens an approved Timed Script (ADR 0006) and approves the new one while
+the Narration is stale, `write` also writes a changed-lines sheet (`paths.changed_lines_sheet`):
+only the lines no kept take holds, under their Segment headings and line numbers, so the creator
+records just those. The takes of every other line are kept (`reopen.lines_to_record`).
+
+`write` checks the Production, creates the Narration Drop and saves the sheets; `render` and
+`render_changed` are the Markdown alone, one small function per part of the sheet.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
+from media_pipeline import reopen
 from media_pipeline.clock import mmss
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import read_record, write_text_atomic
@@ -43,11 +49,22 @@ def write(paths: Paths, production: Production) -> dict:
         )
     record = read_record(paths.timed_script(code), f"{code}'s Timed Script", schema=1)
     path, drop = paths.reading_sheet(code), paths.narration_drop
-    text = render(record, approved=production.script_approval["at"], drop=drop, doc=paths.production_doc(code))
+    approved, doc = production.script_approval["at"], paths.production_doc(code)
+    text = render(record, approved=approved, drop=drop, doc=doc)
+    to_record = reopen.lines_to_record(paths, production)
     drop.mkdir(parents=True, exist_ok=True)
     write_text_atomic(path, text)
-    return {"code": code, "sheet": str(path), "drop": str(drop), "lines": _line_count(record),
+    done = {"code": code, "sheet": str(path), "drop": str(drop), "lines": _line_count(record),
             "hooks": len(record["shorts"])}
+    changed = paths.changed_lines_sheet(code)
+    if to_record and to_record[0]:
+        lines, kept = to_record
+        write_text_atomic(changed, render_changed(record, lines, kept=kept, approved=approved,
+                                                  reopened=production.reopened[-1]["at"], drop=drop, doc=doc))
+        done["changed_lines"] = {"sheet": str(changed), "lines": lines, "kept": kept}
+    else:
+        changed.unlink(missing_ok=True)  # an old one would ask for lines whose takes are now kept
+    return done
 
 
 def render(record: dict, *, approved: str, drop: Path, doc: Path) -> str:
@@ -63,11 +80,40 @@ def render(record: dict, *, approved: str, drop: Path, doc: Path) -> str:
     return "\n\n".join(parts) + "\n"
 
 
-def _header(record: dict, doc: Path) -> str:
+def render_changed(record: dict, lines: list[str], *, kept: int, approved: str, reopened: str, drop: Path,
+                   doc: Path) -> str:
+    """The changed-lines sheet's Markdown: only `lines` (line IDs) of the Timed Script record,
+    each under its Segment's heading with its own line number, then any changed Hooks."""
+    wanted = set(lines)
+    parts = [
+        _header(record, doc, only="the lines to record again after the reopen; the whole script is in the Reading "
+                                  "Sheet beside it"),
+        "\n\n".join([
+            f"# {record['code']} lines to record again",
+            f"**Reopened {reopened[:10]}, Script Approval again on {approved[:10]}. Ready to record.**",
+            f"_{record['question']}_",
+            f"{len(lines)} new or changed line{'s' if len(lines) != 1 else ''}. The takes of the other {kept} lines "
+            "are kept, so don't record them again.",
+        ]),
+        _how_to_record(record["code"], drop),
+    ]
+    for number, segment in enumerate(record["segments"], 1):
+        mine = [(n, item) for n, item in enumerate(segment["lines"], 1) if item["id"] in wanted]
+        if mine:
+            parts.append("\n\n".join([f"## {number}. {segment['title']}", *(f"{n}. {item['text']}" for n, item in mine)]))
+    hooks = [(number, short) for number, short in enumerate(record["shorts"], 1) if short["hook"]["id"] in wanted]
+    if hooks:
+        parts.append("\n\n".join(["## Hooks for the Shorts",
+                                   *(f"- **Short {number}:** {short['hook']['text']}" for number, short in hooks)]))
+    return "\n\n".join(parts) + "\n"
+
+
+def _header(record: dict, doc: Path, only: str | None = None) -> str:
+    holds = f" It holds only {only}." if only else ""
     return (
-        f"> **Generated from {record['code']}'s approved Timed Script. Edits here do nothing.** It is rewritten "
-        f"whole each time it is made. The script's words are edited in the `## Timed Script` section of the "
-        f"Production Doc beside this sheet (`{doc.name}`)."
+        f"> **Generated from {record['code']}'s approved Timed Script. Edits here do nothing.**{holds} It is "
+        f"rewritten whole each time it is made. The script's words are edited in the `## Timed Script` section of "
+        f"the Production Doc beside this sheet (`{doc.name}`)."
     )
 
 
