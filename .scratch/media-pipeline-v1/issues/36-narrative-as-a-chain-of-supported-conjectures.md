@@ -14,7 +14,7 @@
   - every hypothesis the creator wrote in the Idea
 - [x] **The chain is recorded.** The Research Brief stores the chain: each sub-question with the Source IDs that answer it, or "no Source found", which becomes a limit under "What the evidence doesn't say". `research write` refuses a sub-question with neither.
 - [x] **The creator's hypotheses get a verdict.** The Brief lists each hypothesis from the Idea with a verdict (supported, contradicted, or untested) and its Sources. The Production Doc shows these near the top, so the creator sees where their intuition was right or wrong before the script.
-- [ ] **The Style Guide says how to tell the chain.** The Structure section gets a rule like this:
+- [x] **The Style Guide says how to tell the chain.** The Structure section gets a rule like this:
   > Evidence Segments form a chain of questions. Each Segment's title is a question that follows from the previous answer, its first line asks it, it answers with Sources, and it ends on a marked conjecture ("Our conjecture: ...").
 
   Conjecture markers join the Uncertainty rule. The changed guide needs the creator's approval again.
@@ -93,3 +93,4 @@
     - the fast suite: 679 passed (35 new); 736 passed after merging the integration tip 8ef9b2f (specs 40, 46, 54)
   - **For spec 38:** a new kind of chain link (a viewer's belief) is one entry in `research_brief.CHAIN_KINDS`. `timed_script.question_chain` is the one place the doc and the Reading Sheet read the chain from, so a Reveal line can join each link there. A script-level flag can go in `flags[]` beside the `line` and `segment` ones.
   - **For later:** P001's approved script (the comparison-pattern version) has no `conjecture` marks, and three of its evidence Segments (seg5, seg6, seg8) end on no conjecture. It is not re-checked; written again after a reopen, those Segments would be flagged unless marked `"evidence": true`, and its conjecture lines would need their Source IDs.
+- 2026-12-18, the creator approved the combined Style Guide text from specs 36 and 38 in chat ("Approve it"). It is in `content/style-guide.md` and recorded with `approve-style-guide --via chat`, so the Style Guide box is ticked.

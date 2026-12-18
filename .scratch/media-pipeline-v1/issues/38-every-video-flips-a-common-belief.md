@@ -11,7 +11,7 @@
   - `research write` refuses a Brief with no Reveal, unless it records why none was found. That case becomes a limit under "What the evidence doesn't say", and the creator decides whether to go ahead.
 - [x] **The belief must be one a general viewer holds.** It is not the creator's private hypothesis (see spec 36). The script never claims "most people think X" as a fact unless a Source (a survey) backs it. It frames the belief as the viewer's natural assumption instead: "you'd think", "it's easy to blame".
 - [x] **The correction states the evidence's own size.** "About half of it is the land sinking", not "it's the land, not the sea". The research skill checks that the correction doesn't overshoot its Sources.
-- [ ] **The Style Guide gets a Reveal rule.** For example:
+- [x] **The Style Guide gets a Reveal rule.** For example:
   > Set the belief up early, often in the opening scene. Land the correction in its own short beat with a callback ("Remember how we started, with the rising sea? Here's the twist: ..."). Close the video on it as the takeaway a viewer would repeat to a friend.
 
   This replaces or extends the current short-answer "Most people think X. It's really Y." rule, which applies to the Question's answer and can stay.
@@ -83,3 +83,4 @@
   - **For later:**
     - P001's and P002's Briefs predate the Reveal: `research_brief.reveal` gives `{}`, so a script written from them after a reopen still needs a Reveal line and a Reveal Hook (P001's hand-applied Reveal: the New York twist, the closing line and Short 3's Hook). Researched again, their Briefs need the Reveal link.
     - Adopting spoken wording rebuilds the record without `reveal`, so the Reveal flags recorded at writing (no callback, no Reveal) drop out after an adoption. And `adopt.adopt` reads `flag["line"]` for every flag, so an approved script with one of spec 36's Segment flags would fail on adoption with a KeyError (read from the code, not run): `flag.get("line")` fixes it.
+- 2026-12-18, the creator approved the combined Style Guide text from specs 36 and 38 in chat ("Approve it"). It is in `content/style-guide.md` and recorded with `approve-style-guide --via chat`, so the Style Guide box is ticked.
