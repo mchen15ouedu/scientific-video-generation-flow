@@ -239,8 +239,9 @@ def _short_video(inputs: dict, short: dict, prose: dict) -> dict:
     parts = [
         ("the lead", prose["lead"].strip()),
         ("the way to the Master", f"Full answer: {inputs['question']} ▶ {url}"),
-        ("the Sources", f"Sources: {', '.join(cited)} with links in the full video's description" if cited
-         else "Sources: in the full video's description"),
+        # numbered as on the Short's Sources card and in the Master's description ("1.", not "S1")
+        ("the Sources", f"Sources {', '.join(str(_number(s)) for s in cited)}, with links in the full video's"
+         " description" if cited else "Sources: in the full video's description"),
         ("the music credit", f"Music: {inputs['shorts_credit']}" if inputs["shorts_credit"] else ""),
         ("the hashtags", " ".join(_hashtags(prose["hashtags"]))),
     ]

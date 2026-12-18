@@ -105,15 +105,15 @@ def test_the_masters_description_has_the_lead_chapters_every_source_the_music_cr
 def test_each_shorts_description_points_to_the_master_lists_its_own_sources_and_carries_the_music_credit(rendered):
     package(rendered).json()
 
-    cited = {"short1": "S1, S4", "short2": "S1, S3", "short3": "S1, S2, S5"}  # each Short's own Sources card
+    cited = {"short1": "1, 4", "short2": "1, 3", "short3": "1, 2, 5"}  # each Short's own Sources card, numbered as on it
     for short in prose()["shorts"]:
         text = description(rendered, short["id"])
         assert text.startswith(short["lead"] + "\n")
         assert "\nFull answer: Why do rivers meander? ▶ " in text  # the Question, until ticket 16 gives titles
-        assert f"\nSources: {cited[short['id']]} with links in the full video's description\n" in text
+        assert f"\nSources {cited[short['id']]}, with links in the full video's description\n" in text
         assert f"\nMusic: {CREDIT}\n" in text
         assert text.rstrip().endswith(" ".join(short["hashtags"]))
-        places = [text.index(part) for part in (short["lead"], "Full answer:", "Sources:", CREDIT, short["hashtags"][0])]
+        places = [text.index(part) for part in (short["lead"], "Full answer:", "\nSources", CREDIT, short["hashtags"][0])]
         assert places == sorted(places)
 
 

@@ -78,3 +78,4 @@ The creator's words (2026-12-18): "generate the description and hashtags for the
     - The real run on P001 (the last box): run `package copy P001` with the draft prose after the merge.
     - The AI visuals note reads master.json's `ai_shots`, which nothing writes yet: ticket 13 must record the AI Shots a Master shows there. A Short's description has no AI note (the spec's list has none); ticket 13 or 19 adds it when a Short shows an AI Shot.
     - Titles, tags, thumbnails, private previews and the upload stay with ticket 16, which uploads the doc's blocks as they stand.
+- 2026-12-18, after the merge: a Short's Sources line now numbers its Sources as the Sources card and the Master's description do ("Sources 1, 4, with links in the full video's description"), not "S1, S4", so a viewer can match them. The record keeps the IDs.
