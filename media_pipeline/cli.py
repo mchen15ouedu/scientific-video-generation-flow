@@ -86,8 +86,8 @@ def _parser() -> argparse.ArgumentParser:
     adopt_cmd = commands.add_parser(
         "adopt-wording",
         help="Rewrite lines of an approved Timed Script to the words the creator said, as the Narration report "
-        "lists them; Script Approval stays and the Narration is made again from the same recordings. Run for the "
-        "creator's /adopt-wording or their own request in chat (ADR 0007)",
+        "lists them; it clears Script Approval, and once approved again the Narration is made again from the same "
+        "recordings. Run for the creator's /adopt-wording or their own request in chat (ADR 0007)",
     )
     adopt_cmd.add_argument("code", help="Production code, such as P001")
     adopt_cmd.add_argument("lines", nargs="+", help="Line IDs whose spoken wording to adopt, such as seg4.l1 or short2.hook")
@@ -492,8 +492,9 @@ def _add_research_commands(commands) -> None:
 
     dataset = steps.add_parser(
         "dataset",
-        help="Fetch a dataset the Graphics stage can chart, log the fetch, and print as JSON its span, every gap, "
-        "the first and last 5-year means, the change, the trend, and checks of given sentences against them",
+        help="Fetch a dataset the Graphics stage can chart, log the fetch, and print as JSON its Coverage (first and last "
+        "period, every gap), the first and last 5-year means, the change, the trend, and checks of given sentences "
+        "against them",
     )
     dataset.add_argument("code", help="Production code, such as P001")
     dataset.add_argument("provider", help=f"The data provider: {', '.join(datasets.SERIES_PROVIDERS)}")
@@ -709,9 +710,10 @@ def _approve_script(args) -> int:
         )
         return 0
     script.check_approvable(paths, production)
+    script_edits.check_imported(paths, production)
     registry.record_script_approval(production.code, now(), given)
     reopen.settle(paths, production, registry)
-    registry.save()
+    registry.save(checked=[production])
     print(f"Script Approval recorded for {production.code}: {production.question}")
     approved = registry.get(production.code)
     reopen.write_doc(paths, approved)
@@ -745,7 +747,7 @@ def _status(args) -> int:
 
 
 def _describe(paths, production) -> dict:
-    reopened, adopted = reopen.describe(paths, production), adopt.describe(production)
+    reopened = reopen.describe(paths, production)
     return {
         "code": production.code,
         "question": production.question,
@@ -755,8 +757,7 @@ def _describe(paths, production) -> dict:
         "script_approved": production.script_approved,
         "script_approval": production.script_approval,
         **reopened,
-        "adopted": adopted["adopted"],
-        "redo": reopened["redo"] + adopted["redo"],
+        "adopted": production.adopted,
         "research": production.research,
         "script": production.script,
         "narration": production.narration,

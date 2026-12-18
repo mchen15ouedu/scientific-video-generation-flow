@@ -30,8 +30,9 @@ from urllib.parse import urlsplit
 from media_pipeline import datasets
 from media_pipeline.creator_papers import DOI
 from media_pipeline.full_text import is_agency_url, not_on_agency_list
-from media_pipeline.production_doc import cell
+from media_pipeline.production_doc import cell, count
 from media_pipeline.scholarly import OPEN_ACCESS_UNKNOWN, normalize_doi
+from media_pipeline.takes import spoken_text, words_of
 
 # The brief's JSON fields: name -> (required, JSON type).
 FIELDS = {
@@ -87,6 +88,7 @@ CHAIN_KINDS = {
 }
 REVEAL_FIELDS = ("belief", "correction", "no_reveal")  # only the Reveal link has these
 # When research found no Reveal, the creator decides whether to go ahead: the doc says so, and so does the script.
+EDGE_PUNCTUATION = ",.;:!?\"'()"  # stripped from a word before it is read as a number
 NO_REVEAL_DECISION = ("You decide whether to go ahead without one: the Timed Script will say so, and your Script "
                       "Approval is your yes.")
 # A hypothesis link's verdict -> how the doc shows it. Untested means no Source found.
@@ -361,7 +363,7 @@ def _chain_problems(chain: list[dict], source_ids: set[str], peg_ids: set[str]) 
     found = []
     if len(chain) < MIN_CHAIN:
         found.append(
-            f"The question chain has {len(chain)} link{'s' if len(chain) != 1 else ''}; plan at least {MIN_CHAIN} "
+            f"The question chain has {count(len(chain), 'link')}; plan at least {MIN_CHAIN} "
             "sub-questions before searching (the research skill, step 3)."
         )
     for number, link in enumerate(chain, 1):
@@ -616,6 +618,25 @@ def _hypothesis_lines(chain: list[dict]) -> list[str]:
     return [*lines, ""]
 
 
+def unstated_numbers(text: str, before: str, sources: list[str], brief: dict) -> list[str]:
+    """The numbers `text` says that `before` didn't, which no claim citing one of `sources` in the
+    Research Brief states."""
+    claims = [claim["claim"] for claim in brief["claims"] if set(claim["sources"]) & set(sources)]
+    new = [number for number in _digit_words(text) if number not in _digit_words(before)]
+    return [number for number in new if not any(_states(claim, number) for claim in claims)]
+
+
+def _digit_words(text: str) -> list[str]:
+    """The words of `text` that hold a digit, without the punctuation around them."""
+    return [word.strip(EDGE_PUNCTUATION) for word in text.split() if any(char.isdigit() for char in word)]
+
+
+def _states(claim: str, number: str) -> bool:
+    """Whether a claim says the number, however either writes it ("90" and "ninety" alike)."""
+    said, words = words_of(spoken_text(number)), words_of(spoken_text(claim))
+    return any(words[k : k + len(said)] == said for k in range(len(words) - len(said) + 1))
+
+
 def reveal(brief: dict) -> dict:
     """The Brief's Reveal: `belief`, `correction` and `sources`, or `none_found` (why) when research
     found none. Empty for a Brief written before the Reveal, which records neither."""
@@ -637,7 +658,7 @@ def _reveal_lines(chain: list[dict]) -> list[str]:
         "### The Reveal",
         "",
         "_The belief a viewer likely holds that the evidence corrects. The script sets it up, lands the correction in "
-        "its own beat and closes on it._",
+        "a few lines of its own and closes on it._",
         "",
         f"- **You'd think:** {found['belief']}",
         f"- **The evidence:** {found['correction']} _Sources: {', '.join(found['sources'])}._",

@@ -38,7 +38,8 @@ RULES = {
     "Reveal": (
         "every video flips one belief a viewer likely holds, framed as the viewer's own assumption (\"you'd think\"), "
         "never \"most people think\" unless a survey is its Source; set it up early, often in the opening scene; "
-        "land the correction in its own short beat with a callback, at the evidence's own size; close on it as the "
+        "land the correction in a few short lines of its own, with a callback, at the evidence's own size; close on "
+        "it as the "
         "takeaway a viewer would repeat to a friend"
     ),
     "Closing takeaway": "one closing takeaway: the Reveal",
@@ -64,7 +65,7 @@ def write_draft(paths: Paths, text: str) -> dict:
         )
     found = check_draft(text)
     if found:
-        raise PipelineError("Style Guide draft refused, nothing written:\n  - " + "\n  - ".join(found))
+        raise PipelineError("Style Guide draft refused:\n  - " + "\n  - ".join(found) + "\nNothing written.")
     write_text_atomic(paths.style_guide, text)
     return {"path": str(paths.style_guide), "words": _word_count(text)}
 

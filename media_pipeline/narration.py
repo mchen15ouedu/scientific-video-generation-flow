@@ -41,13 +41,14 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from pathlib import Path
 
-from media_pipeline import audio, drops, estimates, pace_sample, stumbles, takes, timed_script, timeline, transcriber
+from media_pipeline import (audio, drops, estimates, pace_sample, reopen, script_edits, stumbles, takes, timed_script,
+                            timeline, transcriber)
 from media_pipeline.clock import mmss, now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import fingerprint, read_text_exact, remove_folder, swap_folder, write_text_atomic
 from media_pipeline.paths import Paths, staging_dir
 from media_pipeline.production_doc import cell, write_section
-from media_pipeline.registry import ADOPTED, Production, Registry
+from media_pipeline.registry import Production, Registry
 from media_pipeline.timed_script import line_label, line_texts, word_count
 from media_pipeline.transcripts import Transcript, Transcripts
 
@@ -94,8 +95,9 @@ def parts_by_id(record: dict) -> dict[str, dict]:
 
 def list_drop(paths: Paths, registry: Registry) -> dict:
     """What is in the Narration Drop: per Production, its recordings, whether they are new since
-    its Narration was last made (or the creator adopted spoken wording since, so it is made again
-    from the same recordings), and whether it is ready for Narration; and the Pace Sample, if
+    its Narration was last made (or it is stale since a reopen or an adoption of spoken wording and
+    every line of the script approved again is in them, so it is made again from the same
+    recordings), and whether it is ready for Narration; and the Pace Sample, if
     any, and whether it is new since it was last measured. Creates the Drop if it is missing, so
     the folder it names is there to put recordings in."""
     paths.narration_drop.mkdir(parents=True, exist_ok=True)
@@ -108,12 +110,13 @@ def list_drop(paths: Paths, registry: Registry) -> dict:
         fingerprints = [fingerprint(path) for path in files]
         made = production.narration
         problem = _not_ready(paths, production)
+        redo = reopen.lines_to_record(paths, production)
         productions.append(
             {
                 "code": code,
                 "question": production.question,
                 "recordings": [path.name for path in files],
-                "new": made is None or made["recordings"] != fingerprints or ADOPTED in made,
+                "new": made is None or made["recordings"] != fingerprints or (redo is not None and not redo[0]),
                 "ready": problem is None,
                 "not_ready": problem,
             }
@@ -153,6 +156,7 @@ def process(paths: Paths, production: Production, *, model: str = transcriber.DE
     audio.ffmpeg_path()
     transcriber.check()
     estimates.load(paths)  # a broken speaking-pace.json or estimates config fails now, not after recording
+    differences = script_edits.check(paths, production)["differences"]  # as `narration check` lists them
     fingerprints = [fingerprint(path) for path in recordings]
 
     folder = paths.narration_dir(code)
@@ -169,7 +173,8 @@ def process(paths: Paths, production: Production, *, model: str = transcriber.DE
     swap_folder(staging, folder, "the Narration", nothing="Nothing written.")
 
     at = now()
-    record = {"schema": SCHEMA_VERSION, "code": code, "processed": at, "model": model, "folder": str(folder), **record}
+    record = {"schema": SCHEMA_VERSION, "code": code, "processed": at, "model": model, "folder": str(folder), **record,
+              "differences": differences}
     pace = record["pace"]
     registry = Registry.load(paths.registry)
     registry.record_narration(
@@ -195,6 +200,7 @@ def process(paths: Paths, production: Production, *, model: str = transcriber.DE
         "second_opinions": record["second_opinions"],
         "spoken_wording": record["spoken_wording"],
         "unscripted": record["unscripted"],
+        "differences": differences,
         "pace": {**pace, "used_for_estimates": pooled},
         "lengths": lengths(script, record),
         "folder": str(folder),
@@ -508,7 +514,7 @@ def _unclaimed(heard: Heard, chosen: dict[str, takes.Choice | None],
         if last is None or words[last].recording != word.recording or word.start - words[last].end > UNSCRIPTED_PAUSE:
             runs.append([])
         runs[-1].append(k)
-    lines = [[takes.normalize(part) for part in text.split() if takes.normalize(part)] for text in texts.values()]
+    lines = [takes.words_of(text) for text in texts.values()]
     unscripted: list[dict] = []
     run_on: dict[str, dict[str, str]] = {}
     for run in (run for run in runs if run):
@@ -945,10 +951,13 @@ def _heard_note(closest: dict | None) -> str:
 
 
 CHECK_GROUPS = (
-    (stumbles.STUMBLE, "Stumble: record again.", "Both transcriptions heard an added half-word or a repeat."),
+    (stumbles.STUMBLE, "Stumble: record again.",
+     "Both transcriptions heard an added half-word or a repeat, or a number said differently."),
     (stumbles.SLIP, "May have a slip: listen first.",
      "Only one transcription heard it, or each heard it differently. Record it again only if you hear the slip."),
-    (stumbles.DIFFER, "Words differ, meaning the same: optional.", "Both transcriptions heard these small differences."),
+    (stumbles.DIFFER, "Words differ, meaning the same: optional.",
+     "Both transcriptions heard these small differences. A word both heard as one that sounds like it may be "
+     "Whisper's mishearing."),
 )
 
 
@@ -983,6 +992,18 @@ def _check_report(record: dict) -> list[str]:
         ]
         out.append("")
     return out + allowance
+
+
+def _differences_report(record: dict) -> list[str]:
+    """The `### Copies that differ from the Timed Script` part of the report: what `narration check`
+    lists, checked again as the Narration is made, since it is matched to the Timed Script's words."""
+    items = record.get("differences", [])
+    if not items:
+        return []
+    return ["### Copies that differ from the Timed Script", "",
+            "The Narration is matched to the Timed Script's words. These copies say something else, so a line read "
+            f"from them may not be found. `narration check {record['code']}` lists them again.", "",
+            *(f"- {item['copy']}: {item['note']}" for item in items), ""]
 
 
 def _wording_report(record: dict) -> list[str]:
@@ -1063,6 +1084,7 @@ def render(record: dict, script: dict, pooled: float | None) -> str:
             for item in unclean
         ]
         out.append("")
+    out += _differences_report(record)
     out += _check_report(record)
     out += _wording_report(record)
     out += _unscripted_report(record)

@@ -17,8 +17,8 @@ The creator typed `/approve-script $ARGUMENTS`. This command is one of the two w
    C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline approve-script P###
    ```
 
-3. Report the command's output line to the creator as it is. On exit code 1, report the error; nothing was recorded.
-4. On success, remind the creator that approving locks the wording. From now on the words change only after they reopen the script (`/reopen-script P###`), or, once the Narration is made, by adopting the words they said (`/adopt-wording`). Edits they make in the Production Doc's `## Timed Script`, still the one place the words are edited, now wait there until a reopen; the Reading Sheet made next is a generated copy, and edits there do nothing.
+3. Report the command's output line to the creator as it is. On exit code 1, report the error; nothing was recorded. It refuses while the Production Doc's `## Timed Script` holds edits the Timed Script doesn't have yet, naming each: `script import P###` reads them in first, so the script approved is the one they edited.
+4. On success, remind the creator that approving locks the wording. From now on the words change only after they reopen the script (`/reopen-script P###`), or, once the Narration is made, by adopting the words they said (`/adopt-wording`), which also clears Script Approval until they approve again. Edits they make in the Production Doc's `## Timed Script`, still the one place the words are edited, now wait there until a reopen; the Reading Sheet made next is a generated copy, and edits there do nothing.
 
 ## When the yes comes in chat
 

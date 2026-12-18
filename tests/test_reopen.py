@@ -53,6 +53,27 @@ def test_reopening_clears_script_approval_and_keeps_a_history_entry(approved):
     assert entry["approval"] == first
 
 
+def test_a_reopen_that_cannot_save_its_copies_records_nothing(approved, monkeypatch):
+    """The copies of what later stages were built from are written before the registry, so a
+    failure never leaves the registry pointing at a `reopened/<n>` that isn't there."""
+    from media_pipeline import reopen
+
+    before = (approved.content / "registry.json").read_bytes()
+    real = reopen.write_text_atomic
+
+    def full_disk(path, text):
+        if "reopened" in Path(path).parts:
+            raise OSError("No space left on device")
+        real(path, text)
+
+    monkeypatch.setattr(reopen, "write_text_atomic", full_disk)
+    with pytest.raises(OSError):
+        approved.run("reopen-script", "P001", "Reword a line.")
+
+    assert (approved.content / "registry.json").read_bytes() == before
+    assert status(approved)["script_approved"] is True
+
+
 def test_a_request_the_creator_made_in_chat_is_recorded_with_their_words(approved):
     result = approved.run("reopen-script", "P001", "Adopt my recorded wording.",
                           "--via", "chat", "--quote", "Yes, reopen")
@@ -145,6 +166,25 @@ def test_after_a_reopen_research_runs_again_and_clears_the_script(approved):
     assert "script" not in registry(approved)["productions"]["P001"]
     assert not (approved.content / "productions" / "P001" / "timed-script.json").exists()
     assert approved.run("approve-script", "P001").exit_code == 1
+
+
+@pytest.mark.parametrize("step", ["write", "park"])
+def test_after_a_reopen_research_does_not_clear_a_script_whose_doc_holds_edits_not_imported(approved, step):
+    approved.run("reopen-script", "P001", "A finding was overstated.")
+    folder = approved.content / "productions" / "P001"
+    doc = folder / "production-doc.md"
+    doc.write_bytes(doc.read_bytes().replace(b"the strip of land between them", b"the strip of ground between them"))
+    before = {path.name: path.read_bytes() for path in (approved.content / "registry.json", folder / "timed-script.json", doc)}
+
+    argument = write_file(approved, "brief.json", json.dumps(valid_brief())) if step == "write" else "Too thin after all."
+    result = approved.run("research", step, "P001", argument)
+
+    assert result.exit_code == 1
+    assert 'Segment 5, line 2: the doc says "As two bends creep toward each other, the strip of ground' in result.err
+    assert "clears the Timed Script" in result.err and "`script import P001`" in result.err
+    assert result.err.rstrip().endswith("Nothing written.")
+    assert {path.name: path.read_bytes() for path in (approved.content / "registry.json", folder / "timed-script.json",
+                                                      doc)} == before
 
 
 @pytest.fixture

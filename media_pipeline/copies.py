@@ -71,6 +71,18 @@ def changes(paths: Paths, code: str, name: str, current: str, new: str,
             "removed": [line for line in dict.fromkeys(removed) if not picked(line)]}
 
 
+def difference(copy: str, line: str | None, says: str | None, script_says: str | None, note: str) -> dict:
+    """One difference between a copy of the words (`copy`: "Reading Sheet" or "Production Doc") and
+    the Timed Script, as `narration check` lists it: the `line` ID, what the copy `says`, what the
+    Timed Script says (`script`) and a `note` for the creator."""
+    return {"copy": copy, "line": line, "says": says, "script": script_says, "note": note}
+
+
+def plain(text: str) -> str:
+    """Text with every run of spaces and line breaks as one space, to compare a copy's words."""
+    return " ".join(text.split())
+
+
 def _lines(text: str) -> list[str]:
     """A copy's lines as compared: without the spaces around them, blank lines skipped."""
     return [line.strip() for line in text.splitlines() if line.strip()]

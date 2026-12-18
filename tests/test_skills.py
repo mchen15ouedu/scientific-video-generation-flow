@@ -69,12 +69,13 @@ def test_the_reopen_skill_says_only_the_creator_reopens_and_what_happens_to_late
 
     assert "ADR 0006" in text and "stale" in text
     assert "media_pipeline reopen-script P### '<why>'" in text
+    assert all("Done when" in step for step in re.findall(r"^\d\. .*?(?=^\d\. |^## |\Z)", text, re.M | re.S))
 
 
 def test_the_adopt_skill_says_only_the_creator_adopts_and_the_narration_is_made_again():
     text = (SKILLS / "adopt-wording" / "SKILL.md").read_text(encoding="utf-8")
 
-    assert "ADR 0007" in text and "Script Approval stays" in text
+    assert "ADR 0007" in text and "clears Script Approval" in text and "Script Approval stays" not in text
     assert "media_pipeline adopt-wording P### <line IDs>" in text
     assert "narration process" not in cli_patterns("adopt-wording")
 
@@ -84,6 +85,8 @@ def test_the_narration_skill_offers_the_spoken_wording_but_never_adopts_it():
 
     assert "`spoken_wording`" in text and "`unscripted`" in text and "/adopt-wording" in text
     assert "media_pipeline adopt-wording" not in text
+    # The Gates' pattern (spec 32): the chat form only on the creator's own message naming the lines.
+    assert "you never run it" not in text and "naming the lines" in text and "clears Script Approval" in text
 
 
 @pytest.mark.parametrize("skill", ["pickup", "research", "style-guide", "script", "graphics", "narration", "scenes", "render"])
@@ -143,6 +146,20 @@ def research_step(number: int) -> str:
     match = re.search(rf"^## {number}\. .*?(?=^## \d+\. |\Z)", text, re.MULTILINE | re.DOTALL)
     assert match, f"research/SKILL.md has no step {number}"
     return match.group(0)
+
+
+def test_the_research_skill_goes_on_without_openalex_when_its_budget_is_spent_at_the_start():
+    step = research_step(1)
+
+    assert "If `enough` is `false`" in step and "stop here" not in step
+    assert "When an index is down" in step and "`research check`" in step
+
+
+def test_the_research_skill_may_write_only_its_draft_brief():
+    allowed = frontmatter("research")["allowed-tools"]
+
+    assert re.findall(r"Write\(([^)]*)\)", allowed) == ["content/productions/P*/research-brief-draft.json"]
+    assert "Edit(" not in allowed
 
 
 def test_the_research_skill_says_two_productions_researched_at_once_write_one_at_a_time():

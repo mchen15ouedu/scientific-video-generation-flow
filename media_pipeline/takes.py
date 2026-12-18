@@ -532,17 +532,28 @@ def _keep(takes: list[Take]) -> Choice | None:
 
 def allowance() -> str:
     """How much a take may differ from its line and still count, in plain words, for the Reading
-    Sheet and the Narration report (spec 39): `SLIP_SHARE`, `TAKE_RATIO` and `WINDOW`."""
+    Sheet and the Narration report (spec 39): what `_take` counts as clean (`SLIP_SHARE`,
+    `MISHEARD_SHARE`) and what `_candidates` finds (`TAKE_RATIO`, a difflib ratio: twice the words in
+    common over the line's and the take's words together, and `WINDOW`)."""
+    slip, misheard = round(1 / SLIP_SHARE), round(1 / MISHEARD_SHARE)
     return (
-        f"A take still counts as clean with about 1 word in {round(1 / SLIP_SHARE)} added or left out (at least "
-        f"one per sentence). A line is found only where what you said holds at least {TAKE_RATIO:.0%} of its words, "
-        f"with at most {WINDOW[1] - 1:.0%} more words than the line; past that it is reported as not found."
+        f"A take counts as clean with up to 1 word in {slip} added or left out, 1 word in {slip} the transcription is "
+        f"unsure of, and 1 word in {misheard} heard as another word (each at least one per line). A line is found "
+        f"where the words in common make up at least {TAKE_RATIO:.0%} of the line's and your words together: a "
+        f"10-word line said in 10 words needs {math.ceil(TAKE_RATIO * 10)} words in common. What you said may hold "
+        f"{WINDOW[0]:.0%} to {WINDOW[1]:.0%} of the line's words; past that the line is reported as not found."
     )
 
 
 def normalize(word: str) -> str:
     """Lower case, letters and digits only: "Don't," -> "dont"."""
     return re.sub(r"[^a-z0-9]+", "", word.lower())
+
+
+def words_of(text: str) -> list[str]:
+    """The words of `text` as they are compared: each `normalize`d, with those left empty (a dash,
+    a lone mark) left out."""
+    return [word for word in (normalize(part) for part in text.split()) if word]
 
 
 def spoken_letters(words: list[str]) -> list[str]:

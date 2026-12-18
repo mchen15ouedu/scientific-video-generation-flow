@@ -113,8 +113,9 @@ def test_the_sheet_says_in_plain_words_how_much_ad_libbing_a_take_allows(approve
     approved.run("narration", "sheet", "P001")
 
     opening = read_sheet(approved).split("\n## 1. ", 1)[0]
-    assert "about 1 word in 10 added or left out" in opening
-    assert "at least 75% of its words" in opening and "at most 25% more words than the line" in opening
+    from media_pipeline.takes import allowance
+
+    assert allowance() in opening  # its words: tests/test_takes.py
     assert "/adopt-wording" in opening
 
 

@@ -835,9 +835,9 @@ def test_the_report_says_in_plain_words_how_much_ad_libbing_a_take_allows(approv
 
     approved.run("narration", "process", "P001")
 
-    report = narration_section(approved)
-    assert "about 1 word in 10 added or left out" in report
-    assert "at least 75% of its words" in report and "at most 25% more words than the line" in report
+    from media_pipeline.takes import allowance
+
+    assert allowance() in narration_section(approved)  # its words: tests/test_takes.py
 
 
 EXTRA = "That still surprises me every time I see it."  # said after seg4.l1, in no line of the script

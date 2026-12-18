@@ -59,3 +59,18 @@
     - A pause with no added word ("storms once… spread") isn't caught. Whisper sometimes marks one with "..." ("about... 44,000" in P001's take5). That could become a hesitation signal later.
     - The lines on the sheet's stumble list now come from `P001-take5.webm`, which the creator recorded after the sheet. Its whole-recording words show no stumble in them.
   - the fast suite: 671 passed, after merging specs 28 and 37
+- 2026-12-17, code review fixed.
+  - **Found:** `stumbles._edits` dropped every changed word that sounded like the line's, even when both transcriptions agreed, so "forty" heard as "fourteen" was never listed. The box says "A word added or changed in both is reported." `stumbles._judge` also dropped small words only one transcription heard, which the box calls "may have a slip".
+  - **Changed:**
+    - A number, or a number word, is never a sound-alike (`stumbles.NUMBER_WORDS`, `_sound_alike`). A number both transcriptions heard differently from the script (changed, left out or added) is a **stumble**, the top group. Heard by only one, it may have a slip.
+    - A word both heard as the same sound-alike is reported as **words differ** (`_Edit.alike`). A sound-alike only one heard, or a different one each time, is still Whisper's and not reported, as the third test asks.
+    - A small word only one transcription heard is **may have a slip**.
+    - Whisper's spellings also forgive a unit without its scale word ("110 m3" for "110 million cubic meters", as `takes` has matched it since spec 55, `_spelling`). The number rule would otherwise list it as a stumble.
+    - The report's group notes (`narration.CHECK_GROUPS`), README, GLOSSARY (**Stumble**) and the narration skill say so.
+  - **P001, read-only** (`narration.json`, `timed-script.json`, and the cached transcripts under `C:\media_pipeline_data\productions\P001\transcripts\`): lines per group, before and after.
+    - Before: stumble 0, may have a slip 18, words differ 16 (34 of 78 lines).
+    - After: stumble 0, may have a slip 24, words differ 26 (50 of 78 lines).
+    - How: the first opinion is the cached whole-recording words at each kept take's time. No second opinion is cached yet (no Whisper run since spec 54), so the second is the 2026-12-15 transcription of the clean Segment files (`s52/listen_all.json`, behind the hand-made sheet) where the kept take is the same recording, 74 lines, else the first opinion again.
+    - The stumble group stays empty. The 4 stumbles on the hand-made sheet now come from take5, whose words show none (see 2026-12-16).
+    - What was added: mostly sound-alikes both heard ("Manhattan" as "Mahatma", "floors" as "floor", "seas" as "sea") under words differ, and small words one transcription heard under may have a slip. Stumbles still come first, and words differ stays optional.
+  - **Tests:** `tests/test_stumbles.py`: a number changed, in digits, as a year, or with a number word left out, heard by both, is a stumble; heard by one, a slip; a sound-alike both agree on is words differ; a small word one heard is a slip; a unit without its scale word is no difference; a sound-alike both heard is never spoken wording.

@@ -235,28 +235,31 @@ def test_adopting_over_doc_edits_the_approved_script_lacks_stops_and_shows_them(
     assert written(approved) == before
 
 
-def test_adopting_the_words_typed_on_the_sheet_and_said_writes_the_sheet_again(approved, narration_tools):
+def test_adopting_the_words_typed_on_the_sheet_and_said_writes_the_sheet_again_once_approved(approved, narration_tools):
     approved.run("narration", "sheet", "P001")
     edit(sheet_path(approved), text_of(approved, "seg4.l1"), AD_LIB)
     narrate(approved, narration_tools, {"seg4.l1": AD_LIB})
 
     result = approved.run("adopt-wording", "P001", "seg4.l1")
+    approved.run("approve-script", "P001")
+    again = approved.run("narration", "sheet", "P001")
 
     assert result.exit_code == 0, result.err
+    assert again.exit_code == 0, again.err
     assert f"1. {AD_LIB}" in sheet_path(approved).read_text(encoding="utf-8")
 
 
-def test_adopting_while_the_sheet_holds_other_changes_stops_before_writing_anything(approved, narration_tools):
+def test_adopting_keeps_the_sheets_other_changes_under_its_stale_banner(approved, narration_tools):
     approved.run("narration", "sheet", "P001")
     edit(sheet_path(approved), "the strip of land between them", "the strip of ground between them")
     narrate(approved, narration_tools, {"seg4.l1": AD_LIB})
-    before = written(approved)
+    sheet = sheet_path(approved).read_text(encoding="utf-8")
 
     result = approved.run("adopt-wording", "P001", "seg4.l1")
 
-    assert result.exit_code == 1
-    assert f'Segment 5, line 2: the sheet says "{GROUND}"' in result.err
-    assert written(approved) == before
+    assert result.exit_code == 0, result.err
+    text = sheet_path(approved).read_text(encoding="utf-8")
+    assert text.startswith("> **Stale:") and text.endswith(sheet)  # nothing the creator typed is lost
 
 
 # Before recording: every copy is checked against the Timed Script the Narration is matched to.
@@ -302,6 +305,38 @@ def test_before_recording_a_sheet_from_before_a_reopen_is_listed(approved):
     assert out["ready"] is False
     (stale,) = out["differences"]
     assert stale["copy"] == "Reading Sheet" and "reopened" in stale["note"] and "Don't record from it" in stale["note"]
+
+
+def test_approving_while_the_doc_holds_edits_not_imported_is_refused_and_names_them(scripted):
+    edit(doc_path(scripted), "the strip of land between them", "the strip of ground between them")
+    registry = (scripted.content / "registry.json").read_bytes()
+
+    refused = scripted.run("approve-script", "P001")
+
+    assert refused.exit_code == 1
+    assert f'Segment 5, line 2: the doc says "{GROUND}"; the Timed Script says "{LAND}".' in refused.err
+    assert "`script import P001`" in refused.err and refused.err.rstrip().endswith("Nothing recorded.")
+    assert (scripted.content / "registry.json").read_bytes() == registry
+    assert scripted.run("script", "import", "P001").exit_code == 0
+    assert scripted.run("approve-script", "P001").exit_code == 0
+
+
+def test_making_the_narration_checks_the_copies_against_the_timed_script_as_the_check_before_recording_does(
+        approved, narration_tools):
+    from narration_samples import narration_section
+
+    approved.run("narration", "sheet", "P001")
+    narrate(approved, narration_tools, {})
+    assert "Copies that differ" not in narration_section(approved)
+    edit(sheet_path(approved), "the strip of land between them", "the strip of ground between them")
+    checked = approved.run("narration", "check", "P001").json()
+
+    out = approved.run("narration", "process", "P001").json()
+
+    assert out["differences"] == checked["differences"] != []
+    report = narration_section(approved)
+    assert "### Copies that differ from the Timed Script" in report
+    assert f'Segment 5, line 2: the sheet says "{GROUND}"; the Timed Script says "{LAND}".' in report
 
 
 def test_before_recording_without_a_sheet_says_how_to_make_one(approved):

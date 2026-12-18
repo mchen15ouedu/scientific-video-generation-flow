@@ -12,6 +12,12 @@ top-level entry is one piece. If another command saved a different value for one
 those pieces in between, `save` refuses and writes nothing. A new field needs nothing
 here, since the merge works on whatever fields a record has.
 
+A Gate command (approve-script, reopen-script, adopt-wording) records only on what it
+checked: it passes the Productions its checks read to `save(checked=...)`, which refuses,
+under the lock, if another command changed any of them since, even a field the Gate
+doesn't change. So a Script Approval is never recorded on a Timed Script research cleared
+meanwhile, nor a reopen after a Release Approval.
+
 The lock is an OS lock on one byte of <registry>.lock beside the file. The OS
 releases it when its process ends, so a command that crashes never leaves it held.
 Tests start real processes to hold it, and shorten LOCK_TIMEOUT_SECONDS.
@@ -23,6 +29,7 @@ import copy
 import json
 import os
 import time
+from collections.abc import Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -38,8 +45,6 @@ except ImportError:  # not Windows
 
 RELEASE_APPROVAL = "Release Approval"  # the creator's second Gate: what a stage flags waits for it
 STALE = "stale"  # in a later stage's record: the number of the reopen whose saved Timed Script it was built from
-ADOPTED = "adopted"  # in a later stage's record: the number of the adoption of spoken wording it was made before
-ADOPTION_MARKED = ("narration", "master", "shorts")  # the records an adoption marks: made from the words it changed
 
 SCHEMA_VERSION = 1
 
@@ -86,11 +91,20 @@ class Registry:
     def load(cls, path: Path) -> Registry:
         return cls(path, _read(path))
 
-    def save(self) -> None:
+    def save(self, *, checked: Iterable[Production] = ()) -> None:
         """Write this command's changes into the registry as it is now, keeping every change
-        another command saved since this one loaded it."""
+        another command saved since this one loaded it. `checked`: the Productions a Gate's
+        checks read, as read; if another command changed any of them since, nothing is written."""
         with _locked(self._path):
-            merged = _merge(self._loaded, self._data, _read(self._path))
+            current = _read(self._path)
+            moved = [production.code for production in checked
+                     if Registry(self._path, current).get(production.code) != production]
+            if moved:
+                raise PipelineError(
+                    f"Another command changed {', '.join(moved)} while this one checked it. Run the command again: "
+                    "it checks the registry as it is now. Nothing recorded."
+                )
+            merged = _merge(self._loaded, self._data, current)
             write_text_atomic(self._path, json.dumps(merged, indent=2, ensure_ascii=False) + "\n")
         self._data = merged
         self._loaded = copy.deepcopy(merged)
@@ -125,26 +139,20 @@ class Registry:
     def reopen_script(self, code: str, entry: dict) -> None:
         """Clear Script Approval and keep the reopen in the Production's history: `entry` is
         {"at", "via" (and "quote"), "reason", "approval": the approval cleared}. The `reopen-script`
-        CLI command is the only caller, run for the creator's /reopen-script or their own message
-        in chat (ADR 0003, ADR 0006)."""
+        and `adopt-wording` CLI commands are the only callers, run for the creator's /reopen-script or
+        /adopt-wording or their own message in chat (ADR 0003, ADR 0006, ADR 0007)."""
         record = self._data["productions"][code]
         record["script_approval"] = None
         record["reopened"] = [*record.get("reopened", []), entry]
 
-    def adopt_wording(self, code: str, entry: dict) -> int:
+    def adopt_wording(self, code: str, entry: dict) -> None:
         """Keep an adoption of the creator's spoken wording in the Production's history (`entry` is
-        {"at", "via" (and "quote"), "lines": [{"line", "from", "to"}]}), and mark the Narration,
-        Master and Shorts made before it with its number, which it returns. A record already marked
-        keeps its older mark. Script Approval stays: the adoption is the creator's yes to the words.
-        The `adopt-wording` CLI command is the only caller, run for the creator's /adopt-wording or
-        their own message in chat (ADR 0003, ADR 0007)."""
+        {"at", "via" (and "quote"), "lines": [{"line", "from", "to"}]}). The adoption clears Script
+        Approval as a reopen does (`reopen_script`, called with it). The `adopt-wording` CLI command
+        is the only caller, run for the creator's /adopt-wording or their own message in chat
+        (ADR 0003, ADR 0007)."""
         record = self._data["productions"][code]
         record["adopted"] = [*record.get("adopted", []), entry]
-        number = len(record["adopted"])
-        for stage in ADOPTION_MARKED:
-            if record.get(stage) is not None and ADOPTED not in record[stage]:
-                record[stage][ADOPTED] = number
-        return number
 
     def mark_stale(self, code: str, stage: str, reopen: int) -> None:
         """Mark a later stage's record (`graphics`, `narration`, `master`, `shorts`) stale: built
@@ -237,7 +245,9 @@ class Registry:
     # Internals
 
     def _production(self, code: str) -> Production:
-        record = self._data["productions"][code]
+        """The Production as the registry holds it now: a copy, so a later change to the registry
+        never shows in it, and a Gate can tell what it checked (`save(checked=...)`)."""
+        record = copy.deepcopy(self._data["productions"][code])
         return Production(
             code,
             record["question"],

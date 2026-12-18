@@ -23,6 +23,9 @@ and compared, within the number's own rounding (half its last significant place:
   `NEAR` words of it, the change between the summary's two spans;
 - otherwise the nearest level: the lowest or highest value, or a span's mean.
 
+A change or a trend keeps its sign when a word near it says which way it went (`UP`, `DOWN`):
+"higher" or "rose" against a fall does not match, nor "lower" or "fell" against a rise.
+
 Each result names where the sentence is, the words, and what the data shows. Nothing here
 changes the Timed Script or the Research Brief: the graphics skill tells the creator.
 """
@@ -57,8 +60,9 @@ NUMBER = r"(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?:\s+(million|thousand)
 MULTIPLIERS = {None: 1, "thousand": 1_000, "million": 1_000_000}
 NEAR = 6  # words: how close to a quantity a word saying it changed must be
 RATE = re.compile(r"\s+(?:a|per|each|every)\s+(decade|year)\b", re.IGNORECASE)
-CHANGE = re.compile(r"\b(?:higher|lower|r[io]se[ns]?|rising|f[ae]ll(?:s|en|ing)?|drop(?:s|ped)?|increase[sd]?|"
-                    r"decrease[sd]?|warmer|cooler|gr[eo]wn?|grows|shrank|gained|lost)\b", re.IGNORECASE)
+UP = r"higher|r[io]se[ns]?|rising|increase[sd]?|warmer|gr[eo]wn?|grows|gained"  # words saying a value went up
+DOWN = r"lower|f[ae]ll(?:s|en|ing)?|drop(?:s|ped)?|decrease[sd]?|cooler|shrank|lost"  # ... and went down
+CHANGE = re.compile(rf"\b(?:{UP}|{DOWN})\b", re.IGNORECASE)
 
 
 def check(texts: list[tuple[str, str]], report: dict) -> dict:
@@ -147,14 +151,31 @@ def _numbers(where: str, text: str, summary: dict | None) -> list[dict]:
             rate = RATE.match(text, match.end())
             near = text[:match.start()].split()[-NEAR:] + text[match.end():].split()[:NEAR]
             kind = "rate" if rate else "change" if CHANGE.search(" ".join(near)) else "level"
+            direction = _direction(" ".join(near)) if kind != "level" else None
+            value *= direction or 1
             data, data_is = _compared_with(kind, value, summary, rate.group(1).lower() if rate else None)
             if data is None:
                 continue
             found.append((match.start(), {
                 "where": where, "text": text, "says": " ".join(match.group(0).split()), "value": _significant(value),
                 "within": _significant(within), "unit": summary["unit"], "kind": kind, "data": data, "data_is": data_is,
-                "matches": abs(abs(value) - abs(data)) <= within * (1 + 1e-9)}))
+                "matches": _matches(value, data, within, signed=direction is not None)}))
     return [number for _, number in sorted(found, key=lambda pair: pair[0])]
+
+
+def _direction(near: str) -> int | None:
+    """1 when the words near a quoted change or trend say it went up, -1 down; None when none say,
+    or both."""
+    up = re.search(rf"\b(?:{UP})\b", near, re.IGNORECASE) is not None
+    down = re.search(rf"\b(?:{DOWN})\b", near, re.IGNORECASE) is not None
+    return None if up == down else 1 if up else -1
+
+
+def _matches(value: float, data: float, within: float, *, signed: bool) -> bool:
+    """Whether a quoted value is the data's, within its rounding: with its sign when the sentence
+    says which way it went ("higher" against a fall is wrong), else as a size."""
+    gap = abs(value - data) if signed else abs(abs(value) - abs(data))
+    return gap <= within * (1 + 1e-9)
 
 
 def _compared_with(kind: str, value: float, summary: dict, per: str | None) -> tuple[float | None, str]:

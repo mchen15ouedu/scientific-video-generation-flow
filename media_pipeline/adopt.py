@@ -6,26 +6,31 @@ made by `stumbles.spoken`). The creator, and only the creator, adopts it: their
 `/adopt-wording P### <line IDs>`, or their own chat message asking for it (ADR 0003,
 `gates.ADOPT_WORDING`). `adopt` then:
 
-1. rewrites those lines of the Timed Script to the words said and checks the whole script again as
+1. rewrites those lines of the Timed Script to the words said and checks the script again as
    `script write` does, except its length rules: the words are already recorded, so their length
-   is the real Narration's (`narration.lengths`), reported and never refused. A number new to a
-   line is flagged unless a claim of the line's Sources in the Research Brief states it (a line
-   with no Source is flagged by the Timed Script's own rule);
-2. keeps Script Approval, since the creator's command is their yes to the words they said, and
-   keeps the adoption in the registry's history (`adopted`), like a reopen, and in the Production
-   Doc's `## Adopted wording`;
-3. marks the Narration, Master and Shorts made before it (`registry.ADOPTED`). The Narration is
-   made again from the same recordings, so each adopted line's take matches its words and takes
-   in any words that ran on from it; the Shorts' captions, built from the Timed Script's words,
-   show the words said once they are rendered again. Renders refuse until the Narration is made
-   again (`check_current`).
+   is the real Narration's (`narration.lengths`), reported and never refused. Only a rule the
+   words said break is refused; one the approved script already broke is left as approved. A
+   number new to a line is flagged unless a claim of the line's Sources in the Research Brief
+   states it (a line with no Source is flagged by the Timed Script's own rule). Every other flag
+   the approved script had stays: the Reveal's, `script import`'s, earlier adoptions';
+2. clears Script Approval the way a reopen does (`reopen.clear_approval`; the creator,
+   2026-12-18): the approved Timed Script and Research Brief are saved, and the Narration, Master
+   and Shorts made from them are marked stale, as is the Reading Sheet. The adoption is kept in the
+   registry's history (`adopted`) and in the Production Doc's `## Adopted wording`, and the reopen
+   in `## Reopened`;
+3. once the creator approves the script again, the Narration is made again from the same
+   recordings (`reopen.lines_to_record` counts the words said as recorded), so each adopted line's
+   take matches its words and takes in any words that ran on from it. The Master or Shorts that
+   use no adopted line are cleared at approval (`reopen.settle`); the Shorts' captions, built from
+   the Timed Script's words, show the words said once they are rendered again. Renders refuse
+   until then (`reopen.check_current`).
 
-Adopting is not a reopen (ADR 0006): nothing is re-recorded, the Research Brief and every other
-line stay as approved, and Graphics are untouched.
+Nothing is recorded again, the Research Brief and every other line stay as approved, and Graphics
+and Scenes are untouched.
 
-Like any write of the doc's `## Timed Script` or the Reading Sheet, it first checks that neither
-holds changes the creator made that writing it again would lose (`script_edits.keep`,
-`reading_sheet.prepare`), and refuses, writing nothing, if one does.
+Like any write of the doc's `## Timed Script`, it first checks that the doc holds no changes the
+creator made that writing it again would lose (`script_edits.keep`), and refuses, writing nothing,
+if it does.
 
 Reading and writing go through the registry and `files`: no seam of its own.
 """
@@ -34,29 +39,26 @@ from __future__ import annotations
 
 import json
 
-from media_pipeline import copies, estimates, narration, reading_sheet, reopen, timed_script
+from media_pipeline import copies, estimates, narration, reopen, research_brief, script_edits, timed_script
 from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
 from media_pipeline.estimates import Estimates, Pace
 from media_pipeline.files import read_record, read_text_exact, write_text_atomic
 from media_pipeline.paths import Paths
-from media_pipeline.production_doc import has_section, refresh_header, replace_section, section_body, write_section
-from media_pipeline.registry import ADOPTED, ADOPTION_MARKED, RELEASE_APPROVAL, Production, Registry
+from media_pipeline.production_doc import has_section, refresh_header, replace_section, write_section
+from media_pipeline.registry import RELEASE_APPROVAL, Production, Registry
 from media_pipeline.script import SECTION as TIMED_SCRIPT
-from media_pipeline.takes import normalize, spoken_text
+from media_pipeline.script import add_flags
 from media_pipeline.timed_script import line_label, line_texts
 
 SECTION = "Adopted wording"
-STAGES = {"narration": "Narration", "master": "Master", "shorts": "Shorts"}  # the marked stages and their doc sections
-EDGE_PUNCTUATION = ",.;:!?\"'()"
+MARKED = ("narration", "master", "shorts")  # the stages an adoption marks stale: made from the words it changes
 
 
 def adopt(paths: Paths, production: Production, given: dict, line_ids: list[str]) -> dict:
     """Rewrite the lines `line_ids` of the Production's approved Timed Script to the words the
     creator said, as its Narration record lists them, and record it. `given` is how the creator
     asked (`gates.approval_given(gates.ADOPT_WORDING, ...)`)."""
-    from media_pipeline import script_edits  # imported here, not at the top: script_edits imports this module
-
     code = production.code
     if production.released:
         raise PipelineError(
@@ -90,20 +92,23 @@ def adopt(paths: Paths, production: Production, given: dict, line_ids: list[str]
     problems = [_problem(code, line_id, texts[line_id], offers.get(line_id), made) for line_id in wanted]
     problems = [problem for problem in problems if problem]
     if problems:
-        raise PipelineError("Nothing adopted, nothing written:\n  - " + "\n  - ".join(problems))
+        raise PipelineError("Nothing adopted:\n  - " + "\n  - ".join(problems) + "\nNothing written.")
     spoken = {line_id: offers[line_id]["spoken"] for line_id in wanted}
 
+    approved = timed_script.as_script(record)
     script = timed_script.as_script(record)
     for line_id, text in spoken.items():
         _line(script, line_id)["text"] = text
     brief = read_record(paths.research_brief(code), f"{code}'s Research Brief")
     sized = Pace(record["pace"]["words_per_minute"], record["pace"]["measured"])
-    found = _rules_broken(script, source_ids={source["id"] for source in brief["sources"]},
-                          peg_ids={peg["id"] for peg in brief.get("news_pegs", [])}, pace=sized)
+    ids = {"source_ids": {source["id"] for source in brief["sources"]},
+           "peg_ids": {peg["id"] for peg in brief.get("news_pegs", [])}}
+    already = _rules_broken(approved, **ids, pace=sized)
+    found = [problem for problem in _rules_broken(script, **ids, pace=sized) if problem not in already]
     if found:
         raise PipelineError(
-            "The words said break the Timed Script's rules, so nothing was adopted and nothing written:\n  - "
-            + "\n  - ".join(found)
+            "The words said break the Timed Script's rules, so nothing was adopted:\n  - "
+            + "\n  - ".join(found) + "\nNothing written."
         )
     doc = paths.production_doc(code)
     doc_text = read_text_exact(doc) if doc.exists() else ""
@@ -116,27 +121,28 @@ def adopt(paths: Paths, production: Production, given: dict, line_ids: list[str]
     new = timed_script.build(script, code=code, question=record["question"], estimates=inputs, at=at,
                              style_guide={"at": record["style_guide"]["approved"],
                                           "sha256": record["style_guide"]["sha256"]})
-    new["flags"] += _number_flags(new, texts, spoken, brief)
+    _keep_flags(record, new, spoken, _number_flags(new, texts, spoken, brief))
     entry = {"at": at, **given, "lines": [{"line": line_id, "from": texts[line_id], "to": text}
                                           for line_id, text in spoken.items()]}
-    registry = Registry.load(paths.registry)
-    registry.adopt_wording(code, entry)
-    registry.record_script(code, at, new["estimated_seconds"], len(new["flags"]))
-    adopted = registry.get(code)
     body = timed_script.render(new, inputs)
     script_edits.keep(paths, production, doc_text, body)  # the creator's changes in the doc, never lost
-    sheet = reading_sheet.prepare(paths, adopted, new) if paths.reading_sheet(code).exists() else None
-    registry.save()
+    registry = Registry.load(paths.registry)
+    reason = f"the creator adopted the spoken wording of {', '.join(spoken)}"
+    reopen.clear_approval(paths, production, registry, {"at": at, **given, "reason": reason}, MARKED)
+    registry.adopt_wording(code, entry)
+    registry.record_script(code, at, new["estimated_seconds"], len(new["flags"]))
+    registry.save(checked=[production])
+    adopted = registry.get(code)
     write_text_atomic(paths.timed_script(code), json.dumps(new, indent=2, ensure_ascii=False) + "\n")
+    reopen.mark_sheet_stale(paths, code, at)
     _write_doc(paths, adopted, body)
-    if sheet is not None:
-        sheet()  # a generated copy of the approved Timed Script, written again with the words adopted
     return {
         "code": code,
         "adopted": entry["lines"],
-        "flagged": [flag for flag in new["flags"] if flag["line"] in spoken],
+        "flagged": [flag for flag in new["flags"] if flag.get("line") in spoken],
         "lengths": narration.lengths(new, made),
-        "redo": describe(adopted)["redo"],
+        "script_approved": False,
+        "redo": reopen.describe(paths, adopted)["redo"],
         "script": str(paths.timed_script(code)),
         "doc": str(doc),
     }
@@ -175,18 +181,51 @@ def _rules_broken(script: dict, *, source_ids: set[str], peg_ids: set[str], pace
             if found in at_doubled]
 
 
+def _keep_flags(approved: dict, new: dict, spoken: dict[str, str], numbers: list[dict]) -> None:
+    """Give `new` every flag the `approved` record had, checking only the adopted lines (`spoken`)
+    again: their own rule (`timed_script.line_flag`) for their new words, and the `numbers` they
+    say that no claim states. A flag the approved script had for another reason (the Reveal's,
+    `script import`'s, an earlier adoption's) stays, on an adopted line too. Each line keeps the
+    mark it had; an adopted line is marked by its first flag."""
+    lines = {line["id"]: line for line in _lines(new)}
+    approved_lines = {line["id"]: line for line in _lines(approved)}
+    flags = []
+    for flag in approved["flags"]:
+        line_id = flag.get("line")
+        if line_id in spoken:
+            if flag["reason"] == timed_script.line_flag(approved_lines[line_id]):
+                continue  # the line's own rule, checked again below
+            flag = {**flag, "text": spoken[line_id]}
+        flags.append(flag)
+    for line_id in spoken:
+        reason = timed_script.line_flag(lines[line_id])
+        if reason:
+            flags.append({"line": line_id, "text": spoken[line_id], "reason": reason})
+    for line_id, line in lines.items():
+        line.pop("flag", None)
+        if line_id not in spoken and "flag" in approved_lines[line_id]:
+            line["flag"] = approved_lines[line_id]["flag"]
+    new["flags"] = []
+    add_flags(new, flags + numbers)
+
+
+def _lines(record: dict) -> list[dict]:
+    """Every line of a Timed Script record, its Hooks last."""
+    return [line for segment in record["segments"] for line in segment["lines"]] + [
+        short["hook"] for short in record["shorts"]]
+
+
 def _number_flags(record: dict, before: dict[str, str], spoken: dict[str, str], brief: dict) -> list[dict]:
     """A flag for each adopted line with a Source that says a number it didn't before, which no
     claim citing one of its Sources states. A line with no Source already carries the Timed
     Script's own flag."""
-    lines = {line["id"]: line for segment in record["segments"] for line in segment["lines"]}
-    lines |= {short["hook"]["id"]: short["hook"] for short in record["shorts"]}
+    lines = {line["id"]: line for line in _lines(record)}
     flags = []
     for line_id, text in spoken.items():
         line = lines[line_id]
         if not line["sources"]:
             continue
-        unstated = unstated_numbers(text, before[line_id], line["sources"], brief)
+        unstated = research_brief.unstated_numbers(text, before[line_id], line["sources"], brief)
         if unstated:
             cited = ", ".join(line["sources"])
             flags.append({"line": line_id, "text": text, "reason": (
@@ -195,92 +234,27 @@ def _number_flags(record: dict, before: dict[str, str], spoken: dict[str, str], 
     return flags
 
 
-def unstated_numbers(text: str, before: str, sources: list[str], brief: dict) -> list[str]:
-    """The numbers `text` says that `before` didn't, which no claim citing one of `sources` in the
-    Research Brief states."""
-    claims = [claim["claim"] for claim in brief["claims"] if set(claim["sources"]) & set(sources)]
-    new = [number for number in _numbers(text) if number not in _numbers(before)]
-    return [number for number in new if not any(_states(claim, number) for claim in claims)]
-
-
-def _numbers(text: str) -> list[str]:
-    """The words of `text` that hold a digit, without the punctuation around them."""
-    return [word.strip(EDGE_PUNCTUATION) for word in text.split() if any(char.isdigit() for char in word)]
-
-
-def _states(claim: str, number: str) -> bool:
-    """Whether a claim says the number, however either writes it ("90" and "ninety" alike)."""
-    said = [normalize(part) for part in spoken_text(number).split() if normalize(part)]
-    words = [normalize(part) for part in spoken_text(claim).split() if normalize(part)]
-    return any(words[k : k + len(said)] == said for k in range(len(words) - len(said) + 1))
-
-
-# What an adoption leaves to redo, and the Production Doc.
-
-
-def describe(production: Production) -> dict:
-    """What `status` shows of the adoptions: the history, and what to redo for each stage made
-    before the last one, in stage order."""
-    redo = []
-    for stage in ADOPTION_MARKED:
-        record = getattr(production, stage)
-        if record is not None and ADOPTED in record:
-            redo.append(_redo(production.code, stage))
-    return {"adopted": production.adopted, "redo": redo}
-
-
-def _redo(code: str, stage: str) -> str:
-    if stage == "narration":
-        return (f"Narration: make it again from the same recordings (`narration process {code}`), so each adopted "
-                "line's take matches its words; nothing needs recording again.")
-    if stage == "master":
-        return "Master: render it again once the Narration is made again."
-    return "Shorts: render them again once the Narration is made again; their captions show the adopted words."
-
-
-def check_current(production: Production) -> None:
-    """Refuse to render from a Narration made before the creator adopted spoken wording: its takes
-    were matched to the words the script had then."""
-    made = production.narration
-    if made is None or ADOPTED not in made:
-        return
-    entry = production.adopted[made[ADOPTED] - 1]
-    lines = ", ".join(item["line"] for item in entry["lines"])
-    raise PipelineError(
-        f"{production.code}'s Narration was made before the spoken wording of {lines} was adopted on "
-        f"{entry['at'][:10]}. Make it again from the same recordings first (`narration process "
-        f"{production.code}`). Nothing written."
-    )
+# The Production Doc.
 
 
 def _write_doc(paths: Paths, production: Production, script_body: str) -> None:
-    """The doc's `## Timed Script` with the words adopted (`script_body`), the note under its title up to
-    date, the `## Adopted wording` history, and a note at the top of each marked stage's section
-    saying what to redo."""
+    """The doc's `## Timed Script` with the words adopted (`script_body`), the note under its title up
+    to date, the `## Adopted wording` history, and the reopen's `## Reopened` history with a note at
+    the top of each stale stage's section saying what to redo (`reopen.write_doc`)."""
     code = production.code
     doc = paths.production_doc(code)
     text = replace_section(refresh_header(read_text_exact(doc), code), TIMED_SCRIPT, script_body)
     after = reopen.SECTION if has_section(text, reopen.SECTION) else TIMED_SCRIPT
-    text = write_section(text, SECTION, _history(production), after=after)
-    last = production.adopted[-1]["at"][:10]
-    for stage in ADOPTION_MARKED:
-        made = getattr(production, stage)
-        name = STAGES[stage]
-        if made is None or ADOPTED not in made or not has_section(text, name):
-            continue
-        body = section_body(text, name)
-        if body.startswith(reopen.STALE_NOTE):
-            body = body.split("\n\n", 1)[1] if "\n\n" in body else ""
-        note = f"{reopen.STALE_NOTE} since the spoken wording was adopted on {last}.** {_redo(production.code, stage)}"
-        text = replace_section(text, name, f"{note}\n\n{body}" if body else note)
-    write_text_atomic(doc, text)
+    write_text_atomic(doc, write_section(text, SECTION, _history(production), after=after))
     copies.remember(paths, code, copies.DOC, script_body)
+    reopen.write_doc(paths, production)
 
 
 def _history(production: Production) -> str:
     out = [
         "_Only the creator adopts the words they said into the approved Timed Script, with /adopt-wording or their "
-        "own request in chat (ADR 0007). Script Approval stays: adopting is their yes to those words._",
+        "own request in chat (ADR 0007). Adopting clears Script Approval, as a reopen does: the creator approves the "
+        "script again, then the Narration is made again from the same recordings._",
         "",
     ]
     for entry in production.adopted:

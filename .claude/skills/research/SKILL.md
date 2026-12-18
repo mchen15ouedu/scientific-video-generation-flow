@@ -2,7 +2,7 @@
 name: research
 description: Research stage. Researches a Production's Question and writes the Research Brief into its Production Doc (5 to 15 Sources, a claims table, "What the evidence doesn't say"), or Parks the Question. Use when asked to research a Production or write a Research Brief, and as the step after pickup in the morning run.
 argument-hint: "[P###]"
-allowed-tools: Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline research *), Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline graphics probe *), Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline status*), WebSearch, Read
+allowed-tools: Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline research *), Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline graphics probe *), Bash(C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline status*), WebSearch, Read, Write(content/productions/P*/research-brief-draft.json)
 ---
 
 # Research
@@ -28,12 +28,12 @@ C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline research budget
 
 It prints whether each key is set (`keys`), how much of OpenAlex's daily budget is left, how many Productions' research that covers (`productions`), whether it covers one (`enough`) and a `line` for the creator. It never shows a key, and neither do you: never print, echo or log a key's value.
 
-- If `enough` is `false`, stop here: tell the creator the `line`, word for word, and research nothing.
+- If `enough` is `false`, tell the creator the `line`, word for word. OpenAlex can't be asked until it resets, so research goes on without it, as "When an index is down" (step 3) says: search the other indexes and agency sites, save each draft brief, check it with `research check`, and list the papers that wait for OpenAlex. Nothing is written into the doc until OpenAlex answers.
 - Otherwise research at most `productions` Productions this run (any number when it is `null`). Tell the creator which ones wait for the budget.
 
 ### Which Productions
 
-If `$ARGUMENTS` is a code such as `P001`, research that one. Otherwise run `C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline status` and take every Production whose `research` is `null` and `script_approved` is `false`. Done when `research budget` says the budget covers at least one Production and you have a list of codes, each with its Question, no longer than the budget covers; if it is empty, report that and stop.
+If `$ARGUMENTS` is a code such as `P001`, research that one. Otherwise run `C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline status` and take every Production whose `research` is `null` and `script_approved` is `false`. Done when you have a list of codes, each with its Question, no longer than the budget covers while OpenAlex has budget left; if it is empty, report that and stop.
 
 Do steps 2 to 6 for one Production at a time.
 
@@ -119,7 +119,7 @@ C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline research datase
 
 - The flags are the provider's fields, which `research dataset --help` lists: `--station`, `--field` and `--datum` for `noaa-coops`; `--site`, `--parameter` and `--statistic` for `usgs-daily`; `--latitude`, `--longitude` and `--parameter` for `nasa-power`. Leave out `--start` and `--end` to get the whole record the provider serves in one request, up to today.
 - Give `--aggregate annual-mean` for monthly or daily values, as a chart of years plots them. `ncei-cag` is yearly already.
-- It prints the record's span (`coverage`: `first`, `last` and every `missing` stretch), the first and last 5 years' means, the `change` between them and the `trend_per_decade` (`summary`). It saves the data and logs the fetch beside the full text you read. A request with a problem is refused, naming each field to fix, and nothing is fetched.
+- It prints the record's Coverage (`coverage`: `first`, `last` and every `missing` stretch), the first and last 5 years' means, the `change` between them and the `trend_per_decade` (`summary`). It saves the data and logs the fetch beside the full text you read. A request with a problem is refused, naming each field to fix, and nothing is fetched.
 
 Add each dataset you fetched as an `agency-dataset` Source:
 
@@ -134,7 +134,7 @@ Add each dataset you fetched as an `agency-dataset` Source:
 
 ### When an index is down
 
-OpenAlex can be down or out of budget: `research budget`, `research openalex`, `lookup` or `fetch --doi` fails, and its error says why and when OpenAlex works again. Keep going without it. (When `research budget` answers with `enough` set to `false`, step 1 still stops before any research starts.)
+OpenAlex can be down or out of budget: `research budget`, `research openalex`, `lookup` or `fetch --doi` fails, and its error says why and when OpenAlex works again. Keep going without it. When `research budget` answers with `enough` set to `false`, step 1 sends you here from the start.
 
 - Search with `research crossref` (and `research semantic-scholar` if it answers). Find agency reports and datasets with WebSearch, and read them with `research fetch P### --url`.
 - Crossref never says whether a free copy exists, so its `open_access.status` is always `unknown`.
@@ -202,7 +202,7 @@ An agency's page describes its record ("measured every month since 1856"), but t
 C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline research dataset P### noaa-coops --station 8518750 --aggregate annual-mean --check "<your draft finding>"
 ```
 
-A request with a problem is refused, naming the fields it needs. It prints the data's `coverage` (first and last period, every `missing` stretch), `summary` values (the first and last 5 years' means, the `change`, the trend; give `--compare FROM TO` twice for the years your finding names), and `checks` of your finding. Each run logs its fetch again, in place of the last one of the same data. Write the finding from the data: its real span, any long gap, and numbers the `summary` gives within their rounding. Done when no `checks` entry flags the finding and each of its numbers `matches`.
+A request with a problem is refused, naming the fields it needs. It prints the data's `coverage` (first and last period, every `missing` stretch), `summary` values (the first and last 5 years' means, the `change`, the trend; give `--compare FROM TO` twice for the years your finding names), and `checks` of your finding. Each run logs its fetch again, in place of the last one of the same data. Write the finding from the data: its real Coverage, any long gap, and numbers the `summary` gives within their rounding. Done when no `checks` entry flags the finding and each of its numbers `matches`.
 
 ## 5. Decide: Brief or Park
 

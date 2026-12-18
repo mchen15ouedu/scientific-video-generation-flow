@@ -61,7 +61,7 @@ The ordered sub-questions research plans from a Question before it searches: wha
 _Avoid_: Outline, research plan, Thread (a Thread links Productions)
 
 **Reveal**:
-The one belief a general viewer likely holds about a Production's topic that the evidence overturns or seriously corrects, with the correction at the evidence's own size. Research finds it as a link of the Question Chain. The Master sets it up early, lands the correction in its own beat and closes on it, and one Short opens on it as its Hook.
+The one belief a general viewer likely holds about what a Production's Question asks that the evidence overturns or seriously corrects, with the correction at the evidence's own size. Research finds it as a link of the Question Chain. The Master sets it up early, lands the correction in a few lines of its own and closes on it, and one Short opens on it as its Hook.
 _Avoid_: Myth, misconception, twist (the short answer's framing), hook (a Hook opens a Short)
 
 ### Scripting
@@ -91,11 +91,11 @@ One reading of one line or Hook in a recording. A line read more than once has s
 _Avoid_: Attempt, version
 
 **Spoken wording**:
-A line as the creator said it in its kept Take, where that differs from the Timed Script and both transcriptions heard the same words. The Narration report offers it, and only the creator adopts it into the approved Timed Script; Script Approval stays.
+A line as the creator said it in its kept Take, where that differs from the Timed Script and both transcriptions heard the same words. The Narration report offers it, and only the creator adopts it into the approved Timed Script, which clears Script Approval until they approve again.
 _Avoid_: Transcript, ad-lib text
 
 **Stumble**:
-A half-word, a restart or a repeat inside a kept Take, heard both in the whole recording and when the Take is transcribed again on its own. The Narration report lists it so the creator can record the line again.
+A half-word, a restart, a repeat or a number said differently inside a kept Take, heard both in the whole recording and when the Take is transcribed again on its own. The Narration report lists it so the creator can record the line again.
 _Avoid_: Flub, blooper, mistake
 
 **Narration Drop**:

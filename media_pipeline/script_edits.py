@@ -40,8 +40,10 @@ Since the doc is the one copy the creator edits, writing it never loses their ed
 `keep` runs before every write of `## Timed Script` (`script write`, `script import`, an
 adoption): it refuses, writing nothing, when the doc holds words the Timed Script doesn't
 (`pending`), or lines typed in or removed from the text made around them (`copies.changes`).
-`check` (`narration check`) lists, before recording, every difference between the Timed Script
-and the copies the creator reads from or edits: the Reading Sheet and the doc.
+`check` (`narration check`, and `narration process` again) lists, before recording, every
+difference between the Timed Script and the copies the creator reads from or edits: the Reading
+Sheet and the doc. Script Approval waits while the doc holds edits not imported yet
+(`check_imported`).
 
 Reading and writing go through `files` and `script.write`: no seam of its own.
 """
@@ -50,15 +52,17 @@ from __future__ import annotations
 
 import difflib
 import re
+from functools import partial
 
-from media_pipeline import adopt, copies, estimates, reading_sheet, script, timed_script
+from media_pipeline import copies, estimates, reading_sheet, research_brief, script, timed_script
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import read_record, read_text_exact
 from media_pipeline.paths import Paths
 from media_pipeline.production_doc import PLACEHOLDER, has_section, section_body
 from media_pipeline.registry import Production
-from media_pipeline.takes import normalize
+from media_pipeline.takes import words_of
 
+_difference = partial(copies.difference, "Production Doc")  # a difference between the doc and the Timed Script
 KEPT = 0.5  # how alike (difflib ratio on words, 0 to 1) a new line must be to an old one to be the same line
 UNTAGGED = ("New in your edit of the Production Doc, with no Source tag. If it states a fact, tag the Source from "
             "the Research Brief that supports it, such as [S2]; if it doesn't, it can stay as narration.")
@@ -83,9 +87,9 @@ def read(doc_text: str) -> dict:
     Refused with every problem found when the section can't be read."""
     words, found = _read(doc_text)
     if words is None:
-        raise PipelineError("\n".join(f"{problem} Nothing written." for problem in found))
+        raise PipelineError("\n".join(found) + " Nothing written.")
     if found:
-        raise PipelineError("The doc's Timed Script can't be read, nothing written:\n  - " + "\n  - ".join(found))
+        raise PipelineError("The doc's Timed Script can't be read:\n  - " + "\n  - ".join(found) + "\nNothing written.")
     return words
 
 
@@ -130,7 +134,7 @@ def _read(doc_text: str) -> tuple[dict | None, list[str]]:
         numbered = NUMBERED.fullmatch(raw)
         if numbered:
             drawn = [mark.removeprefix("from ").strip() for mark in MARK.findall(numbered[1])]
-            words["follow_ups"].append({"question": _plain(MARK.sub("", numbered[1])),
+            words["follow_ups"].append({"question": copies.plain(MARK.sub("", numbered[1])),
                                         "drawn_from": next((DRAWN_FROM[d] for d in drawn if d in DRAWN_FROM), None)})
         elif text and not _generated(text):
             found.append(f'"{text}" is not a numbered Follow-up candidate. Write each one as a numbered line, such as '
@@ -169,12 +173,8 @@ def _line(raw: str) -> dict:
     without_flag = FLAG.sub("", raw)
     marks = [mark.strip().lower() for mark in MARK.findall(without_flag)]
     sources = list(dict.fromkeys(cite.strip() for tags in TAGS.findall(without_flag) for cite in tags.split(",")))
-    return {"text": _plain(TAGS.sub("", MARK.sub("", without_flag))), "sources": sources,
+    return {"text": copies.plain(TAGS.sub("", MARK.sub("", without_flag))), "sources": sources,
             "conjecture": "conjecture" in marks, "reveal": "the reveal" in marks}
-
-
-def _plain(text: str) -> str:
-    return " ".join(text.split())
 
 
 # Folding the edits into the Timed Script.
@@ -221,12 +221,14 @@ def import_edits(paths: Paths, production: Production) -> dict:
 # again must never lose them.
 
 
-def keep(paths: Paths, production: Production, doc_text: str, new_body: str, *, importing: bool = False) -> None:
+def keep(paths: Paths, production: Production, doc_text: str, new_body: str, *, importing: bool = False,
+         clearing: str | None = None) -> None:
     """Refuse to write `new_body` as the doc's `## Timed Script` over changes the creator made
     there that it would lose: words the Timed Script doesn't hold yet (`pending`), and lines
     typed in or removed from the text around them, which is made from the Timed Script
     (`copies.changes`). `importing`: this write reads the words back (`script import`), so only
-    the changes around them count."""
+    the changes around them count. `clearing`: the command that would remove the Timed Script
+    (`research write` or `research park`), named in the refusal."""
     code = production.code
     if not paths.timed_script(code).exists() or not has_section(doc_text, script.SECTION):
         return
@@ -243,20 +245,44 @@ def keep(paths: Paths, production: Production, doc_text: str, new_body: str, *, 
     if not words and not around:
         return
     steps = []
-    if words and production.script_approved:
+    if clearing:
+        steps.append(f"`{clearing}` clears the Timed Script, and these would go with it. To keep your words, run "
+                     f"`script import {code}` and change the script alone, which keeps the Research Brief; or put "
+                     "the doc back as the Timed Script has it, then run research again.")
+    elif words and production.script_approved:
         steps.append(f"They aren't in the approved Timed Script. To keep them, the creator reopens it (/reopen-script "
                      f"{code}), then `script import {code}` reads them; or put the words back as the Timed Script has "
                      "them.")
     elif words:
         steps.append(f"Run `script import {code}` first: it reads your words into the Timed Script and checks them "
                      "again.")
-    if around:
+    if around and not clearing:
         steps.append("Only the Segment titles, the numbered lines, the Hooks, the questions of Shorts 2 and 3 and the "
                      "Follow-up candidates are read back: tell Claude what to change, and put the other lines back as "
                      "they were.")
     notes = [item["note"] for item in words] + around
     raise PipelineError(f"{code}'s Production Doc has changes in `## {script.SECTION}` that writing it again would "
                         "lose:\n  - " + "\n  - ".join(notes) + "\n" + " ".join(steps) + " Nothing written.")
+
+
+def check_imported(paths: Paths, production: Production) -> None:
+    """Refuse Script Approval while the doc's `## Timed Script` holds the creator's edits that the
+    Timed Script doesn't hold yet (`pending`): what they approve is what they edited (spec 47)."""
+    code = production.code
+    doc = paths.production_doc(code)
+    doc_text = read_text_exact(doc) if doc.exists() else ""
+    if (not paths.timed_script(code).exists() or not has_section(doc_text, script.SECTION)
+            or section_body(doc_text, script.SECTION).startswith(PLACEHOLDER)):
+        return
+    found = pending(read_record(paths.timed_script(code), f"{code}'s Timed Script", schema=timed_script.SCHEMA_VERSION),
+                    doc_text)
+    if found:
+        raise PipelineError(
+            f"{code}'s Production Doc holds edits in `## {script.SECTION}` that the Timed Script doesn't have yet:\n  - "
+            + "\n  - ".join(item["note"] for item in found)
+            + f"\nRun `script import {code}` first, so the script you approve is the one you edited, or put the words "
+            "back as the Timed Script has them. Nothing recorded."
+        )
 
 
 def check(paths: Paths, production: Production) -> dict:
@@ -364,10 +390,6 @@ def _marks(old: dict, new: dict) -> list[dict]:
 
 def _tags(item: dict) -> str:
     return f"[{', '.join(item['sources'])}]" if item["sources"] else "no Source tag"
-
-
-def _difference(line: str | None, says: str | None, script_says: str | None, note: str) -> dict:
-    return {"copy": "Production Doc", "line": line, "says": says, "script": script_says, "note": note}
 
 
 def _segment_problems(record: dict, words: dict) -> list[str]:
@@ -555,7 +577,8 @@ class _Edit:
             if line["id"] in self.fresh and not line["sources"] and not line["text"].endswith("?"):
                 found.append({"line": line["id"], "text": line["text"], "reason": UNTAGGED})
             elif line["id"] in self.renumbered and line["sources"]:
-                unstated = adopt.unstated_numbers(line["text"], self.renumbered[line["id"]], line["sources"], brief)
+                unstated = research_brief.unstated_numbers(line["text"], self.renumbered[line["id"]], line["sources"],
+                                                           brief)
                 if unstated:
                     found.append({"line": line["id"], "text": line["text"], "reason": (
                         f"Says {', '.join(unstated)}, new to this line in your edit; no claim citing "
@@ -590,12 +613,8 @@ def _align(old: list[str], new: list[str]) -> list[tuple[int | None, int | None]
 
 def _alike(old: str, new: str) -> float:
     """How alike two lines' words are, 0 to 1 (difflib's ratio)."""
-    return difflib.SequenceMatcher(None, _words(old), _words(new), autojunk=False).ratio()
-
-
-def _words(text: str) -> list[str]:
-    return [word for word in (normalize(part) for part in text.split()) if word]
+    return difflib.SequenceMatcher(None, words_of(old), words_of(new), autojunk=False).ratio()
 
 
 def _numbers(text: str) -> list[str]:
-    return sorted(word for word in _words(text) if any(char.isdigit() for char in word))
+    return sorted(word for word in words_of(text) if any(char.isdigit() for char in word))

@@ -137,6 +137,11 @@ def create_production_doc(path: Path, code: str, question: str, idea_texts: list
     return True
 
 
+def count(n: int, thing: str) -> str:
+    """`n` and `thing`, plural unless `n` is 1: "1 line", "3 lines"."""
+    return f"{n} {thing}{'' if n == 1 else 's'}"
+
+
 def cell(text: str) -> str:
     """Text made safe for a Markdown table cell: a `|` would end the cell."""
     return text.replace("|", "\\|")

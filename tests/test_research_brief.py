@@ -200,7 +200,7 @@ def test_the_reveal_is_a_link_of_the_chain_and_is_shown_near_the_top_of_the_doc(
         "### The Reveal\n"
         "\n"
         "_The belief a viewer likely holds that the evidence corrects. The script sets it up, lands the correction "
-        "in its own beat and closes on it._\n"
+        "in a few lines of its own and closes on it._\n"
         "\n"
         "- **You'd think:** A river bends to go around rocks and hills in its way.\n"
         "- **The evidence:** Bends grow on their own: fast water wears away the outer bank while sand builds up "

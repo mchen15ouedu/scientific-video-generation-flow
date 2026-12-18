@@ -43,3 +43,6 @@
     - `tests/test_research_search.py`: the Crossref candidate's status is now `"unknown"`.
     - `tests/test_skills.py` checks that `research check`, named in the skill, exists.
     - the fast suite: 559 passed (11 new)
+- 2026-12-17, code review fixed.
+  - Step 1 of the research skill now goes into this draft-and-check mode when the budget is spent at the start, too (see spec 24, 2026-12-17).
+  - The skill's `allowed-tools` lacked a way to save the draft this section asks for. It now has `Write(content/productions/P*/research-brief-draft.json)`, and only that path. `tests/test_skills.py` checks both.

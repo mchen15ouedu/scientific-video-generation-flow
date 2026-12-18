@@ -40,7 +40,7 @@ the Sources it rests on. Say "we don't know yet" when we don't.
 ## Reveal
 
 Every video flips one belief a viewer likely holds: "you'd think" it, never "most people think" it
-without a survey. Set it up early, land the correction in its own short beat with a callback, as big
+without a survey. Set it up early, land the correction in a few short lines of its own, with a callback, as big
 as the evidence says.
 
 ## Closing takeaway

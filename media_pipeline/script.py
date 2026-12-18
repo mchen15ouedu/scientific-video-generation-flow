@@ -67,7 +67,7 @@ def write(paths: Paths, production: Production, script, flag=None, *, importing:
         reveal=reveal,
     )
     if found:
-        raise PipelineError("Timed Script refused, nothing written:\n  - " + "\n  - ".join(found))
+        raise PipelineError("Timed Script refused:\n  - " + "\n  - ".join(found) + "\nNothing written.")
     at = now()
     record = timed_script.build(
         script,
@@ -79,7 +79,7 @@ def write(paths: Paths, production: Production, script, flag=None, *, importing:
         reveal=reveal,
     )
     if flag is not None:
-        _add_flags(record, flag(record))
+        add_flags(record, flag(record))
     body = timed_script.render(record, inputs)
     script_edits.keep(paths, production, doc_text, body, importing=importing)
     registry = Registry.load(paths.registry)
@@ -134,7 +134,7 @@ def check_approvable(paths: Paths, production: Production) -> None:
         )
 
 
-def _add_flags(record: dict, flags: list[dict]) -> None:
+def add_flags(record: dict, flags: list[dict]) -> None:
     """Add flags to a record, marking each flagged line that has no flag yet."""
     lines = {line["id"]: line for segment in record["segments"] for line in segment["lines"]}
     lines |= {short["hook"]["id"]: short["hook"] for short in record["shorts"]}

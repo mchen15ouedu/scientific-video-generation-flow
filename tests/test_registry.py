@@ -153,6 +153,39 @@ def test_a_save_refuses_when_another_command_changed_the_same_thing_and_writes_n
     assert path.read_bytes() == before
 
 
+def test_a_gate_records_nothing_when_another_command_changed_the_production_it_checked(tmp_path):
+    path = registry_with(tmp_path, "Why do rivers bend?", "Why is the sea salty?")
+    gate = Registry.load(path)
+    checked = gate.get("P001")  # what the Gate's checks read
+    other = Registry.load(path)
+    other.record_research("P001", AT, sources=9)  # a field the Gate doesn't change, so no clash to merge
+    other.save()
+    before = path.read_bytes()
+    gate.record_script_approval("P001", AT, {"via": "/approve-script"})
+
+    with pytest.raises(PipelineError) as refused:
+        gate.save(checked=[checked])
+
+    message = str(refused.value)
+    assert "P001" in message and "Run the command again" in message and message.endswith("Nothing recorded.")
+    assert path.read_bytes() == before
+
+
+def test_a_gate_still_saves_beside_a_change_to_another_production(tmp_path):
+    path = registry_with(tmp_path, "Why do rivers bend?", "Why is the sea salty?")
+    gate = Registry.load(path)
+    checked = gate.get("P001")
+    other = Registry.load(path)
+    other.record_research("P002", AT, sources=9)
+    other.save()
+    gate.record_script_approval("P001", AT, {"via": "/approve-script"})
+
+    gate.save(checked=[checked])
+
+    saved = Registry.load(path)
+    assert saved.get("P001").script_approved and saved.get("P002").research["sources"] == 9
+
+
 def test_two_commands_writing_different_productions_at_once_keep_every_change(tmp_path):
     path = registry_with(tmp_path, *(f"Question {number}?" for number in range(1, 21)))
     go = tmp_path / "go"

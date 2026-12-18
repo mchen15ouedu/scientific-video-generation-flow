@@ -36,6 +36,28 @@ def test_approve_script_records_script_approval_for_that_production_only(scripte
     assert script_approved(scripted, "P002") is False
 
 
+def test_an_approval_is_not_recorded_when_another_command_changed_the_production_while_it_was_checked(scripted,
+                                                                                                    monkeypatch):
+    from media_pipeline import script_edits
+    from media_pipeline.registry import Registry
+
+    real = script_edits.check_imported
+
+    def research_parked_meanwhile(paths, production):  # another command saves between the check and the record
+        other = Registry.load(paths.registry)
+        other.clear_script(production.code)
+        other.save()
+        real(paths, production)
+
+    monkeypatch.setattr(script_edits, "check_imported", research_parked_meanwhile)
+
+    result = scripted.run("approve-script", "P001")
+
+    assert result.exit_code == 1
+    assert "Another command changed P001" in result.err and result.err.rstrip().endswith("Nothing recorded.")
+    assert script_approved(scripted, "P001") is False
+
+
 def test_a_yes_the_creator_gave_in_chat_is_recorded_as_a_chat_approval_with_their_words(scripted):
     result = scripted.run("approve-script", "P001", "--via", "chat", "--quote", "Looks good, go ahead with P001.")
 
