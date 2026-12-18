@@ -3,6 +3,8 @@ name = "media-pipeline"
 version = "0.1.0"
 description = "Turns spoken Ideas into researched, scripted science-explainer videos."
 requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = ["pypdf>=5"]  # text of open-access PDFs (research stage)
 
 [project.optional-dependencies]
