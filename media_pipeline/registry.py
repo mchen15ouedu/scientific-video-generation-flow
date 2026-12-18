@@ -67,6 +67,7 @@ class Production:
     graphics: dict | None = None  # {"at", "built", "skipped"} once the chart and map Shots are built
     reopened: list[dict] = field(default_factory=list)  # each reopen: {"at", "via", "reason", "approval"}, oldest first
     adopted: list[dict] = field(default_factory=list)  # each adoption of spoken wording: {"at", "via", "lines"}, oldest first
+    release_copy: dict | None = None  # {"at", "videos", "master_url", "flagged"} once the Release copy is written
     release_approval: dict | None = None  # not written yet: ticket 17's `release` records it
     published: dict | None = None  # not written yet: ticket 17 records it once a Publication is live
 
@@ -211,6 +212,12 @@ class Registry:
         self._data["productions"][code]["shorts"] = {"at": at, "seconds": seconds, "music": music,
                                                      "flagged": flagged}
 
+    def record_release_copy(self, code: str, at: str, videos: int, master_url: str | None, flagged: int) -> None:
+        """The Release copy was written (spec 57): how many videos it describes, the Master's URL the
+        Shorts link to (None: not uploaded yet), and how many chapter rules it flags for Release Approval."""
+        self._data["productions"][code]["release_copy"] = {"at": at, "videos": videos, "master_url": master_url,
+                                                           "flagged": flagged}
+
     # The Style Guide
 
     def style_guide_approval(self) -> dict | None:
@@ -262,6 +269,7 @@ class Registry:
             record.get("graphics"),
             reopened=list(record.get("reopened", [])),
             adopted=list(record.get("adopted", [])),
+            release_copy=record.get("release_copy"),
             release_approval=record.get("release_approval"),
             published=record.get("published"),
         )

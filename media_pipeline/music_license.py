@@ -4,9 +4,11 @@ credit its license asks for.
 Every track the creator chooses carries a license record: its `source` (one of `ALLOWED_SOURCES`),
 `title`, `artist`, `license`, the license's URL (`license_url`) and the exact `credit` text.
 `render music` takes it from options or from a sidecar `.json` beside the track, and stores it in
-the Production's music record (`music.json`), one entry per track by its SHA-256. The release stage
-reads the credit line for the description with `description_credit`: the credit of the track the
-Master used (master.json's `music.sha256`), so a license given after the render still counts.
+the Production's music record (`music.json`), one entry per track by its SHA-256. The Package stage's
+Release copy (`release_copy`, spec 57) puts the credit in each description, below the Sources: the
+license of the track each render used (`track_license` of master.json's and shorts.json's `music`),
+so a license given after the render still counts, and a track with none is refused there.
+`description_credit` gives the Master's credit alone.
 
 Candidates fetched for the creator to audition go in their own folder (`paths.music_candidates`);
 only the creator's choice moves one into the Music Drop. Nothing here reaches the web or downloads
