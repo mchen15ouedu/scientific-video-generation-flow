@@ -465,6 +465,21 @@ def test_research_code_can_call_probe_directly(data_services):
     assert found["checks"] == {"coverage": [], "numbers": []}
 
 
+@pytest.mark.parametrize("sentence, matches", [
+    ("The water now stands about 5 centimeters higher than in the early 1990s.", True),
+    ("The water now stands about 5 centimeters lower than in the early 1990s.", False),
+    ("Since the early 1990s the water fell about 5 centimeters.", False),
+    ("The water rises about 2 millimeters a year.", True),
+    ("The water drops about 2 millimeters a year.", False),
+], ids=["rose-says-higher", "rose-says-lower", "rose-says-fell", "rising-trend-says-rises", "rising-trend-says-drops"])
+def test_a_quoted_change_in_the_wrong_direction_does_not_match(data_services, sentence, matches):
+    data_services.coops_missing = set(BATTERY_GAPS)  # the fake's annual means rise 2 mm a year
+
+    [number] = graphics.probe(probe_spec(check=[sentence]))["checks"]["numbers"]
+
+    assert number["matches"] is matches
+
+
 def test_a_probe_spec_with_problems_is_refused_whole_before_anything_is_fetched(workspace, data_services):
     handle_sample_inbox(workspace)
     spec = probe_spec(aggregate="monthly-mean", compare=[{"from": "1990", "to": "1994"}], check="every month",
@@ -474,7 +489,7 @@ def test_a_probe_spec_with_problems_is_refused_whole_before_anything_is_fetched(
     result = workspace.run("graphics", "probe", "P001", write_file(workspace, "probe.json", json.dumps(spec)))
 
     assert result.exit_code == 1
-    assert "Nothing fetched." in result.err
+    assert result.err.rstrip().endswith("Nothing fetched.")
     for expected in ("unknown field 'title'", "station '851875'", "aggregate must be one of", "'compare'", "'check'"):
         assert expected in result.err
     assert data_services.requests_to(COOPS) == []

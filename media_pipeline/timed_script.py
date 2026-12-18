@@ -571,21 +571,28 @@ def _line_record(item: dict, line_id: str, flags: list[dict]) -> dict:
               **({"conjecture": True} if item.get("conjecture") else {}),
               **({"reveal": True} if item.get("reveal") else {}), "sources": list(item["sources"]),
               "words": word_count(text)}
-    reason = None
-    if item.get("conjecture"):
-        reasons = [CONJECTURE_NO_MARKER] if not CONJECTURE_MARKER.search(text) else []
-        reasons += [CONJECTURE_NO_SOURCE] if not item["sources"] else []
-        reason = " ".join(reasons)
-    elif not item["sources"] and item["factual"]:
-        reason = NO_SOURCE
-    elif not item["sources"] and any(char.isdigit() for char in text):
-        reason = NUMBER_NO_SOURCE
-    elif not item["sources"] and WHAT_PEOPLE_THINK.search(text) and BELIEF_VERB.search(text):
-        reason = PEOPLE_THINK_NO_SOURCE
+    reason = line_flag(item)
     if reason:
         record["flag"] = reason
         flags.append({"line": line_id, "text": text, "reason": reason})
     return record
+
+
+def line_flag(item: dict) -> str | None:
+    """Why `build` flags a line (or Hook) of the script or its record, or None: a fact or a number
+    with no Source, a conjecture without its marker or its Source."""
+    text = item["text"].strip()
+    if item.get("conjecture"):
+        reasons = [CONJECTURE_NO_MARKER] if not CONJECTURE_MARKER.search(text) else []
+        reasons += [CONJECTURE_NO_SOURCE] if not item["sources"] else []
+        return " ".join(reasons) or None
+    if not item["sources"] and item["factual"]:
+        return NO_SOURCE
+    if not item["sources"] and any(char.isdigit() for char in text):
+        return NUMBER_NO_SOURCE
+    if not item["sources"] and WHAT_PEOPLE_THINK.search(text) and BELIEF_VERB.search(text):
+        return PEOPLE_THINK_NO_SOURCE
+    return None
 
 
 def _cost(segments: list[dict], estimates: Estimates) -> dict:

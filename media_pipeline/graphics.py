@@ -118,7 +118,7 @@ def build(paths: Paths, production: Production, spec) -> dict:
     reusable = reopen.reusable_graphics(paths, production, script, brief)
     problems = spec_problems(spec, shots, reusable=set(reusable))
     if problems:
-        raise PipelineError("The Graphics spec can't be built. Nothing fetched or written.\n- " + "\n- ".join(problems))
+        raise PipelineError("The Graphics spec can't be built:\n- " + "\n- ".join(problems) + "\nNothing fetched or written.")
     items = {item["shot"]: item for item in spec["graphics"]}
     reused = {shot["id"]: reusable[shot["id"]] for shot in shots if shot["id"] not in items}
     fetched, failures = {}, []
@@ -130,7 +130,7 @@ def build(paths: Paths, production: Production, spec) -> dict:
             except PipelineError as error:
                 failures.append(f"{shot['id']}: {error}")
     if failures:
-        raise PipelineError("Could not fetch the data for every graphic. Nothing written.\n- " + "\n- ".join(failures))
+        raise PipelineError("Could not fetch the data for every graphic:\n- " + "\n- ".join(failures) + "\nNothing written.")
 
     at = now()
     style = brand.graphic_style(paths.brand)
@@ -142,7 +142,7 @@ def build(paths: Paths, production: Production, spec) -> dict:
             except PipelineError as error:
                 failures.append(f"{shot['id']}: {error}")
     if failures:
-        raise PipelineError("Some graphics can't be drawn from their data. Nothing written.\n- " + "\n- ".join(failures))
+        raise PipelineError("Some graphics can't be drawn from their data:\n- " + "\n- ".join(failures) + "\nNothing written.")
     notes = _citation_notes(shots, items)
     reports = {shot["id"]: chart_report(fetched[shot["id"]][0], items[shot["id"]]["chart"].get("aggregate", "none"))
                for shot in shots if shot["id"] in fetched and "chart" in items[shot["id"]]}
@@ -469,7 +469,7 @@ def probe(spec) -> dict:
     A spec with any problem fetches nothing."""
     problems = probe_problems(spec)
     if problems:
-        raise PipelineError("The probe spec can't be run. Nothing fetched.\n- " + "\n- ".join(problems))
+        raise PipelineError("The probe spec can't be run:\n- " + "\n- ".join(problems) + "\nNothing fetched.")
     return probe_report(spec, datasets.fetch_series(spec["data"]))
 
 

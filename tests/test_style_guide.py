@@ -140,7 +140,7 @@ def test_the_reveal_rule_flips_one_belief_a_viewer_holds_and_closes_on_the_corre
     assert "the viewer's own assumption (\"you'd think\")" in reveal
     assert "never \"most people think\" unless a survey is its Source" in reveal
     assert "set it up early, often in the opening scene" in reveal
-    assert "its own short beat with a callback" in reveal and "at the evidence's own size" in reveal
+    assert "in a few short lines of its own, with a callback" in reveal and "beat" not in reveal and "at the evidence's own size" in reveal
     assert "close on it as the takeaway a viewer would repeat to a friend" in reveal
 
 

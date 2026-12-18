@@ -53,6 +53,27 @@ def test_reopening_clears_script_approval_and_keeps_a_history_entry(approved):
     assert entry["approval"] == first
 
 
+def test_a_reopen_that_cannot_save_its_copies_records_nothing(approved, monkeypatch):
+    """The copies of what later stages were built from are written before the registry, so a
+    failure never leaves the registry pointing at a `reopened/<n>` that isn't there."""
+    from media_pipeline import reopen
+
+    before = (approved.content / "registry.json").read_bytes()
+    real = reopen.write_text_atomic
+
+    def full_disk(path, text):
+        if "reopened" in Path(path).parts:
+            raise OSError("No space left on device")
+        real(path, text)
+
+    monkeypatch.setattr(reopen, "write_text_atomic", full_disk)
+    with pytest.raises(OSError):
+        approved.run("reopen-script", "P001", "Reword a line.")
+
+    assert (approved.content / "registry.json").read_bytes() == before
+    assert status(approved)["script_approved"] is True
+
+
 def test_a_request_the_creator_made_in_chat_is_recorded_with_their_words(approved):
     result = approved.run("reopen-script", "P001", "Adopt my recorded wording.",
                           "--via", "chat", "--quote", "Yes, reopen")

@@ -38,8 +38,6 @@ except ImportError:  # not Windows
 
 RELEASE_APPROVAL = "Release Approval"  # the creator's second Gate: what a stage flags waits for it
 STALE = "stale"  # in a later stage's record: the number of the reopen whose saved Timed Script it was built from
-ADOPTED = "adopted"  # in a later stage's record: the number of the adoption of spoken wording it was made before
-ADOPTION_MARKED = ("narration", "master", "shorts")  # the records an adoption marks: made from the words it changed
 
 SCHEMA_VERSION = 1
 
@@ -125,26 +123,20 @@ class Registry:
     def reopen_script(self, code: str, entry: dict) -> None:
         """Clear Script Approval and keep the reopen in the Production's history: `entry` is
         {"at", "via" (and "quote"), "reason", "approval": the approval cleared}. The `reopen-script`
-        CLI command is the only caller, run for the creator's /reopen-script or their own message
-        in chat (ADR 0003, ADR 0006)."""
+        and `adopt-wording` CLI commands are the only callers, run for the creator's /reopen-script or
+        /adopt-wording or their own message in chat (ADR 0003, ADR 0006, ADR 0007)."""
         record = self._data["productions"][code]
         record["script_approval"] = None
         record["reopened"] = [*record.get("reopened", []), entry]
 
-    def adopt_wording(self, code: str, entry: dict) -> int:
+    def adopt_wording(self, code: str, entry: dict) -> None:
         """Keep an adoption of the creator's spoken wording in the Production's history (`entry` is
-        {"at", "via" (and "quote"), "lines": [{"line", "from", "to"}]}), and mark the Narration,
-        Master and Shorts made before it with its number, which it returns. A record already marked
-        keeps its older mark. Script Approval stays: the adoption is the creator's yes to the words.
-        The `adopt-wording` CLI command is the only caller, run for the creator's /adopt-wording or
-        their own message in chat (ADR 0003, ADR 0007)."""
+        {"at", "via" (and "quote"), "lines": [{"line", "from", "to"}]}). The adoption clears Script
+        Approval as a reopen does (`reopen_script`, called with it). The `adopt-wording` CLI command
+        is the only caller, run for the creator's /adopt-wording or their own message in chat
+        (ADR 0003, ADR 0007)."""
         record = self._data["productions"][code]
         record["adopted"] = [*record.get("adopted", []), entry]
-        number = len(record["adopted"])
-        for stage in ADOPTION_MARKED:
-            if record.get(stage) is not None and ADOPTED not in record[stage]:
-                record[stage][ADOPTED] = number
-        return number
 
     def mark_stale(self, code: str, stage: str, reopen: int) -> None:
         """Mark a later stage's record (`graphics`, `narration`, `master`, `shorts`) stale: built

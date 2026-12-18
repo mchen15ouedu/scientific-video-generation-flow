@@ -30,14 +30,14 @@ import os
 import shutil
 from pathlib import Path
 
-from media_pipeline import (adopt, audio, brand, drops, graphics, music_license, remotion, reopen, scenes,
+from media_pipeline import (audio, brand, drops, graphics, music_license, remotion, reopen, scenes,
                             sources_card, timeline)
 from media_pipeline.clock import mmss, now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import fingerprint, read_record, read_text_exact, remove_folder, swap_folder, write_text_atomic
 from media_pipeline.layout import LANDSCAPE, LAYOUTS, PORTRAIT
 from media_pipeline.paths import Paths, staging_dir
-from media_pipeline.production_doc import cell, write_section
+from media_pipeline.production_doc import cell, count, write_section
 from media_pipeline.registry import RELEASE_APPROVAL, Production, Registry
 
 SECTION = "Master"
@@ -283,11 +283,11 @@ def _music_line(name: str, license: dict | None) -> str:
 
 def _card_line(card: dict) -> str:
     """The doc's line on the Sources card, with its stills."""
-    count, pages = len(card["sources"]), card["pages"]
-    paged = ", ".join(f"{n} page{'s' if n != 1 else ''} in {name}" for name, n in pages.items())
+    listed, pages = len(card["sources"]), card["pages"]
+    paged = ", ".join(f"{count(n, 'page')} in {name}" for name, n in pages.items())
     stills = " · ".join(f"[{name} {n}]({Path(still).as_uri()})" if len(outs) > 1 else f"[{name}]({Path(still).as_uri()})"
                         for name, outs in card.get("stills", {}).items() for n, still in enumerate(outs, 1))
-    line = (f"**Sources card.** The last {card['seconds']:g} s hold on a card listing all {count} Sources "
+    line = (f"**Sources card.** The last {card['seconds']:g} s hold on a card listing all {listed} Sources "
             f"({paged}). Check it before {RELEASE_APPROVAL}.")
     return line + (f" Stills: {stills}." if stills else "")
 
@@ -315,7 +315,7 @@ def _render_card_stills(paths: Paths, card: dict, fps: int, staging: Path, folde
 def render_inputs(paths: Paths, production: Production) -> tuple[dict, dict]:
     """The Timed Script and Narration records of a Production ready to render: Narration made
     from its approved Timed Script, with every line in it, and nothing stale since a reopen or an
-    adoption of spoken wording."""
+    adoption of spoken wording (`reopen.check_current`)."""
     code = production.code
     reopen.check_current(paths, production)
     if production.narration is None or not paths.narration_record(code).exists():
@@ -323,7 +323,6 @@ def render_inputs(paths: Paths, production: Production) -> tuple[dict, dict]:
             f"{code} has no Narration yet. Record the Timed Script and put the recording in the Narration Drop "
             f"({paths.narration_drop}); /narration makes the clean Narration. Nothing written."
         )
-    adopt.check_current(production)
     script = read_record(paths.timed_script(code), f"{code}'s Timed Script", schema=1)
     narration = read_record(paths.narration_record(code), f"{code}'s Narration record", schema=1)
     if narration["unmatched"]:

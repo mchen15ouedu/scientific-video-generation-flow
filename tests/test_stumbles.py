@@ -75,27 +75,56 @@ def test_of_a_run_of_changed_words_only_the_ones_that_dont_sound_alike_may_be_sl
 @pytest.mark.parametrize("text, in_recording, alone", [
     ("It runs on a whole city of tunnels underground.", "It runs on a whole city of Eternals underground.",
      "It runs on a whole city of Turnos underground."),  # a sound-alike, heard differently each time
-    ("Every building's lowest floors would need sealing.", "Every building's lowest floor would need ceiling.",
-     "Every building's lowest floor would need ceiling."),  # sound-alikes, heard the same way both times
     ("It runs on a whole city of tunnels underground.", "It runs on a whole city of Eternals underground.",
      "It runs on a whole city of tunnels underground."),  # a sound-alike in one only
-    ("Venice doesn't float; it stands on wooden piles.", "Venice doesn't float. He stands on wooden piles.",
-     "Venice doesn't float; it stands on wooden piles."),  # small words swapped in one
-    ("Plants change everything about how a river bends.", "Plants change everything about how a river bends. you",
-     "Plants change everything about how a river bends."),  # a small word Whisper added in one
-], ids=["sound-alike-each-time", "sound-alike-both-times", "sound-alike-in-one", "small-word-swapped-in-one", "small-word-added-in-one"])
+], ids=["sound-alike-each-time", "sound-alike-in-one"])
 def test_whispers_own_mishearings_are_not_reported(text, in_recording, alone):
     assert found(text, in_recording, alone) is None
 
 
+def test_a_sound_alike_both_transcriptions_agree_on_is_reported_as_words_that_differ():
+    assert found("Every building's lowest floors would need sealing.",
+                 "Every building's lowest floor would need ceiling.") == (
+        "words differ", [("words differ", '"floors" heard as "floor"'), ("words differ", '"sealing" heard as "ceiling"')])
+    assert found("The sea rises every year.", "The sea rose every year.") == (
+        "words differ", [("words differ", '"rises" heard as "rose"')])
+
+
+@pytest.mark.parametrize("text, in_recording, note", [
+    ("Venice doesn't float; it stands on wooden piles.", "Venice doesn't float. He stands on wooden piles.",
+     '"it" heard as "He" (heard only in the whole recording)'),
+    ("Plants change everything about how a river bends.", "Plants change everything about how a river bends. you",
+     'adds "you" at the end (heard only in the whole recording)'),
+], ids=["small-word-swapped-in-one", "small-word-added-in-one"])
+def test_a_small_word_only_one_transcription_heard_may_be_a_slip(text, in_recording, note):
+    assert found(text, in_recording, text) == ("may have a slip", [("may have a slip", note)])
+
+
+@pytest.mark.parametrize("text, in_recording, note", [
+    ("The sea rose forty percent.", "The sea rose fourteen percent.", '"forty" heard as "fourteen"'),
+    ("The sea rose 40% in a century.", "The sea rose 14% in a century.", '"40%" heard as "14%"'),
+    ("Prices rose from 1856 on.", "Prices rose from 1800 on.", '"1856" heard as "1800"'),
+    ("If the seas rise more than 1.8 meters, streets flood.", "If the seas rise more than one point meters, streets flood.",
+     'leaves out "1.8"'),
+], ids=["number-word", "digits", "year", "number-word-left-out"])
+def test_a_number_both_transcriptions_heard_differently_from_the_script_is_a_stumble(text, in_recording, note):
+    assert found(text, in_recording) == ("stumble", [("stumble", note)])
+
+
+def test_a_number_only_one_transcription_changed_may_be_a_slip_never_a_sound_alike():
+    assert found("The sea rose forty percent.", "The sea rose fourteen percent.", "The sea rose forty percent.") == (
+        "may have a slip", [("may have a slip", '"forty" heard as "fourteen" (heard only in the whole recording)')])
+
+
 @pytest.mark.parametrize("text, in_recording", [
     ("It lost about 110 million cubic meters of sediment.", "It lost about 110 million m3 of sediment."),
+    ("It lost about 110 million cubic meters of sediment.", "It lost about 110 m3 of sediment."),
     ("It's the land sinking, about 1.6 millimeters a year.", "It's the land sinking. about 1.6 mm a year."),
     ("That's about 44,000 Olympic swimming pools.", "That's about forty-four thousand Olympic swimming pools."),
     ("They close it with giant mobile flood gates.", "They close it with giant mobile floodgates."),
     ("It takes the ocean's storms head-on.", "It takes the ocean's storms head on."),
     ("Here is what we don't know yet.", "Here's what we do not know yet."),
-], ids=["unit", "abbreviation", "number-in-words", "joined", "split", "contractions"])
+], ids=["unit", "unit-without-its-scale-word", "abbreviation", "number-in-words", "joined", "split", "contractions"])
 def test_whispers_own_spellings_are_no_difference(text, in_recording):
     assert found(text, in_recording) is None
 
@@ -197,6 +226,12 @@ def test_words_that_ran_on_from_the_take_join_the_spoken_wording_unless_they_res
     assert said(text, text, after="bends,") is None  # the line's last word said again
     assert said(text, text, before="Pl") is None  # half of its first word
     assert said(text, text) is None
+
+
+def test_a_sound_alike_both_heard_is_listed_but_never_spoken_wording():
+    # Both transcriptions often mishear a word the same way ("Manhattan" as "Mahatma"): too unsure to adopt.
+    assert said("Every building's lowest floors would need sealing.",
+                "Every building's lowest floor would need ceiling.") is None
 
 
 @pytest.mark.parametrize("text, in_recording, text_said", [

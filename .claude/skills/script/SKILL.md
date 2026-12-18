@@ -39,7 +39,7 @@ It prints the Question, the paths of the Research Brief (`brief`) and the Style 
 
 ## 4. Write the script
 
-Write the Master as the Style Guide says, applying every rule to every Segment, then plan its Shots, Shorts and Follow-up candidates. Tell the evidence as a chain of questions, following the Research Brief's question chain: each evidence Segment asks the question the previous answer raised, answers it from the Sources, and ends on a conjecture the evidence supports, marked as one. Flip the Research Brief's Reveal: set the belief up early, land the correction in its own beat, and close on it (see "The Reveal" below). The budgets from `prepare` are hard limits the CLI enforces: the whole narration runs `master_min` to `master_max` words, the Question and short answer together fit in `question_and_short_answer_max` words, and each Short, its Hook plus its Segments, runs `short_min` to `short_max` words.
+Write the Master as the Style Guide says, applying every rule to every Segment, then plan its Shots, Shorts and Follow-up candidates. Tell the evidence as a chain of questions, following the Research Brief's question chain: each evidence Segment asks the question the previous answer raised, answers it from the Sources, and ends on a conjecture the evidence supports, marked as one. Flip the Research Brief's Reveal: set the belief up early, land the correction in a few lines of its own, and close on it (see "The Reveal" below). The budgets from `prepare` are hard limits the CLI enforces: the whole narration runs `master_min` to `master_max` words, the Question and short answer together fit in `question_and_short_answer_max` words, and each Short, its Hook plus its Segments, runs `short_min` to `short_max` words.
 
 ```bash
 C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline script write P### - <<'EOF'
@@ -105,7 +105,7 @@ The Research Brief's question chain holds a verdict on each hypothesis the creat
 The Research Brief's Reveal link holds the belief a general viewer likely holds and the evidence's correction of it. Every video flips it, so viewers come away thinking "Oh, I didn't know that":
 
 1. **Set it up early**, often in the opening scene, as the viewer's own natural assumption: "you'd think", "it's easy to blame". Never say "most people think" as a fact unless a Source (a survey) shows it.
-2. **Land the correction in its own short beat**, with a callback: "Remember how we started, with the rising sea? Here's the twist: about half of that isn't the sea at all. It's the land sinking." State the evidence's own size ("about half"), never a new misconception ("it's the land, not the sea").
+2. **Land the correction in a few short lines of its own**, with a callback: "Remember how we started, with the rising sea? Here's the twist: about half of that isn't the sea at all. It's the land sinking." State the evidence's own size ("about half"), never a new misconception ("it's the land, not the sea").
 3. **Close on it** in the closing Segment, as the takeaway a viewer would repeat to a friend.
 4. **Build one Short on it**, with the Reveal as its Hook.
 

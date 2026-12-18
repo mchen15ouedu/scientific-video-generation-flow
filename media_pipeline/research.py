@@ -118,7 +118,7 @@ def write_brief(paths: Paths, production: Production, brief) -> dict:
         waiting = research_brief.needs_openalex(brief)
         raise PipelineError(_refused_while_openalex_is_down(found, waiting, openalex_down[0]))
     if found:
-        raise PipelineError("Research Brief refused, nothing written:\n  - " + "\n  - ".join(found))
+        raise PipelineError("Research Brief refused:\n  - " + "\n  - ".join(found) + "\nNothing written.")
     at = now()
     registry = Registry.load(paths.registry)
     registry.record_research(production.code, at, len(brief["sources"]))

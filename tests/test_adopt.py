@@ -1,8 +1,9 @@
 """Adopting the creator's spoken wording: `adopt-wording P### <line IDs>`, run only for the
 creator's /adopt-wording or their own message in chat (ADR 0003, ADR 0007). It rewrites those
 lines of the approved Timed Script to the words Narration heard, checks the script again as
-`script write` does (the length rules on the real Narration), keeps Script Approval with a
-history entry, and has the Narration made again from the same recordings."""
+`script write` does (the length rules on the real Narration), and clears Script Approval the way a
+reopen does (the creator, 2026-12-18), keeping a history entry. Once the creator approves again, the
+Narration is made again from the same recordings."""
 
 import json
 
@@ -44,10 +45,11 @@ def registry(workspace) -> dict:
     return json.loads((workspace.content / "registry.json").read_text(encoding="utf-8"))
 
 
-def test_the_creators_command_rewrites_a_line_to_the_words_they_said_and_keeps_script_approval(approved, narration_tools):
+def test_the_creators_command_rewrites_a_line_to_the_words_they_said_and_clears_script_approval(approved, narration_tools):
     narrate(approved, narration_tools, {"seg4.l1": AD_LIB})
     approval = approved.run("status", "P001").json()["script_approval"]
     scripted = text_of(approved, "seg4.l1")
+    approved_script = (approved.content / "productions" / "P001" / "timed-script.json").read_bytes()
 
     result = approved.run("adopt-wording", "P001", "seg4.l1")
 
@@ -58,7 +60,13 @@ def test_the_creators_command_rewrites_a_line_to_the_words_they_said_and_keeps_s
     unchanged = [line for line in timed_lines(approved) if line["id"] != "seg4.l1"]
     assert all(line["text"] == text_of(approved, line["id"]) for line in unchanged)
     production = approved.run("status", "P001").json()
-    assert production["script_approval"] == approval
+    assert production["script_approved"] is False and production["script_approval"] is None
+    (reopened,) = production["reopened"]  # Reopen's machinery: the approval cleared, and a saved copy
+    assert (reopened["via"], reopened["approval"]) == ("/adopt-wording", approval)
+    assert "seg4.l1" in reopened["reason"]
+    saved = approved.content / "productions" / "P001" / "reopened" / "1" / "timed-script.json"
+    assert saved.read_bytes().replace(b"\r\n", b"\n") == approved_script.replace(b"\r\n", b"\n")
+    assert production["stale"]["narration"] == {"built_from": 1}
     (entry,) = production["adopted"]
     assert (entry["via"], entry["lines"]) == ("/adopt-wording", [{"line": "seg4.l1", "from": scripted, "to": AD_LIB}])
     doc = sections(doc_of(approved, "P001"))
@@ -107,36 +115,76 @@ def test_the_length_rules_are_answered_by_the_real_narration_so_a_longer_opening
     assert result.json()["lengths"] == narrated["lengths"]  # measured on the recording, which adopting doesn't change
 
 
-def test_the_narration_is_made_again_from_the_same_recordings_and_then_holds_the_words_adopted(approved, narration_tools):
+def test_renders_refuse_until_the_creator_approves_again(approved, narration_tools):
+    narrate(approved, narration_tools, {"seg4.l1": AD_LIB})
+    approved.run("adopt-wording", "P001", "seg4.l1")
+
+    refused = approved.run("render", "plan", "P001")
+    remade = approved.run("narration", "process", "P001")
+
+    assert refused.exit_code == 1 and "has no Script Approval" in refused.err and "/approve-script P001" in refused.err
+    assert remade.exit_code == 1 and "no Script Approval" in remade.err
+    assert approved.run("status", "P001").json()["redo"] == [
+        "Narration: kept, marked stale, until it runs again from the new Timed Script once the creator approves it "
+        "(/approve-script P001)."]
+    assert narration_section(approved).startswith("> **Stale since the reopen on ")
+
+
+def test_once_approved_again_the_narration_is_made_from_the_same_recordings_and_keeps_every_take(approved, narration_tools):
     from media_pipeline.captions import line_words
     from narration_samples import narrated_line, narration_record
 
     narrate(approved, narration_tools, {"seg4.l1": AD_LIB})
     approved.run("adopt-wording", "P001", "seg4.l1")
+    assert approved.run("approve-script", "P001").exit_code == 0
 
     production = approved.run("status", "P001").json()
-    assert production["narration"]["adopted"] == 1
-    assert production["redo"] == [
-        "Narration: make it again from the same recordings (`narration process P001`), so each adopted line's take "
-        "matches its words; nothing needs recording again."]
+    assert production["stale"]["narration"]["record"] == []  # nothing to record: the words are in the recording
+    assert production["redo"][0] == "Narration: make it again from the same recordings; every line keeps its take."
     assert approved.run("narration", "list").json()["productions"][0]["new"] is True
     refused = approved.run("render", "plan", "P001")
-    assert refused.exit_code == 1 and "before the spoken wording of seg4.l1 was adopted" in refused.err
-    assert narration_section(approved).startswith("> **Stale since the spoken wording was adopted on ")
+    assert refused.exit_code == 1 and "Narration was made before" in refused.err and "same recordings" in refused.err
 
     again = approved.run("narration", "process", "P001").json()
 
     assert narration_tools.transcribed == ["P001-narration.m4a"]  # its words were kept: nothing heard again
+    assert again["unmatched"] == [] and again["to_check"] == [] and again["spoken_wording"] == []
     line = narrated_line(narration_record(approved), "seg4.l1")
-    assert line["take"]["clean"] is True and again["to_check"] == [] and again["spoken_wording"] == []
+    assert line["take"]["clean"] is True
     production = approved.run("status", "P001").json()
-    assert "adopted" not in production["narration"] and production["redo"] == []
-    assert "adopted" not in approved.run("render", "plan", "P001").err
+    assert "narration" not in production["stale"]
     assert not narration_section(approved).startswith("> **Stale")
     assert [word["text"] for word in line_words(text_of(approved, "seg4.l1"), line)] == AD_LIB.split()  # captions
 
 
-def test_a_reading_sheet_already_made_shows_the_words_adopted(approved, narration_tools):
+def test_an_adoption_keeps_every_flag_the_approved_script_had(approved, narration_tools):
+    unstated = "Mapped channel lines show some Mississippi bends moving hundreds of metres in 95 years."  # seg5.l6, S5
+    narrate(approved, narration_tools, {"seg4.l1": AD_LIB, "seg5.l6": unstated})
+    approved.run("adopt-wording", "P001", "seg5.l6")  # an earlier adoption's flag
+    approved.run("approve-script", "P001")
+    approved.run("narration", "process", "P001")
+    path = approved.content / "productions" / "P001" / "timed-script.json"
+    record = json.loads(path.read_text(encoding="utf-8"))
+    others = [  # the Reveal's, a Segment's (spec 38) and script import's (spec 41), as those stages write them
+        {"script": "P001", "text": "No common belief found.", "reason": "No Reveal: research found no common belief."},
+        {"segment": "seg6", "text": "What remains unknown", "reason": "The closing Segment doesn't come back to the Reveal."},
+        {"line": "seg6.l1", "text": text_of(approved, "seg6.l1"), "reason": "New in your edit of the Production Doc."},
+    ]
+    record["flags"] += others
+    path.write_text(json.dumps(record, indent=2), encoding="utf-8")
+    before = timed_script(approved)["flags"]
+
+    result = approved.run("adopt-wording", "P001", "seg4.l1")
+
+    assert result.exit_code == 0, result.err
+    flags = timed_script(approved)["flags"]
+    assert all(flag in flags for flag in before)
+    assert any(flag["line"] == "seg5.l6" and flag["reason"].startswith("Says 95") for flag in flags if "line" in flag)
+    assert approved.run("status", "P001").json()["script"]["flagged"] == len(flags)
+    assert result.json()["flagged"] == []
+
+
+def test_a_reading_sheet_already_made_is_marked_stale_and_the_next_one_shows_the_words_adopted(approved, narration_tools):
     from pathlib import Path
 
     sheet = Path(approved.run("narration", "sheet", "P001").json()["sheet"])
@@ -145,6 +193,9 @@ def test_a_reading_sheet_already_made_shows_the_words_adopted(approved, narratio
 
     approved.run("adopt-wording", "P001", "seg4.l1")
 
+    assert sheet.read_text(encoding="utf-8").startswith("> **Stale:")
+    approved.run("approve-script", "P001")
+    approved.run("narration", "sheet", "P001")
     text = sheet.read_text(encoding="utf-8")
     assert AD_LIB in text and scripted not in text
 
@@ -194,13 +245,14 @@ def test_a_line_with_no_spoken_wording_to_adopt_is_refused_and_nothing_is_writte
 
     result = approved.run("adopt-wording", "P001", *lines)
 
-    assert result.exit_code == 1 and message in result.err and "Nothing" in result.err
+    assert result.exit_code == 1 and message in result.err and result.err.rstrip().endswith("Nothing written.")
     assert written(approved) == before
 
 
 def test_a_line_already_adopted_waits_for_the_narration_to_be_made_again(approved, narration_tools):
     narrate(approved, narration_tools, {"seg4.l1": AD_LIB})
     approved.run("adopt-wording", "P001", "seg4.l1")
+    approved.run("approve-script", "P001")
 
     result = approved.run("adopt-wording", "P001", "seg4.l1")
 
@@ -243,7 +295,7 @@ def test_words_said_that_break_a_script_rule_are_refused_and_nothing_is_written(
     result = approved.run("adopt-wording", "P001", "seg4.l1")
 
     assert result.exit_code == 1
-    assert "seg4 line 1 holds more than one sentence" in result.err and "nothing written" in result.err
+    assert "seg4 line 1 holds more than one sentence" in result.err and result.err.rstrip().endswith("Nothing written.")
     assert written(approved) == before
 
 

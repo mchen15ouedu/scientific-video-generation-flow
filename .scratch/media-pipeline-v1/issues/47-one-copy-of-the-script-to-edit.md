@@ -70,3 +70,11 @@ The copies of P001's lines on 2026-12-14:
     - Nothing moves into `content/`: the pipeline writes each Production's one sheet there.
   - **Not covered:** `research write` and `research park` after a reopen still clear the Timed Script and put the placeholder in `## Timed Script`, so doc edits not yet imported go with it. That is a removal of the script, not a rewrite of a copy, and is left as a follow-up.
   - No new GLOSSARY term. The Reading Sheet entry now says it holds only the lines to record again after a reopen, and that it is the one sheet to read from.
+- 2026-12-17, code review fixed.
+  - **Found:** "Before recording, the reading sheet is checked against the Timed Script" was only a skill step. `narration process` never ran the check, and `approve-script` approved while the doc held edits not yet imported.
+  - **Changed:**
+    - `approve-script` refuses while the doc's `## Timed Script` holds edits the Timed Script doesn't have, naming each, pointing to `script import`, and writing nothing (`script_edits.check_imported`).
+    - `narration process` runs `script_edits.check`, as `narration check` does. Its output and `narration.json` carry `differences`, and the report lists them under "### Copies that differ from the Timed Script".
+    - An adoption no longer writes the Reading Sheet again (spec 39, 2026-12-18): it puts the stale banner over it, so it no longer refuses over the sheet's edits, and loses none.
+  - README, the narration and approve-script skills say so.
+  - **Tests:** `tests/test_one_editable_copy.py`: approval refused over doc edits, then given after `script import`; process lists what check lists; an adoption keeps the sheet's edits under the banner; the sheet typed and said shows the adopted words once approved.

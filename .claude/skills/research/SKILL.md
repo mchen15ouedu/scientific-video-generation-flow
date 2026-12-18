@@ -119,7 +119,7 @@ C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline research datase
 
 - The flags are the provider's fields, which `research dataset --help` lists: `--station`, `--field` and `--datum` for `noaa-coops`; `--site`, `--parameter` and `--statistic` for `usgs-daily`; `--latitude`, `--longitude` and `--parameter` for `nasa-power`. Leave out `--start` and `--end` to get the whole record the provider serves in one request, up to today.
 - Give `--aggregate annual-mean` for monthly or daily values, as a chart of years plots them. `ncei-cag` is yearly already.
-- It prints the record's span (`coverage`: `first`, `last` and every `missing` stretch), the first and last 5 years' means, the `change` between them and the `trend_per_decade` (`summary`). It saves the data and logs the fetch beside the full text you read. A request with a problem is refused, naming each field to fix, and nothing is fetched.
+- It prints the record's Coverage (`coverage`: `first`, `last` and every `missing` stretch), the first and last 5 years' means, the `change` between them and the `trend_per_decade` (`summary`). It saves the data and logs the fetch beside the full text you read. A request with a problem is refused, naming each field to fix, and nothing is fetched.
 
 Add each dataset you fetched as an `agency-dataset` Source:
 
@@ -202,7 +202,7 @@ An agency's page describes its record ("measured every month since 1856"), but t
 C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline research dataset P### noaa-coops --station 8518750 --aggregate annual-mean --check "<your draft finding>"
 ```
 
-A request with a problem is refused, naming the fields it needs. It prints the data's `coverage` (first and last period, every `missing` stretch), `summary` values (the first and last 5 years' means, the `change`, the trend; give `--compare FROM TO` twice for the years your finding names), and `checks` of your finding. Each run logs its fetch again, in place of the last one of the same data. Write the finding from the data: its real span, any long gap, and numbers the `summary` gives within their rounding. Done when no `checks` entry flags the finding and each of its numbers `matches`.
+A request with a problem is refused, naming the fields it needs. It prints the data's `coverage` (first and last period, every `missing` stretch), `summary` values (the first and last 5 years' means, the `change`, the trend; give `--compare FROM TO` twice for the years your finding names), and `checks` of your finding. Each run logs its fetch again, in place of the last one of the same data. Write the finding from the data: its real Coverage, any long gap, and numbers the `summary` gives within their rounding. Done when no `checks` entry flags the finding and each of its numbers `matches`.
 
 ## 5. Decide: Brief or Park
 

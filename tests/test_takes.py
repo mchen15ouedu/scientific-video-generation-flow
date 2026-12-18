@@ -16,6 +16,29 @@ def heard(text: str, recording: int = 0, start: float = 0.0, score: float = 0.95
     return words
 
 
+TEN = "alpha bravo charlie delta echo foxtrot golf hotel india juliet"  # a 10-word line
+
+
+def test_the_allowance_says_in_plain_words_what_the_matcher_checks():
+    text = takes.allowance()
+
+    assert "up to 1 word in 10 added or left out" in text
+    assert "1 word in 10 the transcription is unsure of" in text and "1 word in 4 heard as another word" in text
+    assert "a 10-word line said in 10 words needs 8 words in common" in text
+    assert "80% to 125% of the line's words" in text
+
+
+def test_the_allowance_example_holds_against_the_matcher():
+    def take(said: str):
+        choice = takes.choose([("l1", TEN)], heard(said))["l1"]
+        return None if choice is None else choice.take
+
+    assert take(TEN.replace("bravo charlie", "zulu yankee")) is not None  # 8 words in common: found
+    assert take(TEN.replace("bravo charlie delta", "zulu yankee xray")) is None  # 7: not found
+    assert take(TEN.replace("echo", "echo whiskey")).clean is True  # 1 word in 10 added
+    assert take(TEN.replace("echo", "echo whiskey kilo")).clean is False  # 2
+
+
 def test_money_percentages_and_units_are_spelled_the_way_they_are_spoken():
     assert takes.spoken_letters(["about", "$5", "billion."]) == ["about", "5", "billiondollars"]
     assert takes.spoken_letters(["$40,"]) == ["40dollars"]
@@ -301,3 +324,7 @@ def test_a_newer_take_heard_as_m3_with_its_end_squeezed_replaces_an_older_clean_
     assert words[take.first].recording == 1 and (take.first, take.last) == (len(OLDER), len(words) - 1)
     # Checked over 11.2 to 19.3 s: 17 of the 19 spelled-out words at 0.75, "it" and "one" at 0.45.
     assert (take.clean, take.until, take.aligned) == (True, 19.3, 0.718)
+
+
+def test_the_words_compared_are_lower_case_letters_and_digits_with_punctuation_and_dashes_left_out():
+    assert takes.words_of("Don't stop - 40%, OK?") == ["dont", "stop", "40", "ok"]

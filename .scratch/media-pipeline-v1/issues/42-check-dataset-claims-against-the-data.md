@@ -42,3 +42,7 @@
     - a probe spec with problems is refused whole, listing each, before anything is fetched; an unknown Production is refused
   - **Checked on P001's real data, read-only:** the NOAA response kept at `C:\media_pipeline_data\productions\P001\graphics\raw\seg5.shot1.1.1.json`, run through `charts.coverage`, `charts.summary` and `data_claims.check`, flags the approved line's "every month" with "The data has no value for 1861, 1879 to 1892, 1920-01 to 1920-05.", and leaves 1920 out of the annual chart (7 of 12 months). The 2020 to 2024 mean is 0.503 m above 1856 to 1860, so "about 50 centimeters, or 20 inches" matches. Nothing was fetched or written.
   - the fast suite: 652 passed; 705 passed after merging the integration tip 320867f (specs 40, 54)
+- 2026-12-17, code review fixed.
+  - **Found:** `data_claims._numbers` compared sizes only, so "about 50 centimeters higher" matched a 0.5 m fall.
+  - **Changed:** a change or a trend keeps its sign when a word near it says which way it went (`data_claims.UP`, `DOWN`, `_direction`, `_matches`). "Higher" or "rose" against a fall doesn't match, nor "lower" or "fell" against a rise. With no such word, or both, sizes are compared as before. The record's `value` is then signed. README says so.
+  - **Tests:** `tests/test_graphics.py`: "higher", "lower" and "fell" against a rise, and a rising trend said to rise or to drop.

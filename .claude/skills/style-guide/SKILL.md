@@ -26,7 +26,7 @@ The model is the storytelling manner of the Zenn channel (@Zenn0009). Borrow its
 
 - an "imagine you..." opening, or a role the viewer plays ("You run New York. The tide is coming.");
 - short fragments, numbers landed as punchlines, everyday analogies;
-- the common myth turned into a twist, which is how the short answer lands within 30 s;
+- the belief a viewer holds turned into a twist (the Reveal), which is how the short answer lands within 30 s;
 - callbacks, and a closing that reframes the opening image;
 - hypotheses marked lightly ("some researchers think..."), so they never sound like facts.
 
@@ -43,7 +43,7 @@ The channel tells every video as a chain of questions (spec 36). So the Structur
 
 The Uncertainty section adds the conjecture marker: a conjecture says it is one and names the Sources it rests on.
 
-Every video flips one common belief (spec 38). So the Reveal section says: the video flips one belief a viewer likely holds, framed as their own assumption ("you'd think"), never "most people think" without a survey as its Source; it sets the belief up early, lands the correction in its own short beat with a callback ("Remember the rising sea? Here's the twist: ..."), at the evidence's own size. The Closing takeaway section closes on the Reveal. The short answer's twist stays: "You'd think X. It's really Y."
+Every video flips one common belief (spec 38). So the Reveal section says: the video flips one belief a viewer likely holds, framed as their own assumption ("you'd think"), never "most people think" without a survey as its Source; it sets the belief up early, lands the correction in a few short lines of its own, with a callback ("Remember the rising sea? Here's the twist: ..."), at the evidence's own size. The Closing takeaway section closes on the Reveal. The short answer's twist stays: "You'd think X. It's really Y."
 
 ```bash
 C:/media_pipeline_data/venv/Scripts/python.exe -m media_pipeline style-guide draft - <<'EOF'

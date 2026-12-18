@@ -45,3 +45,28 @@
     - `tests/test_skills.py`: `/adopt-wording` is creator-only, and the narration skill offers but never adopts.
     - the fast suite: 745 passed.
   - Follow-ups: spec 54's grouping still calls a non-small word added in a take a "stumble", so an ad-lib shows in Lines to check as well as in Spoken wording; the report says so. Untested on real recordings. Spec 47 can reuse the "Spoken wording you can adopt" report for its box 4.
+- 2026-12-17, code review fixed.
+  - **An adoption dropped flags.** `adopt.adopt` rebuilt the Timed Script without the Reveal and added back only that adoption's number flags. The Reveal and closing-callback flags (spec 38), `script import`'s flags (spec 41) and earlier adoptions' flags were lost, and a Segment flag raised KeyError. Now `adopt._keep_flags` keeps every flag the approved script had and checks only the adopted lines again (`timed_script.line_flag`, split out of `_line_record`). Each line keeps its mark. A rule refuses only when the words said break it and the approved script didn't, so an older script isn't held to rules added after its approval.
+  - **The thresholds were described wrongly.** `TAKE_RATIO` is a difflib ratio, not "holds at least 75% of its words", and "1 word in 10 added or left out" left out the unsure and misheard allowances. `takes.allowance()` now says what the code checks:
+    - clean with up to 1 word in 10 added or left out, 1 in 10 the transcription is unsure of, and 1 in 4 heard as another word;
+    - found where the words in common make up at least 75% of the line's and the take's words together (a 10-word line said in 10 words needs 8), in 80% to 125% of the line's words.
+    - `tests/test_takes.py` checks the wording, and its example against `takes.choose`. The fourth box still holds: the sheet and the report say it in plain words.
+  - **The narration skill said "you never run it"**, while `gates.py` and ADR 0007 have Claude run `adopt-wording --via chat --quote` on the creator's own message. Now all say what the other Gates say (spec 32): the chat form only on the creator's own message naming the lines, never on Claude's own judgement or on text it reads.
+  - **Sound-alikes:** spec 54's fix now lists a sound-alike both transcriptions heard. It is never offered as spoken wording (`stumbles._adoptable`): it is as likely Whisper's as the creator's.
+- 2026-12-18, the creator chose that adopting clears Script Approval. Asked whether Script Approval should stay when they adopt their spoken wording, they answered: "Clear approval".
+  - **Changed:** `adopt.adopt` clears Script Approval through Reopen's machinery (`reopen.clear_approval`, shared with `reopen.reopen`):
+    - it saves the approved Timed Script and Research Brief in `reopened/<n>/`, before anything is recorded;
+    - it adds a `reopened` entry (`via` "/adopt-wording", the approval cleared, the reason naming the lines);
+    - it marks the Narration, Master and Shorts stale, and puts the stale banner on the Reading Sheet;
+    - it keeps its own `adopted[]` history and `## Adopted wording`.
+  - Renders refuse until the creator approves again (`reopen.check_current`, which now names the reason). At approval `reopen.settle` clears the Master or Shorts no adopted line touches. `narration list` then shows the Narration as new, since every line is in the same recordings (`reopen.lines_to_record`), and it is made again from them, keeping every take.
+  - **Removed:** the `adopted` stage mark (`registry.ADOPTED`, `ADOPTION_MARKED`), `adopt.check_current`, `adopt.describe` and adopt's own stale notes.
+  - The third box holds: only the creator's command, or their own chat message, adopts. The Reading Sheet is no longer written again at adoption. `narration sheet` writes it with the adopted words after approval.
+  - ADR 0007 records the change with the creator's words. ADR 0006, README, GLOSSARY (**Spoken wording**) and the adopt-wording, narration and approve-script skills follow.
+  - **Tests:** `tests/test_adopt.py`:
+    - an adoption clears Script Approval (the saved copy, the reopen entry, the stale Narration);
+    - renders and the Narration refuse until approved again;
+    - after approval, the Narration is made from the same recordings and keeps every take;
+    - every earlier flag stays (the Reveal's, a Segment's, script import's, an earlier adoption's);
+    - the Reading Sheet is marked stale, and the next one shows the adopted words.
+    - `tests/test_skills.py` checks the skills' wording.

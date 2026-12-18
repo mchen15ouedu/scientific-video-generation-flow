@@ -14,6 +14,10 @@ asking for it (ADR 0003, `gates.REOPEN_SCRIPT`). `reopen` then:
    reopen whose saved copy it was built from), and its doc section a note at the top. The
    stage's next run replaces both, which clears the mark.
 
+An adoption of the creator's spoken wording clears Script Approval the same way
+(`clear_approval`, ADR 0007), marking only the Narration, Master and Shorts made from the words it
+changes.
+
 `research write` and `script write` then work as before approval. Once the new Timed Script is
 approved again, each later stage compares it with the saved copy and redoes only what changed
 (`changes`): Graphics reuses each chart and map whose Source dataset, lines and direction are
@@ -26,16 +30,15 @@ Reading and writing go through the registry and `files`: no seam of its own.
 from __future__ import annotations
 
 import json
-import shutil
 from pathlib import Path
 
 from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import read_record, read_text_exact, write_text_atomic
 from media_pipeline.paths import Paths
-from media_pipeline.production_doc import has_section, replace_section, section_body, write_section
+from media_pipeline.production_doc import count, has_section, replace_section, section_body, write_section
 from media_pipeline.registry import RELEASE_APPROVAL, STALE, Production, Registry
-from media_pipeline.takes import normalize
+from media_pipeline.takes import words_of
 from media_pipeline.timed_script import DATA_KINDS, line_texts
 
 SECTION = "Reopened"
@@ -77,29 +80,48 @@ def reopen(paths: Paths, production: Production, given: dict, reason: str) -> di
         raise PipelineError(f"{code} has Script Approval, but {' and '.join(missing)} is gone, so there is no copy "
                             "of what the later stages were built from to keep. Nothing recorded.")
     at = now()
-    number = len(production.reopened) + 1
     already = stale(paths, production)
     registry = Registry.load(paths.registry)
-    registry.reopen_script(code, {"at": at, **given, "reason": reason, "approval": production.script_approval})
-    for stage in RECORDED:
-        if getattr(production, stage) is not None and stage not in already:
-            registry.mark_stale(code, stage, number)
+    number = clear_approval(paths, production, registry, {"at": at, **given, "reason": reason})
     registry.save()
-    saved = paths.reopened_dir(code, number)
-    saved.mkdir(parents=True, exist_ok=True)
-    for source in (paths.timed_script(code), paths.research_brief(code)):
-        shutil.copyfile(source, saved / source.name)
     scenes = paths.scenes_record(code)
     if scenes.exists() and "scenes" not in already:
         write_text_atomic(scenes, json.dumps({**read_record(scenes, f"{code}'s Scenes record"), STALE: number},
                                              indent=2, ensure_ascii=False) + "\n")
-    sheet = paths.reading_sheet(code)
-    if sheet.exists():
-        write_text_atomic(sheet, _stale_banner(code, at) + without_banner(read_text_exact(sheet)))
+    mark_sheet_stale(paths, code, at)
     reopened = registry.get(code)
     write_doc(paths, reopened)
     return {"code": code, "reopened": at, "reason": reason, "stale": list(stale(paths, reopened)),
             "doc": str(doc)}
+
+
+def clear_approval(paths: Paths, production: Production, registry: Registry, entry: dict,
+                   stages: tuple[str, ...] = RECORDED) -> int:
+    """Save the approved Timed Script and Research Brief (`paths.reopened_dir`), then, in `registry`
+    (the caller saves it), clear Script Approval, keeping `entry` (`{"at", "via", "reason"}`, and
+    `quote`) in the reopen history with the approval it clears, and mark stale each of `stages` that
+    was made and isn't stale yet. The copies are written first, so a stale mark never names a copy
+    that isn't there. Returns the reopen's number."""
+    code = production.code
+    number = len(production.reopened) + 1
+    already = stale(paths, production)
+    saved_dir = paths.reopened_dir(code, number)
+    saved_dir.mkdir(parents=True, exist_ok=True)
+    for source in (paths.timed_script(code), paths.research_brief(code)):
+        write_text_atomic(saved_dir / source.name, read_text_exact(source))
+    registry.reopen_script(code, {**entry, "approval": production.script_approval})
+    for stage in stages:
+        if getattr(production, stage) is not None and stage not in already:
+            registry.mark_stale(code, stage, number)
+    return number
+
+
+def mark_sheet_stale(paths: Paths, code: str, at: str) -> None:
+    """Put the stale banner on the Reading Sheet, if there is one: it shows a Timed Script that has
+    no Script Approval any more."""
+    sheet = paths.reading_sheet(code)
+    if sheet.exists():
+        write_text_atomic(sheet, _stale_banner(code, at) + without_banner(read_text_exact(sheet)))
 
 
 def _stale_banner(code: str, at: str) -> str:
@@ -132,13 +154,21 @@ def check_current(paths: Paths, production: Production) -> None:
     or Graphics made before the reopen (their line and Shot IDs may now name other words)."""
     code = production.code
     if not production.script_approved:
+        last = production.reopened[-1] if production.reopened else None
         raise PipelineError(
-            f"{code}'s Timed Script has no Script Approval: it was reopened on {production.reopened[-1]['at'][:10]} "
-            f"and can still change. Nothing is rendered from it until the creator approves it (/approve-script "
-            f"{code}). Nothing written." if production.reopened else
+            f"{code}'s Timed Script has no Script Approval: it was reopened on {last['at'][:10]} "
+            f"({last['reason'].rstrip('.')}) and can still change. Nothing is rendered from it until the creator "
+            f"approves it again (/approve-script {code}). Nothing written." if last else
             f"{code}'s Timed Script has no Script Approval, so nothing is rendered from it. Nothing written."
         )
     found = stale(paths, production)
+    to_record = lines_to_record(paths, production)
+    if to_record is not None and not to_record[0]:
+        raise PipelineError(
+            f"{code}'s Narration was made before the reopen, from the Timed Script approved earlier. Every line of "
+            f"the new one is in the same recordings: make the Narration again from them first (`narration process "
+            f"{code}`). Nothing written."
+        )
     if "narration" in found:
         raise PipelineError(
             f"{code}'s Narration was made before the reopen, from the Timed Script approved earlier. Record the "
@@ -216,7 +246,7 @@ def _dataset(source: dict | None) -> str:
 
 def _words(text: str) -> str:
     """Text compared word by word: lower case, letters and digits only."""
-    return " ".join(word for word in (normalize(part) for part in text.split()) if word)
+    return " ".join(words_of(text))
 
 
 def lines_to_record(paths: Paths, production: Production, script: dict | None = None) -> tuple[list[str], int] | None:
@@ -330,7 +360,7 @@ def _redo(production: Production, stage: str, detail: dict) -> str:
                 f"creator approves it (/approve-script {code}).")
     if stage == "graphics":
         reuse, rebuild = detail["reuse"], detail["rebuild"]
-        kept = f"the {_count(len(reuse), 'unchanged graphic')} ({', '.join(reuse)}) are reused" if reuse else (
+        kept = f"the {count(len(reuse), 'unchanged graphic')} ({', '.join(reuse)}) are reused" if reuse else (
             "no graphic is reused")
         if rebuild:
             return (f"Graphics: build or skip {', '.join(rebuild)} with `graphics build {code}`, which leaves the "
@@ -338,9 +368,9 @@ def _redo(production: Production, stage: str, detail: dict) -> str:
         return f"Graphics: run `graphics build {code}` with no entries; {kept}."
     if stage == "narration":
         if detail["record"]:
-            return (f"Narration: record {_count(len(detail['record']), 'changed line')} "
+            return (f"Narration: record {count(len(detail['record']), 'changed line')} "
                     f"({Path(detail['sheet']).name}, written by `narration sheet {code}`), then make the Narration "
-                    f"again; the takes of the {_count(detail['kept'], 'unchanged line')} are kept.")
+                    f"again; the takes of the {count(detail['kept'], 'unchanged line')} are kept.")
         return "Narration: make it again from the same recordings; every line keeps its take."
     if stage == "scenes":
         redraw = f"redraw {', '.join(detail['scenes'])}, then " if detail["scenes"] else ""
@@ -352,10 +382,6 @@ def _redo(production: Production, stage: str, detail: dict) -> str:
         uses = "uses" if len(detail["shorts"]) == 1 else "use"
         return f"Shorts: render them again; {_and(detail['shorts'])} {uses} a changed Segment or Hook."
     return "Shorts: render them again."
-
-
-def _count(n: int, thing: str) -> str:
-    return f"{n} {thing}{'' if n == 1 else 's'}"
 
 
 def _and(items: list[str]) -> str:

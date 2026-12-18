@@ -78,7 +78,7 @@ def _validate(decisions: dict, new: dict[str, Idea]) -> None:
             if not isinstance(decisions.get(key, []), list):
                 problems.append(f"decisions: {key!r} must be a list")
     if problems:
-        raise PipelineError("decisions refused, nothing written:\n  " + "\n  ".join(problems))
+        raise PipelineError("decisions refused:\n  " + "\n  ".join(problems) + "\nNothing written.")
 
     in_productions: set[str] = set()
     for n, entry in enumerate(decisions.get("productions", []), 1):
@@ -117,7 +117,7 @@ def _validate(decisions: dict, new: dict[str, Idea]) -> None:
         )
 
     if problems:
-        raise PipelineError("decisions refused, nothing written:\n  " + "\n  ".join(problems))
+        raise PipelineError("decisions refused:\n  " + "\n  ".join(problems) + "\nNothing written.")
 
 
 def _is_one_sentence_question(question) -> bool:

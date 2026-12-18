@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 from media_pipeline import copies, reopen, takes, timed_script
@@ -40,9 +41,11 @@ from media_pipeline.clock import mmss
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import read_record, read_text_exact, write_text_atomic
 from media_pipeline.paths import Paths
+from media_pipeline.production_doc import count
 from media_pipeline.registry import Production
 
 HOOKS = "## Hooks for the Shorts"
+_difference = partial(copies.difference, "Reading Sheet")  # a difference between the sheet and the Timed Script
 SEGMENT_HEADING = re.compile(r"##\s+(\d+)\.\s+.*")  # `## 3. Why does the outer bank wear away?`
 NUMBERED = re.compile(r"(\d+)\.\s+(.*)")  # a line under its Segment heading: `9. ...`
 HOOK = re.compile(r"-\s+\*\*Short (\d+):\*\*\s*(.*)")  # `- **Short 2:** ...`
@@ -122,7 +125,7 @@ def render_changed(record: dict, lines: list[str], *, kept: int, approved: str, 
             f"# {record['code']} lines to record again",
             f"**Reopened {reopened[:10]}, Script Approval again on {approved[:10]}. Ready to record.**",
             f"_{record['question']}_",
-            f"{len(lines)} new or changed line{'s' if len(lines) != 1 else ''}. The takes of the other {kept} lines "
+            f"{count(len(lines), 'new or changed line')}. The takes of the other {kept} lines "
             "are kept, so don't record them again.",
         ]),
         _how_to_record(record["code"], drop),
@@ -261,21 +264,13 @@ def differences(paths: Paths, production: Production, record: dict) -> list[dict
             if whole:
                 out.append(_difference(line_id, None, script_says,
                                        f'{label} is missing from the sheet; the Timed Script says "{script_says}".'))
-        elif _plain(shown[line_id]) != _plain(script_says):
+        elif copies.plain(shown[line_id]) != copies.plain(script_says):
             out.append(_difference(line_id, shown[line_id], script_says, f'{label}: the sheet says "{shown[line_id]}"; '
                                                                          f'the Timed Script says "{script_says}".'))
     out += [_difference(line_id, words, None, f"The sheet has a {timed_script.line_label(line_id)} the Timed Script "
                                               f'doesn\'t: "{words}".')
             for line_id, words in shown.items() if line_id not in texts]
     return out
-
-
-def _difference(line: str | None, says: str | None, script_says: str | None, note: str) -> dict:
-    return {"copy": "Reading Sheet", "line": line, "says": says, "script": script_says, "note": note}
-
-
-def _plain(text: str) -> str:
-    return " ".join(text.split())
 
 
 def _edit_instead(code: str, doc: Path) -> str:

@@ -150,7 +150,7 @@ def test_an_edit_that_breaks_the_opening_limit_is_refused_with_the_count_and_not
 
     assert result.exit_code == 1
     assert "short answer ends at about 0:32" in result.err and "75 words at most (they have 79)" in result.err
-    assert "nothing written" in result.err
+    assert result.err.rstrip().endswith("Nothing written.")
     assert record(scripted) == before
     assert doc_path(scripted).read_text(encoding="utf-8") == edited  # the creator's edit stays for them to fix
 
@@ -291,7 +291,8 @@ def test_a_sentence_written_outside_a_numbered_line_is_refused(scripted):
     result = scripted.run("script", "import", "P001")
 
     assert result.exit_code == 1
-    assert '"Roots matter most." is not a numbered line' in result.err and "nothing written" in result.err
+    assert '"Roots matter most." is not a numbered line' in result.err
+    assert result.err.rstrip().endswith("Nothing written.") and result.err.count("Nothing written.") == 1
 
 
 def test_two_sentences_on_one_line_are_refused_by_the_script_checks(scripted):
