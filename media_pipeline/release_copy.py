@@ -3,8 +3,9 @@ the Master and for each Short.
 
 Claude writes only the prose: each video's lead and its hashtags (`package copy`'s JSON). `write`
 checks it, builds everything else from the records, checks YouTube's and Instagram's limits, and
-writes the copy: registry, then release-copy.json (what ticket 16 uploads), then the doc's
-`## Release copy`, one fenced block per video.
+writes the copy: registry, then release-copy.json, then one plain-text file per video
+(`descriptions/master.txt`, `short1.txt`, ...: open, select all, paste), then the doc's
+`## Release copy`, which lists the files with each video's checklist and holds no copy of the words.
 
 - The Master's description, in order: the lead; the chapters, from the rendered Master's timeline
   (master.json, the times the doc's `### Chapters` shows), checked against YouTube's rules (the
@@ -16,14 +17,15 @@ writes the copy: registry, then release-copy.json (what ticket 16 uploads), then
   title> ▶ <URL>" (the title is the Question until ticket 16 drafts titles; the URL comes with
   `--master-url`, else a marked placeholder that is reported); its Sources card's Source IDs; the
   music credit of the track the Shorts used; the hashtags. Links in a Short's description can't be
-  clicked, so its block in the doc ends with the checklist line `RELATED_VIDEO`.
+  clicked, so its entry in the doc ends with the checklist line `RELATED_VIDEO`.
 - Limits, checked before anything is written: a lead at most `LEAD_CHARS`; 3 to 5 hashtags, each
   letters and digits only; no clickbait word (`CLICKBAIT`, the Style Guide's No clickbait rule);
   no `<` or `>`; a description at most `DESCRIPTION_BYTES`, never shortened by dropping a Source;
   a Short's at most `CAPTION_CHARS`, so it can be an Instagram caption too.
-- The doc's text is the copy that counts (spec 47's rule). The doc's `## Release copy` is hashed as
-  written (`copies.RELEASE`); writing it again stops and shows the creator's changes rather than
-  lose them.
+- The description files are the copy that counts (spec 47's rule: one copy of the words). Each is
+  hashed as written (`copies.description`); writing it again stops and shows the creator's changes
+  rather than lose them. The doc's section is generated: a box the creator ticked there stays
+  ticked when it is written again.
 
 No seam of its own: the records are read and written through `files`.
 """
@@ -38,7 +40,7 @@ from media_pipeline.clock import mmss, now
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import read_record, read_text_exact, write_text_atomic
 from media_pipeline.paths import Paths
-from media_pipeline.production_doc import PLACEHOLDER, count, has_section, section_body, write_section
+from media_pipeline.production_doc import count, has_section, section_body, write_section
 from media_pipeline.registry import RELEASE_APPROVAL, Production, Registry
 
 SECTION = "Release copy"
@@ -131,19 +133,21 @@ def write(paths: Paths, production: Production, prose: dict | None, master_url: 
               "missing": missing}
     doc = paths.production_doc(code)
     doc_text = read_text_exact(doc)
-    body = render_section(record)
-    _keep(paths, code, doc_text, body)
+    _keep(paths, code, videos)
+    body = render_section(record, _ticked(doc_text))
 
     registry = Registry.load(paths.registry)
     registry.record_release_copy(code, at, len(videos), inputs["master_url"], len(flags))
     registry.save()
     write_text_atomic(paths.release_copy(code), json.dumps(record, indent=2, ensure_ascii=False) + "\n")
+    for video in videos:
+        write_text_atomic(paths.description(code, video["id"]), video["description"])
+        copies.remember(paths, code, copies.description(video["id"]), video["description"])
     write_text_atomic(doc, write_section(doc_text, SECTION, body, after=AFTER))
-    copies.remember(paths, code, copies.RELEASE, body)
     return {
         "code": code,
-        "videos": [{"id": video["id"], "bytes": video["bytes"], "characters": len(video["description"]),
-                    "hashtags": video["hashtags"]} for video in videos],
+        "videos": [{"id": video["id"], "file": str(paths.description(code, video["id"])), "bytes": video["bytes"],
+                    "characters": len(video["description"]), "hashtags": video["hashtags"]} for video in videos],
         "master_url": inputs["master_url"],
         "missing": missing,
         "flags": flags,
@@ -419,18 +423,22 @@ def _plain_prose(prose: dict) -> dict:
                        for short in prose["shorts"]]}
 
 
-# The doc.
+# The doc and the description files.
 
 
-def render_section(record: dict) -> str:
-    """The Production Doc's `## Release copy` body: one block per video, each with its checklist line."""
-    code = record["code"]
+def render_section(record: dict, ticked: set[tuple[str, str]] | None = None) -> str:
+    """The Production Doc's `## Release copy` body: each video's description file, length, hashtags
+    and checklist line, never the words themselves (they live only in the files). `ticked`: the
+    (video heading, box text) pairs the creator ticked in the section as it stands."""
+    code, ticked = record["code"], ticked or set()
     out = [
-        f"_Written {record['written'][:10]} by `package copy {code}` from the rendered Master and Shorts. Paste each "
-        "block as its video's description, hashtags included. This is the copy that counts: ticket 16 uploads each "
-        f"block as it stands here, so edit the words here; `package copy {code}` run again stops and shows your "
-        f"changes rather than overwrite them. All of it is checked at {RELEASE_APPROVAL}, with the titles, thumbnails "
-        "and schedule._",
+        f"_Written {record['written'][:10]} by `package copy {code}` from the rendered Master and Shorts. Each "
+        "video's description, hashtags included, is its own text file in `descriptions/` beside this doc: open it, "
+        "select all, copy, and paste it as the video's description (a Short's works as its Instagram Reel caption "
+        "too). The files are the copy that counts: ticket 16 uploads them as they stand, so edit the words there; "
+        f"`package copy {code}` run again stops and shows your changes rather than overwrite them. This section is "
+        f"written by `package copy {code}`: notes typed here are not kept, ticked boxes are. All of it is checked at "
+        f"{RELEASE_APPROVAL}, with the titles, thumbnails and schedule._",
         "",
     ]
     if record["missing"]:
@@ -439,58 +447,62 @@ def render_section(record: dict) -> str:
         out += [f"**For {RELEASE_APPROVAL}.** Check each of these there.", ""]
         out += [f"- {flag}" for flag in record["flags"]] + [""]
     for video in record["videos"]:
+        name = copies.description(video["id"])
+        size = (f"{video['bytes']:,} bytes of {DESCRIPTION_BYTES:,}" if video["id"] == MASTER else
+                f"{len(video['description']):,} characters")
         if video["id"] == MASTER:
-            out += ["### Master", "", f"_Title until ticket 16 drafts titles: {record['title']}_", ""]
-            after = (f"- [ ] After upload: run `package copy {code} --master-url https://youtu.be/...` so each Short "
-                     "links to the Master." if not record["master_url"] else
-                     f"- [x] Uploaded at {record['master_url']}.")
+            heading = "Master"
+            lines = [f"- Title until ticket 16 drafts titles: {record['title']}"]
+            box = (f"After upload: run `package copy {code} --master-url https://youtu.be/...` so each Short links "
+                   "to the Master." if not record["master_url"] else f"Uploaded at {record['master_url']}.")
+            done = bool(record["master_url"])
         else:
-            out += [f"### Short {video['id'].removeprefix('short')}", ""]
-            after = f"- [ ] {video['checklist']}"
-        fence = "`" * max(3, _longest_backticks(video["description"]) + 1)
-        out += [f"{fence}text", video["description"].rstrip("\n"), fence, "", after, ""]
+            heading = f"Short {video['id'].removeprefix('short')}"
+            lines, box, done = [], video["checklist"], False
+        done = done or (heading, box) in ticked
+        out += [f"### {heading}", "", f"- File: [`{name}`]({name}) ({size})", *lines,
+                f"- Hashtags: {' '.join(video['hashtags'])}", f"- [{'x' if done else ' '}] {box}", ""]
     return "\n".join(out).rstrip("\n") + "\n"
 
 
-def _longest_backticks(text: str) -> int:
-    return max((len(run) for run in re.findall(r"`+", text)), default=0)
-
-
-def _keep(paths: Paths, code: str, doc_text: str, body: str) -> None:
-    """Refuse to write `body` over a `## Release copy` the creator changed since it was written,
-    when that would lose the changes (`copies.changes`): each is shown under its video."""
+def _ticked(doc_text: str) -> set[tuple[str, str]]:
+    """The boxes ticked in the doc's `## Release copy` as it stands: (video heading, box text) pairs."""
     if not has_section(doc_text, SECTION):
-        return
-    current = section_body(doc_text, SECTION)
-    if current.startswith(PLACEHOLDER):
-        return
-    found = copies.changes(paths, code, copies.RELEASE, current, body)
-    if found is None:  # no hash stored: every line that differs counts
-        mine, theirs = _lines(current), _lines(body)
-        found = {"typed": [line for line in mine if line not in theirs],
-                 "removed": [line for line in theirs if line not in mine]}
-    if not found["typed"] and not found["removed"]:
-        return
-    notes = [f"{_video_of(current, line)}: \"{line}\" was typed in the doc." for line in found["typed"]]
-    notes += [f"{_video_of(body, line)}: \"{line}\" was removed from the doc." for line in found["removed"]]
-    raise PipelineError(
-        f"{code}'s Production Doc has changes in `## {SECTION}` that writing it again would lose:\n  - "
-        + "\n  - ".join(notes) + "\nThe doc's copy is the one that counts. Tell Claude what to change in the prose so "
-        "the next copy carries it, or put the doc back as it was written. To drop your changes instead, delete the "
-        f"whole `## {SECTION}` section, heading included, and write it again. Nothing written."
-    )
+        return set()
+    heading, found = "", set()
+    for line in section_body(doc_text, SECTION).splitlines():
+        if line.startswith("### "):
+            heading = line[4:].strip()
+        elif re.match(r"\s*- \[[xX]\] ", line):
+            found.add((heading, re.sub(r"\s*- \[[xX]\] ", "", line, count=1).strip()))
+    return found
+
+
+def _keep(paths: Paths, code: str, videos: list[dict]) -> None:
+    """Refuse to write a description file the creator changed since it was written, when that would
+    lose the changes (`copies.changes`): each is shown under its file. A deleted file is written again."""
+    notes = []
+    for video in videos:
+        path, name = paths.description(code, video["id"]), copies.description(video["id"])
+        if not path.exists():
+            continue
+        current, new = read_text_exact(path), video["description"]
+        found = copies.changes(paths, code, name, current, new)
+        if found is None:  # no hash stored: every line that differs counts
+            mine, theirs = _lines(current), _lines(new)
+            found = {"typed": [line for line in mine if line not in theirs],
+                     "removed": [line for line in theirs if line not in mine]}
+        notes += [f"{name}: \"{line}\" was typed in the file." for line in found["typed"]]
+        notes += [f"{name}: \"{line}\" was removed from the file." for line in found["removed"]]
+        if found["typed"] or found["removed"]:
+            notes.append(f"To drop those changes instead, delete {name} and write it again.")
+    if notes:
+        raise PipelineError(
+            f"{code}'s description files have changes that writing them again would lose:\n  - " + "\n  - ".join(notes)
+            + "\nThe files' copy is the one that counts. Tell Claude what to change in the prose so the next copy "
+            "carries it, or put the file back as it was written. Nothing written."
+        )
 
 
 def _lines(text: str) -> list[str]:
     return [line.strip() for line in text.splitlines() if line.strip()]
-
-
-def _video_of(body: str, line: str) -> str:
-    """The video whose block holds `line` in a `## Release copy` body: its `### ` heading."""
-    heading = "The section's note"
-    for each in body.splitlines():
-        if each.startswith("### "):
-            heading = each[4:].strip()
-        if each.strip() == line:
-            return heading
-    return heading

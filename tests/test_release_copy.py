@@ -1,6 +1,7 @@
 """The Package stage's Release copy (spec 57): `package copy P### <prose>` writes a ready-to-paste
-description with hashtags for the Master and each Short into the Production Doc's `## Release copy`
-and into release-copy.json. Claude writes only the prose (each lead and the hashtags); the CLI
+description with hashtags for the Master and each Short, each in its own text file to paste from
+(descriptions/master.txt, short1.txt, ...), lists them in the Production Doc's `## Release copy`,
+and records them in release-copy.json. Claude writes only the prose (each lead and the hashtags); the CLI
 builds the rest from the records (chapters, Sources, music credit, the way to the Master) and
 checks YouTube's and Instagram's limits before writing.
 
@@ -78,6 +79,10 @@ def record(workspace) -> dict:
 
 def description(workspace, video: str) -> str:
     return next(v["description"] for v in record(workspace)["videos"] if v["id"] == video)
+
+
+def description_file(workspace, video: str) -> Path:
+    return workspace.content / "productions" / "P001" / "descriptions" / f"{video}.txt"
 
 
 def test_the_masters_description_has_the_lead_chapters_every_source_the_music_credit_and_hashtags_in_order(rendered):
@@ -181,6 +186,7 @@ def test_prose_that_breaks_a_limit_is_refused_with_a_reason_and_nothing_is_writt
     assert result.exit_code == 1
     assert reason in result.err and result.err.rstrip().endswith("Nothing written.")
     assert not (rendered.content / "productions" / "P001" / "release-copy.json").exists()
+    assert not (rendered.content / "productions" / "P001" / "descriptions").exists()
     assert "Release copy" not in sections(doc_of(rendered, "P001"))
     assert "release_copy" not in json.loads((rendered.content / "registry.json").read_text(encoding="utf-8"))[
         "productions"]["P001"]
@@ -217,35 +223,60 @@ def test_a_chapter_shorter_than_10_seconds_is_flagged_for_release_approval_and_k
     assert flag in release_section(workspace) and "**For Release Approval.**" in release_section(workspace)
 
 
-def test_running_again_over_the_creators_edit_in_the_doc_stops_and_shows_the_change(rendered):
+def test_each_videos_description_is_its_own_text_file_to_paste_and_the_doc_lists_the_files(rendered):
+    out = package(rendered).json()
+
+    for video in ("master", "short1", "short2", "short3"):
+        path = description_file(rendered, video)
+        assert path.read_text(encoding="utf-8") == description(rendered, video)  # the description and nothing else
+    assert [v["file"] for v in out["videos"]] == [str(description_file(rendered, v)) for v in
+                                                  ("master", "short1", "short2", "short3")]
+    section = release_section(rendered)
+    for video in ("master", "short1", "short2", "short3"):
+        assert f"`descriptions/{video}.txt`" in section
+    assert prose()["master"]["lead"] not in section and prose()["shorts"][1]["lead"] not in section  # one copy
+    assert "```" not in section
+    assert "related video to the Master in YouTube Studio" in section
+
+
+def test_a_box_ticked_in_the_doc_stays_ticked_when_the_copy_is_written_again(rendered):
     package(rendered).json()
     doc = rendered.content / "productions" / "P001" / "production-doc.md"
+    box = "- [ ] After upload: set this Short's related video to the Master in YouTube Studio."
+    text = doc.read_text(encoding="utf-8")
+    doc.write_text(text.replace(box, box.replace("- [ ]", "- [x]"), 1), encoding="utf-8")
+
+    assert rendered.run("package", "copy", "P001", "--master-url", "https://youtu.be/dQw4w9WgXcQ").exit_code == 0
+
+    section = release_section(rendered)
+    assert section.count(box.replace("- [ ]", "- [x]")) == 1 and section.count(box) == 2
+
+
+def test_running_again_over_the_creators_edit_in_a_description_file_stops_and_shows_the_change(rendered):
+    package(rendered).json()
+    path = description_file(rendered, "short2")
     lead = prose()["shorts"][1]["lead"]
     mine = "Plants slow a wandering river about tenfold. Here is how."
-    doc.write_bytes(doc.read_bytes().replace(lead.encode("utf-8"), mine.encode("utf-8")))
-    before = doc.read_bytes()
+    path.write_bytes(path.read_bytes().replace(lead.encode("utf-8"), mine.encode("utf-8")))
+    before = path.read_bytes()
 
     result = rendered.run("package", "copy", "P001", "--master-url", "https://youtu.be/dQw4w9WgXcQ")
 
     assert result.exit_code == 1
-    assert f'Short 2: "{mine}" was typed in the doc.' in result.err
-    assert f'Short 2: "{lead}" was removed from the doc.' in result.err
+    assert f'descriptions/short2.txt: "{mine}" was typed in the file.' in result.err
+    assert f'descriptions/short2.txt: "{lead}" was removed from the file.' in result.err
     assert result.err.rstrip().endswith("Nothing written.")
-    assert doc.read_bytes() == before  # the creator's copy stands
+    assert path.read_bytes() == before  # the creator's copy stands
     assert record(rendered)["master_url"] is None
-    assert "delete the whole `## Release copy` section" in result.err
+    assert "delete descriptions/short2.txt" in result.err
 
 
-def test_with_the_section_deleted_the_copy_is_written_again(rendered):
+def test_with_a_description_file_deleted_it_is_written_again(rendered):
     package(rendered).json()
-    doc = rendered.content / "productions" / "P001" / "production-doc.md"
-    text = doc.read_text(encoding="utf-8")
-    start = text.index("## Release copy")
-    end = text.index("\n## ", start + 1) if "\n## " in text[start + 1:] else len(text)
-    doc.write_text(text[:start] + text[end + 1:], encoding="utf-8")
+    description_file(rendered, "short2").unlink()
 
     assert package(rendered).exit_code == 0
-    assert "Release copy" in sections(doc_of(rendered, "P001"))
+    assert description_file(rendered, "short2").read_text(encoding="utf-8") == description(rendered, "short2")
 
 
 def test_the_step_refuses_before_render_naming_the_renders_to_run(workspace, openalex, narration_tools, render_tools):

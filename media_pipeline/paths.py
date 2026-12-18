@@ -205,8 +205,17 @@ class Paths:
 
     def release_copy(self, code: str) -> Path:
         """The Package stage's Release copy: each video's description and hashtags as written into
-        the doc's `## Release copy`, and the prose they came from. Ticket 16 uploads the doc's copy."""
+        its description file, and the prose they came from. Ticket 16 uploads the files' copy."""
         return self.content_root / "productions" / code / "release-copy.json"
+
+    def descriptions_dir(self, code: str) -> Path:
+        """The Release copy's description files, one per video, beside the doc."""
+        return self.content_root / "productions" / code / "descriptions"
+
+    def description(self, code: str, video: str) -> Path:
+        """One video's description (`video`: master, short1, ...), with its hashtags, as plain text to
+        paste into YouTube or an Instagram caption: the copy that counts, which the creator may edit."""
+        return self.descriptions_dir(code) / f"{video}.txt"
 
     @property
     def secrets_dir(self) -> Path:

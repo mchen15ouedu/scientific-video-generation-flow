@@ -20,9 +20,9 @@ ending or a blank line an editor or OneDrive changed is not an edit. A copy writ
 hashes were stored has none: `changes` returns None, and the doc's words are then compared with
 the Timed Script instead (`script_edits.pending`).
 
-The doc's `## Release copy` (spec 57) is kept the same way: the Package stage writes it, the
-creator may edit it there (the doc's copy is what ticket 16 uploads), and `release_copy` stops
-rather than write over their changes (`copies.RELEASE`).
+The Release copy's description files (spec 57) are kept the same way: the Package stage writes
+one per video, the creator may edit them (the files' copy is what ticket 16 uploads), and
+`release_copy` stops rather than write over their changes (`description`).
 
 No seam of its own: the record is read and written through `files`.
 """
@@ -40,12 +40,16 @@ from media_pipeline.paths import Paths
 SCHEMA_VERSION = 1
 DOC = "production-doc.md ## Timed Script"  # the doc's `## Timed Script` body, the one copy the creator edits
 SHEET = "reading-sheet.md"  # the Reading Sheet, without the stale banner a reopen puts on top
-RELEASE = "production-doc.md ## Release copy"  # the doc's Release copy (spec 57), which the creator may edit too
 LINE_HASH = 16  # hex digits of a line's sha256 kept: plenty to tell one copy's lines apart
 
 
+def description(video: str) -> str:
+    """The name of one video's description file (spec 57), which the creator may edit too."""
+    return f"descriptions/{video}.txt"
+
+
 def remember(paths: Paths, code: str, name: str, text: str) -> None:
-    """Store the hash of a copy the pipeline just wrote: `name` is DOC or SHEET."""
+    """Store the hash of a copy the pipeline just wrote: `name` is DOC, SHEET or a `description`."""
     path = paths.copies_record(code)
     record = read_record(path, f"{code}'s copies record", schema=SCHEMA_VERSION) if path.exists() else {
         "schema": SCHEMA_VERSION, "copies": {}}
