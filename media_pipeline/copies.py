@@ -20,6 +20,10 @@ ending or a blank line an editor or OneDrive changed is not an edit. A copy writ
 hashes were stored has none: `changes` returns None, and the doc's words are then compared with
 the Timed Script instead (`script_edits.pending`).
 
+The doc's `## Release copy` (spec 57) is kept the same way: the Package stage writes it, the
+creator may edit it there (the doc's copy is what ticket 16 uploads), and `release_copy` stops
+rather than write over their changes (`copies.RELEASE`).
+
 No seam of its own: the record is read and written through `files`.
 """
 
@@ -36,6 +40,7 @@ from media_pipeline.paths import Paths
 SCHEMA_VERSION = 1
 DOC = "production-doc.md ## Timed Script"  # the doc's `## Timed Script` body, the one copy the creator edits
 SHEET = "reading-sheet.md"  # the Reading Sheet, without the stale banner a reopen puts on top
+RELEASE = "production-doc.md ## Release copy"  # the doc's Release copy (spec 57), which the creator may edit too
 LINE_HASH = 16  # hex digits of a line's sha256 kept: plenty to tell one copy's lines apart
 
 

@@ -203,6 +203,11 @@ class Paths:
         cut to fit 60 seconds and what waits for Release Approval. Later stages read it (never the doc)."""
         return self.content_root / "productions" / code / "shorts.json"
 
+    def release_copy(self, code: str) -> Path:
+        """The Package stage's Release copy: each video's description and hashtags as written into
+        the doc's `## Release copy`, and the prose they came from. Ticket 16 uploads the doc's copy."""
+        return self.content_root / "productions" / code / "release-copy.json"
+
     @property
     def secrets_dir(self) -> Path:
         """Credentials, outside the repo and OneDrive: the Google OAuth client file and the login."""

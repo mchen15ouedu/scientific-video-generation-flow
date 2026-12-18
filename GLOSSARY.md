@@ -140,6 +140,10 @@ _Avoid_: Intro, teaser
 The held card a Master ends on, listing every Source of its Research Brief in short form. Each Short ends on a lighter one, with only the Sources its own lines cite.
 _Avoid_: End card, credits, bibliography slide
 
+**Release copy**:
+The ready-to-paste description, with its hashtags, of a Master and of each of its Shorts, in the Production Doc's `## Release copy` and checked at Release Approval. Claude writes each one's lead (its opening line or two) and hashtags; the rest is built from the records. The Master's carries the full reference information: its chapters, every Source with its link, the music credit. Each Short's sends the viewer to the Master. The doc's copy is the one that counts.
+_Avoid_: Metadata, blurb, caption (a caption is how a Reel shows it on Instagram)
+
 **Publication**:
 One Master or Short released on one platform, such as a YouTube video, a YouTube Short or an Instagram Reel.
 _Avoid_: Post, upload, release

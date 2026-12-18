@@ -24,6 +24,7 @@ from media_pipeline import (
     narration,
     pickup,
     reading_sheet,
+    release_copy,
     reopen,
     research,
     scenes,
@@ -105,6 +106,7 @@ def _parser() -> argparse.ArgumentParser:
     _add_narration_commands(commands)
     _add_scenes_commands(commands)
     _add_render_commands(commands)
+    _add_package_commands(commands)
     _add_google_commands(commands)
     return parser
 
@@ -361,6 +363,51 @@ def _render_music_sources(args) -> int:
 def _render_master(args) -> int:
     paths, production = _production(args.code)
     _print_json(master.render(paths, production, layout=args.layout, concurrency=args.concurrency))
+    return 0
+
+
+def _add_package_commands(commands) -> None:
+    """`package <step>`, in the order the /package skill uses them."""
+    package_cmd = commands.add_parser(
+        "package", help="Package stage: the Release copy, each video's description and hashtags (spec 57)"
+    )
+    steps = package_cmd.add_subparsers(required=True, metavar="step")
+
+    plan_cmd = steps.add_parser(
+        "plan",
+        help="Check a Production's Master and Shorts are rendered; print as JSON what the Release copy's prose is "
+        "written from: the Question, the Reveal, each Short's Hook, question and Sources, the chapters and the limits",
+    )
+    plan_cmd.add_argument("code", help="Production code, such as P001")
+    plan_cmd.set_defaults(handler=_package_plan)
+
+    copy_cmd = steps.add_parser(
+        "copy",
+        help="Check the prose (each lead and the hashtags), build each video's description from the records, check "
+        "YouTube's and Instagram's limits, and write the Release copy into the Production Doc",
+    )
+    copy_cmd.add_argument("code", help="Production code, such as P001")
+    copy_cmd.add_argument(
+        "prose", nargs="?",
+        help="Path to the prose JSON file, or - for stdin. Left out: the prose written last time (to add --master-url)",
+    )
+    copy_cmd.add_argument(
+        "--master-url", help="The Master's YouTube link once it is uploaded, such as https://youtu.be/<id>; each "
+        "Short's way to the Master shows a marked placeholder until it is given",
+    )
+    copy_cmd.set_defaults(handler=_package_copy)
+
+
+def _package_plan(args) -> int:
+    paths, production = _production(args.code)
+    _print_json(release_copy.plan(paths, production))
+    return 0
+
+
+def _package_copy(args) -> int:
+    paths, production = _production(args.code)
+    prose = _read_json(args.prose) if args.prose is not None else None
+    _print_json(release_copy.write(paths, production, prose, master_url=args.master_url))
     return 0
 
 
@@ -764,6 +811,7 @@ def _describe(paths, production) -> dict:
         "master": production.master,
         "graphics": production.graphics,
         "shorts": production.shorts,
+        "release_copy": production.release_copy,
     }
 
 

@@ -89,7 +89,8 @@ def test_the_narration_skill_offers_the_spoken_wording_but_never_adopts_it():
     assert "you never run it" not in text and "naming the lines" in text and "clears Script Approval" in text
 
 
-@pytest.mark.parametrize("skill", ["pickup", "research", "style-guide", "script", "graphics", "narration", "scenes", "render"])
+@pytest.mark.parametrize("skill", ["pickup", "research", "style-guide", "script", "graphics", "narration", "scenes", "render",
+                                   "package"])
 def test_stage_skills_can_be_run_by_claude_for_the_morning_run(skill):
     assert not creator_only(skill)
 
