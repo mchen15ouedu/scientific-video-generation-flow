@@ -221,12 +221,14 @@ def import_edits(paths: Paths, production: Production) -> dict:
 # again must never lose them.
 
 
-def keep(paths: Paths, production: Production, doc_text: str, new_body: str, *, importing: bool = False) -> None:
+def keep(paths: Paths, production: Production, doc_text: str, new_body: str, *, importing: bool = False,
+         clearing: str | None = None) -> None:
     """Refuse to write `new_body` as the doc's `## Timed Script` over changes the creator made
     there that it would lose: words the Timed Script doesn't hold yet (`pending`), and lines
     typed in or removed from the text around them, which is made from the Timed Script
     (`copies.changes`). `importing`: this write reads the words back (`script import`), so only
-    the changes around them count."""
+    the changes around them count. `clearing`: the command that would remove the Timed Script
+    (`research write` or `research park`), named in the refusal."""
     code = production.code
     if not paths.timed_script(code).exists() or not has_section(doc_text, script.SECTION):
         return
@@ -243,14 +245,18 @@ def keep(paths: Paths, production: Production, doc_text: str, new_body: str, *, 
     if not words and not around:
         return
     steps = []
-    if words and production.script_approved:
+    if clearing:
+        steps.append(f"`{clearing}` clears the Timed Script, and these would go with it. To keep your words, run "
+                     f"`script import {code}` and change the script alone, which keeps the Research Brief; or put "
+                     "the doc back as the Timed Script has it, then run research again.")
+    elif words and production.script_approved:
         steps.append(f"They aren't in the approved Timed Script. To keep them, the creator reopens it (/reopen-script "
                      f"{code}), then `script import {code}` reads them; or put the words back as the Timed Script has "
                      "them.")
     elif words:
         steps.append(f"Run `script import {code}` first: it reads your words into the Timed Script and checks them "
                      "again.")
-    if around:
+    if around and not clearing:
         steps.append("Only the Segment titles, the numbered lines, the Hooks, the questions of Shorts 2 and 3 and the "
                      "Follow-up candidates are read back: tell Claude what to change, and put the other lines back as "
                      "they were.")

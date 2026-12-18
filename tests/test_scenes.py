@@ -443,3 +443,59 @@ def test_typecheck_lists_every_typescript_error(tmp_path, monkeypatch):
 
     assert "src/a.tsx(1,1): error TS1: one\nsrc/b.tsx(2,2): error TS2: two" in str(raised.value)
     assert "noise" not in str(raised.value)
+
+
+# A Production approved before specs 36 and 38: no question chain, no Reveal, no conjecture marks.
+
+
+def made_old(workspace) -> None:
+    """P001's records as an approved Production from before specs 36 and 38 left them: the Brief has
+    no question chain (so no Reveal), the Timed Script no conjecture or Reveal marks and no Segment
+    marked evidence only."""
+    folder = workspace.content / "productions" / "P001"
+    brief_path, script_path = folder / "research-brief.json", folder / "timed-script.json"
+    brief = json.loads(brief_path.read_text(encoding="utf-8"))
+    brief.pop("chain")
+    brief_path.write_text(json.dumps(brief, indent=2), encoding="utf-8")
+    script = json.loads(script_path.read_text(encoding="utf-8"))
+    for segment in script["segments"]:
+        segment.pop("evidence", None)
+        for line in segment["lines"]:
+            line.pop("conjecture", None)
+            line.pop("reveal", None)
+    for short in script["shorts"]:
+        short["hook"].pop("conjecture", None)
+        short["hook"].pop("reveal", None)
+    script_path.write_text(json.dumps(script, indent=2), encoding="utf-8")
+
+
+def test_a_production_approved_before_the_question_chain_and_the_reveal_goes_through_every_later_stage(
+        workspace, openalex, narration_tools, render_tools, data_services, still_tools, scene_tools, monkeypatch):
+    from graphics_samples import build, graphics_ready_p001
+    from narration_samples import drop, read_everything
+
+    graphics_ready_p001(workspace, openalex)
+    made_old(workspace)
+
+    with monkeypatch.context() as graphics_stills:  # the graphics' own still renderer, then the scenes'
+        graphics_stills.setattr("media_pipeline.remotion.render_stills", still_tools.render_stills)
+        built = build(workspace)
+    assert built.exit_code == 0, built.err
+    assert workspace.run("narration", "sheet", "P001").exit_code == 0
+    drop(workspace, narration_tools, "P001-narration.m4a", read_everything(workspace))
+    made = workspace.run("narration", "process", "P001")
+    assert made.exit_code == 0, made.err
+    drop_music(workspace)
+    planned = workspace.run("scenes", "plan", "P001")
+    assert planned.exit_code == 0, planned.err
+    for shot_id in [item["id"] for item in planned.json()["shots"]][:2]:
+        write_scene(workspace, shot_id)
+    checked = workspace.run("scenes", "check", "P001")
+    assert checked.exit_code == 0, checked.err
+    master = workspace.run("render", "master", "P001")
+    assert master.exit_code == 0, master.err
+    shorts = workspace.run("render", "shorts", "P001")
+    assert shorts.exit_code == 0, shorts.err
+
+    assert workspace.run("status", "P001").json()["script_approved"] is True  # never re-checked against newer rules
+    assert len(master_record(workspace)["scenes"]) == 2

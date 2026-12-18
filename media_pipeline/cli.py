@@ -713,7 +713,7 @@ def _approve_script(args) -> int:
     script_edits.check_imported(paths, production)
     registry.record_script_approval(production.code, now(), given)
     reopen.settle(paths, production, registry)
-    registry.save()
+    registry.save(checked=[production])
     print(f"Script Approval recorded for {production.code}: {production.question}")
     approved = registry.get(production.code)
     reopen.write_doc(paths, approved)

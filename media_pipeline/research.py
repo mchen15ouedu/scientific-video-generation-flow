@@ -24,13 +24,14 @@ import json
 import re
 from datetime import date
 
-from media_pipeline import datasets, full_text, graphics, research_brief, scholarly
+from media_pipeline import datasets, full_text, graphics, research_brief, scholarly, script_edits
 from media_pipeline.clock import now
 from media_pipeline.creator_papers import read_creator_papers
 from media_pipeline.errors import PipelineError
 from media_pipeline.files import read_text_exact, write_text_atomic
 from media_pipeline.paths import Paths
-from media_pipeline.production_doc import TIMED_SCRIPT_PLACEHOLDER, has_section, replace_section, write_section
+from media_pipeline.production_doc import (TIMED_SCRIPT_PLACEHOLDER, has_section, replace_section, section_body,
+                                           write_section)
 from media_pipeline.registry import Production, Registry
 
 SECTION = "Research Brief"
@@ -120,6 +121,8 @@ def write_brief(paths: Paths, production: Production, brief) -> dict:
     if found:
         raise PipelineError("Research Brief refused:\n  - " + "\n  - ".join(found) + "\nNothing written.")
     at = now()
+    because = ("the Research Brief changed", f"/script {production.code} writes a new one from the new brief")
+    _keep_doc_edits(paths, production, doc_text, at, *because, step="write")
     registry = Registry.load(paths.registry)
     registry.record_research(production.code, at, len(brief["sources"]))
     stale = _clear_stale_script(paths, production, registry)
@@ -128,8 +131,7 @@ def write_brief(paths: Paths, production: Production, brief) -> dict:
     write_text_atomic(paths.research_brief(production.code), json.dumps(brief, indent=2, ensure_ascii=False) + "\n")
     doc_text = replace_section(doc_text, SECTION, research_brief.render(brief, at))
     if stale:
-        doc_text = _reset_timed_script(doc_text, production, at, "the Research Brief changed",
-                                       f"/script {production.code} writes a new one from the new brief")
+        doc_text = _reset_timed_script(doc_text, production, at, *because)
     write_text_atomic(paths.production_doc(production.code), doc_text)
     return {"code": production.code, "sources": len(brief["sources"]), "reveal": research_brief.reveal(brief),
             "doc": str(paths.production_doc(production.code))}
@@ -186,6 +188,8 @@ def park(paths: Paths, production: Production, reason: str) -> dict:
         raise PipelineError("The park reason must be one non-empty line. Nothing written.")
     reason = reason.strip()
     at = now()
+    because = ("the research stage Parked the Question", "a Parked Question gets no Timed Script")
+    _keep_doc_edits(paths, production, doc_text, at, *because, step="park")
     registry = Registry.load(paths.registry)
     registry.park_research(production.code, at, reason)
     stale = _clear_stale_script(paths, production, registry)
@@ -198,10 +202,20 @@ def park(paths: Paths, production: Production, reason: str) -> dict:
     )
     doc_text = replace_section(doc_text, SECTION, body)
     if stale:
-        doc_text = _reset_timed_script(doc_text, production, at, "the research stage Parked the Question",
-                                       "a Parked Question gets no Timed Script")
+        doc_text = _reset_timed_script(doc_text, production, at, *because)
     write_text_atomic(paths.production_doc(production.code), doc_text)
     return {"code": production.code, "parked": reason, "doc": str(paths.production_doc(production.code))}
+
+
+def _keep_doc_edits(paths: Paths, production: Production, doc_text: str, at: str, because: str, next_step: str, *,
+                    step: str) -> None:
+    """Refuse, writing nothing, to clear a Timed Script while the doc's `## Timed Script` holds
+    words the creator typed there and hasn't imported (spec 47's guard, `script_edits.keep`)."""
+    if production.script is None and not paths.timed_script(production.code).exists():
+        return
+    cleared = _reset_timed_script(doc_text, production, at, because, next_step)
+    script_edits.keep(paths, production, doc_text, section_body(cleared, SCRIPT_SECTION),
+                      clearing=f"research {step} {production.code}")
 
 
 def _clear_stale_script(paths: Paths, production: Production, registry: Registry) -> bool:

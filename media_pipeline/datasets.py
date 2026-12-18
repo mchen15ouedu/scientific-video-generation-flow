@@ -515,14 +515,16 @@ def _url(base: str, params: dict) -> str:
 
 
 def _get_json(url: str, service: str) -> tuple[bytes, dict]:
+    """The reply's bytes and JSON object. An error names the service, never the request URL,
+    which may carry a key (README convention 7)."""
     response = web.get(url)
     if response.status == 404:
-        raise PipelineError(f"{service} has nothing at {url} (404).")
+        raise PipelineError(f"{service} has nothing for this request (404): check its station, site or dates.")
     if not response.ok:
-        raise PipelineError(f"{service} answered {response.status} to {url}.")
+        raise PipelineError(f"{service} answered {response.status}; it may be down. Try again later.")
     reply = response.json()
     if not isinstance(reply, dict):
-        raise PipelineError(f"{service} sent a reply that is not a JSON object ({url}).")
+        raise PipelineError(f"{service} sent a reply that is not a JSON object.")
     return response.body, reply
 
 

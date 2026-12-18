@@ -12,6 +12,12 @@ top-level entry is one piece. If another command saved a different value for one
 those pieces in between, `save` refuses and writes nothing. A new field needs nothing
 here, since the merge works on whatever fields a record has.
 
+A Gate command (approve-script, reopen-script, adopt-wording) records only on what it
+checked: it passes the Productions its checks read to `save(checked=...)`, which refuses,
+under the lock, if another command changed any of them since, even a field the Gate
+doesn't change. So a Script Approval is never recorded on a Timed Script research cleared
+meanwhile, nor a reopen after a Release Approval.
+
 The lock is an OS lock on one byte of <registry>.lock beside the file. The OS
 releases it when its process ends, so a command that crashes never leaves it held.
 Tests start real processes to hold it, and shorten LOCK_TIMEOUT_SECONDS.
@@ -23,6 +29,7 @@ import copy
 import json
 import os
 import time
+from collections.abc import Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -84,11 +91,20 @@ class Registry:
     def load(cls, path: Path) -> Registry:
         return cls(path, _read(path))
 
-    def save(self) -> None:
+    def save(self, *, checked: Iterable[Production] = ()) -> None:
         """Write this command's changes into the registry as it is now, keeping every change
-        another command saved since this one loaded it."""
+        another command saved since this one loaded it. `checked`: the Productions a Gate's
+        checks read, as read; if another command changed any of them since, nothing is written."""
         with _locked(self._path):
-            merged = _merge(self._loaded, self._data, _read(self._path))
+            current = _read(self._path)
+            moved = [production.code for production in checked
+                     if Registry(self._path, current).get(production.code) != production]
+            if moved:
+                raise PipelineError(
+                    f"Another command changed {', '.join(moved)} while this one checked it. Run the command again: "
+                    "it checks the registry as it is now. Nothing recorded."
+                )
+            merged = _merge(self._loaded, self._data, current)
             write_text_atomic(self._path, json.dumps(merged, indent=2, ensure_ascii=False) + "\n")
         self._data = merged
         self._loaded = copy.deepcopy(merged)
@@ -229,7 +245,9 @@ class Registry:
     # Internals
 
     def _production(self, code: str) -> Production:
-        record = self._data["productions"][code]
+        """The Production as the registry holds it now: a copy, so a later change to the registry
+        never shows in it, and a Gate can tell what it checked (`save(checked=...)`)."""
+        record = copy.deepcopy(self._data["productions"][code])
         return Production(
             code,
             record["question"],

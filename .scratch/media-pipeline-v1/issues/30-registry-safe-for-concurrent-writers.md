@@ -38,3 +38,7 @@
     - a process stuck in its save holds the lock: a save with a 0.5 s timeout fails clearly and writes nothing
     - that process is killed while holding the lock: the next save goes through at once
     - the fast suite: 458 passed
+- 2026-12-17, code review: a Gate command checked its conditions and then saved, and the merge kept any change another command made meanwhile to a field the Gate didn't touch. So a Script Approval could be recorded on a Timed Script `research park` had just cleared.
+  - **Changed:** `Registry.save(checked=[...])` takes the Productions a Gate's checks read. Under the lock it refuses, recording nothing, if another command changed any of them since: "Another command changed P001 while this one checked it. Run the command again: it checks the registry as it is now. Nothing recorded." approve-script, reopen-script and adopt-wording pass theirs. approve-style-guide checks the guide's file, not the registry, so it is unchanged.
+  - `Registry.get` now returns a copy of the Production, so a later change to the registry never shows in a Production already read. Before, a Gate's own changes showed through it.
+  - **Tests:** `tests/test_registry.py` (refused when the checked Production changed, saved beside a change to another one) and `tests/test_script_approval.py` (an approval with research parked meanwhile is refused).

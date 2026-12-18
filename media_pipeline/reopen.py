@@ -83,7 +83,7 @@ def reopen(paths: Paths, production: Production, given: dict, reason: str) -> di
     already = stale(paths, production)
     registry = Registry.load(paths.registry)
     number = clear_approval(paths, production, registry, {"at": at, **given, "reason": reason})
-    registry.save()
+    registry.save(checked=[production])
     scenes = paths.scenes_record(code)
     if scenes.exists() and "scenes" not in already:
         write_text_atomic(scenes, json.dumps({**read_record(scenes, f"{code}'s Scenes record"), STALE: number},

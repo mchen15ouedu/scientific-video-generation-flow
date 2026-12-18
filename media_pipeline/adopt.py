@@ -131,7 +131,7 @@ def adopt(paths: Paths, production: Production, given: dict, line_ids: list[str]
     reopen.clear_approval(paths, production, registry, {"at": at, **given, "reason": reason}, MARKED)
     registry.adopt_wording(code, entry)
     registry.record_script(code, at, new["estimated_seconds"], len(new["flags"]))
-    registry.save()
+    registry.save(checked=[production])
     adopted = registry.get(code)
     write_text_atomic(paths.timed_script(code), json.dumps(new, indent=2, ensure_ascii=False) + "\n")
     reopen.mark_sheet_stale(paths, code, at)

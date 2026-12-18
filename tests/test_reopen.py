@@ -168,6 +168,25 @@ def test_after_a_reopen_research_runs_again_and_clears_the_script(approved):
     assert approved.run("approve-script", "P001").exit_code == 1
 
 
+@pytest.mark.parametrize("step", ["write", "park"])
+def test_after_a_reopen_research_does_not_clear_a_script_whose_doc_holds_edits_not_imported(approved, step):
+    approved.run("reopen-script", "P001", "A finding was overstated.")
+    folder = approved.content / "productions" / "P001"
+    doc = folder / "production-doc.md"
+    doc.write_bytes(doc.read_bytes().replace(b"the strip of land between them", b"the strip of ground between them"))
+    before = {path.name: path.read_bytes() for path in (approved.content / "registry.json", folder / "timed-script.json", doc)}
+
+    argument = write_file(approved, "brief.json", json.dumps(valid_brief())) if step == "write" else "Too thin after all."
+    result = approved.run("research", step, "P001", argument)
+
+    assert result.exit_code == 1
+    assert 'Segment 5, line 2: the doc says "As two bends creep toward each other, the strip of ground' in result.err
+    assert "clears the Timed Script" in result.err and "`script import P001`" in result.err
+    assert result.err.rstrip().endswith("Nothing written.")
+    assert {path.name: path.read_bytes() for path in (approved.content / "registry.json", folder / "timed-script.json",
+                                                      doc)} == before
+
+
 @pytest.fixture
 def with_graphics(workspace, openalex, data_services, still_tools):
     """P001 approved with chart and map Shots, its graphics built."""

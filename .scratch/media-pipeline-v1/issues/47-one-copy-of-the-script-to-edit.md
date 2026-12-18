@@ -78,3 +78,4 @@ The copies of P001's lines on 2026-12-14:
     - An adoption no longer writes the Reading Sheet again (spec 39, 2026-12-18): it puts the stale banner over it, so it no longer refuses over the sheet's edits, and loses none.
   - README, the narration and approve-script skills say so.
   - **Tests:** `tests/test_one_editable_copy.py`: approval refused over doc edits, then given after `script import`; process lists what check lists; an adoption keeps the sheet's edits under the banner; the sheet typed and said shows the adopted words once approved.
+- 2026-12-17, later: the "Not covered" note is closed. `research write` and `research park` now refuse to clear a script whose doc holds edits not yet imported (spec 37, 2026-12-17).

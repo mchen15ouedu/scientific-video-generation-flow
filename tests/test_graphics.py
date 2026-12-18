@@ -480,6 +480,23 @@ def test_a_quoted_change_in_the_wrong_direction_does_not_match(data_services, se
     assert number["matches"] is matches
 
 
+@pytest.mark.parametrize("status", [500, 404], ids=["service-down", "nothing-there"])
+def test_a_failed_fetch_says_which_service_failed_without_echoing_the_request_url(data_services, web, status):
+    from fake_web import json_response
+
+    from media_pipeline import datasets
+    from media_pipeline.errors import PipelineError
+
+    web.route(COOPS, "/api/prod/datagetter", lambda sent: json_response({"error": "no"}, status=status))
+
+    with pytest.raises(PipelineError) as refused:
+        datasets.fetch_series(dict(BATTERY))
+
+    message = str(refused.value)
+    assert "NOAA CO-OPS" in message and str(status) in message
+    assert "http" not in message and "8518750" not in message  # neither the URL nor its query
+
+
 def test_a_probe_spec_with_problems_is_refused_whole_before_anything_is_fetched(workspace, data_services):
     handle_sample_inbox(workspace)
     spec = probe_spec(aggregate="monthly-mean", compare=[{"from": "1990", "to": "1994"}], check="every month",

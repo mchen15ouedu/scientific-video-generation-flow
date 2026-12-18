@@ -148,6 +148,20 @@ def research_step(number: int) -> str:
     return match.group(0)
 
 
+def test_the_research_skill_goes_on_without_openalex_when_its_budget_is_spent_at_the_start():
+    step = research_step(1)
+
+    assert "If `enough` is `false`" in step and "stop here" not in step
+    assert "When an index is down" in step and "`research check`" in step
+
+
+def test_the_research_skill_may_write_only_its_draft_brief():
+    allowed = frontmatter("research")["allowed-tools"]
+
+    assert re.findall(r"Write\(([^)]*)\)", allowed) == ["content/productions/P*/research-brief-draft.json"]
+    assert "Edit(" not in allowed
+
+
 def test_the_research_skill_says_two_productions_researched_at_once_write_one_at_a_time():
     assert "`research write` for one Production at a time" in research_step(1)
 

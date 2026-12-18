@@ -45,3 +45,4 @@
     - `tests/graphics_samples.py`: `graphics_ready_p001` logs a fetch, through `full_text.log_copy`, for each series its brief's agency datasets name, so the graphics, reopen and graphics-Master tests keep writing their briefs without extra requests to the fake web.
   - **Seams tested:** the `research dataset`, `research write` and `research check` commands, through `workspace.run`.
   - the fast suite: 823 passed after merging the integration tip 02dbe11 (spec 45); 844 passed after merging 511cf80 (spec 41)
+- 2026-12-17, code review: `datasets._get_json` put the request URL in its errors ("NOAA CO-OPS answered 500 to https://..."), against README convention 7. Its errors now name the service and the status only. `tests/test_graphics.py` checks a 500 and a 404 for no URL or station.
