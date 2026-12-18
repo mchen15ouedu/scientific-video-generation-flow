@@ -38,7 +38,7 @@ The creator's words (2026-12-18): "generate the description and hashtags for the
   - a chapter shorter than 10 s is flagged
   - running again over the creator's edit in the doc stops and shows the change
   - the step refuses before Render
-- [ ] **Real run on P001.** Draft P001's copy and report it for the creator. Not done here: it is run on the real records after the merge (see the comment of 2026-12-18, built). A draft of the prose is ready, and the step was tried on a copy of P001's records. P001 has 15 Sources, Floating Cities, no AI Shots, and 3 Shorts.
+- [x] **Real run on P001.** Draft P001's copy and report it for the creator. Not done here: it is run on the real records after the merge (see the comment of 2026-12-18, built). A draft of the prose is ready, and the step was tried on a copy of P001's records. P001 has 15 Sources, Floating Cities, no AI Shots, and 3 Shorts.
 
 ## Comments
 
@@ -79,3 +79,4 @@ The creator's words (2026-12-18): "generate the description and hashtags for the
     - The AI visuals note reads master.json's `ai_shots`, which nothing writes yet: ticket 13 must record the AI Shots a Master shows there. A Short's description has no AI note (the spec's list has none); ticket 13 or 19 adds it when a Short shows an AI Shot.
     - Titles, tags, thumbnails, private previews and the upload stay with ticket 16, which uploads the doc's blocks as they stand.
 - 2026-12-18, after the merge: a Short's Sources line now numbers its Sources as the Sources card and the Master's description do ("Sources 1, 4, with links in the full video's description"), not "S1, S4", so a viewer can match them. The record keeps the IDs.
+- 2026-12-18, real run on P001: `package copy P001` wrote the `## Release copy` section and `release-copy.json`. The Master's description is 4,085 bytes with 10 chapters, all 15 Sources with links, the Floating Cities credit and 5 hashtags. The Shorts' descriptions run 487-497 characters with 3 hashtags each. Short 2's lead keeps the Hook's "44,000 swimming pools" (the draft had added "Olympic"). The Master's URL waits for the upload. P001's Research Brief predates the Reveal (spec 38), so the Master's lead was written from Short 3's Hook.
