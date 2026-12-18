@@ -1,6 +1,6 @@
 """The Package stage's Release copy (spec 57): `package copy P### <prose>` writes a ready-to-paste
-description with hashtags for the Master and each Short, each in its own text file to paste from
-(descriptions/master.txt, short1.txt, ...), lists them in the Production Doc's `## Release copy`,
+title and description with hashtags for the Master and each Short, one text file per video to paste
+from (descriptions/master.txt, short1.txt, ...: TITLE, then DESCRIPTION), lists them in the Production Doc's `## Release copy`,
 and records them in release-copy.json. Claude writes only the prose (each lead and the hashtags); the CLI
 builds the rest from the records (chapters, Sources, music credit, the way to the Master) and
 checks YouTube's and Instagram's limits before writing.
@@ -81,8 +81,17 @@ def description(workspace, video: str) -> str:
     return next(v["description"] for v in record(workspace)["videos"] if v["id"] == video)
 
 
-def description_file(workspace, video: str) -> Path:
+def video_file(workspace, video: str) -> Path:
+    """The video's one text file: its title, then its description."""
     return workspace.content / "productions" / "P001" / "descriptions" / f"{video}.txt"
+
+
+def title(workspace, video: str) -> str:
+    return next(v["title"] for v in record(workspace)["videos"] if v["id"] == video)
+
+
+def file_text(title: str, description: str) -> str:
+    return f"TITLE\n{title}\n\nDESCRIPTION\n{description}"
 
 
 def test_the_masters_description_has_the_lead_chapters_every_source_the_music_credit_and_hashtags_in_order(rendered):
@@ -179,6 +188,11 @@ def changed(path: list, value) -> dict:
     (["shorts", 0, "lead"], "The shocking reason rivers never run straight.",
      "Short 1's lead says \"shocking\": the Style Guide's No clickbait rule"),
     (["master", "hashtags"], ["#Rivers", "#MindBlowing", "#EarthScience"], "says \"mind blowing\""),
+    (["shorts", 1, "title"], "How much do plants slow a river down? " + "x" * 62,
+     "Short 2's title has 100 characters; a title must be under 100"),
+    (["master", "title"], "Why do rivers meander? #Rivers", "The Master's title has a #"),
+    (["shorts", 2, "title"], "How does a river\ncut off its own loop?", "Short 3's title must be one line"),
+    (["shorts", 0, "title"], "The shocking reason rivers bend", "Short 1's title says \"shocking\""),
 ])
 def test_prose_that_breaks_a_limit_is_refused_with_a_reason_and_nothing_is_written(rendered, path, value, reason):
     result = package(rendered, changed(path, value))
@@ -223,20 +237,31 @@ def test_a_chapter_shorter_than_10_seconds_is_flagged_for_release_approval_and_k
     assert flag in release_section(workspace) and "**For Release Approval.**" in release_section(workspace)
 
 
-def test_each_videos_description_is_its_own_text_file_to_paste_and_the_doc_lists_the_files(rendered):
+def test_each_video_has_one_text_file_with_its_title_then_its_description_and_the_doc_lists_them(rendered):
     out = package(rendered).json()
 
     for video in ("master", "short1", "short2", "short3"):
-        path = description_file(rendered, video)
-        assert path.read_text(encoding="utf-8") == description(rendered, video)  # the description and nothing else
-    assert [v["file"] for v in out["videos"]] == [str(description_file(rendered, v)) for v in
+        assert video_file(rendered, video).read_text(encoding="utf-8") == file_text(
+            title(rendered, video), description(rendered, video))
+    assert [v["file"] for v in out["videos"]] == [str(video_file(rendered, v)) for v in
                                                   ("master", "short1", "short2", "short3")]
+    assert not list((rendered.content / "productions" / "P001" / "descriptions").glob("*-title.txt"))
     section = release_section(rendered)
     for video in ("master", "short1", "short2", "short3"):
         assert f"`descriptions/{video}.txt`" in section
     assert prose()["master"]["lead"] not in section and prose()["shorts"][1]["lead"] not in section  # one copy
+    assert "How much do plants slow a river down?" not in section
     assert "```" not in section
     assert "related video to the Master in YouTube Studio" in section
+
+
+def test_a_video_file_reads_back_as_its_title_and_description():
+    from media_pipeline import release_copy
+
+    text = file_text("Why do rivers meander?", "Rivers almost never run straight.\n\n#Rivers #Meanders #Shorts")
+    assert release_copy.read_file(text) == ("Why do rivers meander?",
+                                            "Rivers almost never run straight.\n\n#Rivers #Meanders #Shorts")
+    assert release_copy.read_file(text.replace("\n", "\r\n")) == release_copy.read_file(text)  # an editor's line ends
 
 
 def test_a_box_ticked_in_the_doc_stays_ticked_when_the_copy_is_written_again(rendered):
@@ -252,9 +277,48 @@ def test_a_box_ticked_in_the_doc_stays_ticked_when_the_copy_is_written_again(ren
     assert section.count(box.replace("- [ ]", "- [x]")) == 1 and section.count(box) == 2
 
 
-def test_running_again_over_the_creators_edit_in_a_description_file_stops_and_shows_the_change(rendered):
+def test_each_videos_title_is_its_question_under_100_characters(rendered):
     package(rendered).json()
-    path = description_file(rendered, "short2")
+
+    titles = {"master": "Why do rivers meander?", "short1": "Why do rivers meander?",
+              "short2": "How much do plants slow a river down?", "short3": "How does a river cut off its own loop?"}
+    for video, expected in titles.items():
+        assert title(rendered, video) == expected
+        assert video_file(rendered, video).read_text(encoding="utf-8").startswith(f"TITLE\n{expected}\n\n")
+
+
+def test_a_title_in_the_prose_replaces_the_question_and_the_shorts_point_to_the_masters_title(rendered):
+    value = prose()
+    value["master"]["title"] = "Why rivers never run straight"
+    value["shorts"][1]["title"] = "Plants slow rivers tenfold. How?"
+    longest = "x" * 99  # just under the limit
+    value["shorts"][2]["title"] = longest
+
+    assert package(rendered, value).exit_code == 0
+
+    assert title(rendered, "master") == "Why rivers never run straight"
+    assert title(rendered, "short2") == "Plants slow rivers tenfold. How?"
+    assert video_file(rendered, "short3").read_text(encoding="utf-8").startswith(f"TITLE\n{longest}\n")
+    assert "\nFull answer: Why rivers never run straight ▶ " in description(rendered, "short1")
+    assert record(rendered)["prose"]["shorts"][1]["title"] == "Plants slow rivers tenfold. How?"
+
+
+def test_running_again_over_the_creators_edit_in_a_title_stops_and_shows_the_change(rendered):
+    package(rendered).json()
+    path = video_file(rendered, "short3")
+    path.write_text(path.read_text(encoding="utf-8").replace("How does a river cut off its own loop?",
+                                                             "How a river cuts off its own loop"), encoding="utf-8")
+
+    result = rendered.run("package", "copy", "P001", "--master-url", "https://youtu.be/dQw4w9WgXcQ")
+
+    assert result.exit_code == 1
+    assert 'descriptions/short3.txt: "How a river cuts off its own loop" was typed in the file.' in result.err
+    assert "How a river cuts off its own loop" in path.read_text(encoding="utf-8")
+
+
+def test_running_again_over_the_creators_edit_in_a_description_stops_and_shows_the_change(rendered):
+    package(rendered).json()
+    path = video_file(rendered, "short2")
     lead = prose()["shorts"][1]["lead"]
     mine = "Plants slow a wandering river about tenfold. Here is how."
     path.write_bytes(path.read_bytes().replace(lead.encode("utf-8"), mine.encode("utf-8")))
@@ -271,12 +335,13 @@ def test_running_again_over_the_creators_edit_in_a_description_file_stops_and_sh
     assert "delete descriptions/short2.txt" in result.err
 
 
-def test_with_a_description_file_deleted_it_is_written_again(rendered):
+def test_with_a_video_file_deleted_it_is_written_again(rendered):
     package(rendered).json()
-    description_file(rendered, "short2").unlink()
+    video_file(rendered, "short2").unlink()
 
     assert package(rendered).exit_code == 0
-    assert description_file(rendered, "short2").read_text(encoding="utf-8") == description(rendered, "short2")
+    assert video_file(rendered, "short2").read_text(encoding="utf-8") == file_text(
+        title(rendered, "short2"), description(rendered, "short2"))
 
 
 def test_the_step_refuses_before_render_naming_the_renders_to_run(workspace, openalex, narration_tools, render_tools):
@@ -339,6 +404,9 @@ def test_package_plan_prints_what_the_prose_is_written_from(rendered):
     assert plan["master"]["chapters"][0] == "0:00 Why do rivers bend?" and plan["master"]["sources"] == 5
     assert 0 < plan["master"]["bytes_left"] < 5000
     assert plan["limits"]["lead_characters"] == 200 and plan["limits"]["hashtags"] == [3, 5]
+    assert plan["limits"]["title_characters_under"] == 100
+    assert plan["master"]["title"] == "Why do rivers meander?" and plan["shorts"][1]["title"] == (
+        "How much do plants slow a river down?")
     assert not (rendered.content / "productions" / "P001" / "release-copy.json").exists()  # a plan writes nothing
 
 

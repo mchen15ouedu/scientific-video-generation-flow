@@ -4,8 +4,14 @@ the Master and for each Short.
 Claude writes only the prose: each video's lead and its hashtags (`package copy`'s JSON). `write`
 checks it, builds everything else from the records, checks YouTube's and Instagram's limits, and
 writes the copy: registry, then release-copy.json, then one plain-text file per video
-(`descriptions/master.txt`, `short1.txt`, ...: open, select all, paste), then the doc's
-`## Release copy`, which lists the files with each video's checklist and holds no copy of the words.
+(`descriptions/master.txt`, `short1.txt`, ...) holding its title under a `TITLE` line and then its
+description under a `DESCRIPTION` line (`file_text`; `read_file` reads one back), to copy each into
+YouTube's boxes, then the doc's `## Release copy`, which lists the files with each video's checklist
+and holds no copy of the words.
+
+- Each video's title: the Master's is the Question and each Short's its question, unless the prose
+  gives a `title`. A title is one line, under `TITLE_CHARS` characters (the creator, 2026-12-18;
+  YouTube takes 100 at most), with no `#`, `<`, `>` or clickbait word.
 
 - The Master's description, in order: the lead; the chapters, from the rendered Master's timeline
   (master.json, the times the doc's `### Chapters` shows), checked against YouTube's rules (the
@@ -14,7 +20,7 @@ writes the copy: registry, then release-copy.json, then one plain-text file per 
   else its link; the music credit (`music_license`); the AI visuals note when the Master shows AI
   Shots (ticket 13 records them as master.json's `ai_shots`); the hashtags.
 - Each Short's description sends the viewer to the Master: its lead; "Full answer: <the Master's
-  title> ▶ <URL>" (the title is the Question until ticket 16 drafts titles; the URL comes with
+  title> ▶ <URL>" (the Master's title; the URL comes with
   `--master-url`, else a marked placeholder that is reported); its Sources card's Source IDs; the
   music credit of the track the Shorts used; the hashtags. Links in a Short's description can't be
   clicked, so its entry in the doc ends with the checklist line `RELATED_VIDEO`.
@@ -22,8 +28,8 @@ writes the copy: registry, then release-copy.json, then one plain-text file per 
   letters and digits only; no clickbait word (`CLICKBAIT`, the Style Guide's No clickbait rule);
   no `<` or `>`; a description at most `DESCRIPTION_BYTES`, never shortened by dropping a Source;
   a Short's at most `CAPTION_CHARS`, so it can be an Instagram caption too.
-- The description files are the copy that counts (spec 47's rule: one copy of the words). Each is
-  hashed as written (`copies.description`); writing it again stops and shows the creator's changes
+- The video files are the copy that counts (spec 47's rule: one copy of the words). Each is hashed
+  as written (`copies.description`); writing it again stops and shows the creator's changes
   rather than lose them. The doc's section is generated: a box the creator ticked there stays
   ticked when it is written again.
 
@@ -49,6 +55,8 @@ SCHEMA_VERSION = 1
 MASTER = "master"  # the Master's ID among the videos, beside short1, short2, short3
 
 LEAD_CHARS = 200  # characters a lead may take: what YouTube shows above "...more"
+TITLE_CHARS = 100  # a title is shorter than this: the creator, 2026-12-18 (YouTube takes 100 at most)
+TITLE_HEADING, DESCRIPTION_HEADING = "TITLE", "DESCRIPTION"  # the lines above each part of a video's file
 MASTER_LEAD_SENTENCES = 2  # sentences in the Master's lead at most
 MIN_HASHTAGS, MAX_HASHTAGS = 3, 5  # per description: YouTube shows 3 above the title; Instagram takes 5 at most
 DESCRIPTION_BYTES = 5000  # a YouTube description's length at most, in UTF-8 bytes
@@ -87,16 +95,18 @@ def plan(paths: Paths, production: Production) -> dict:
         "reveal": research_brief.reveal(inputs["brief"]),
         "reveal_lines": [line["text"] for segment in script["segments"] for line in segment["lines"]
                          if line.get("reveal")],
-        "master": {"chapters": [f"{mmss(c['start'])} {c['title']}" for c in master["chapters"]],
+        "master": {"title": production.question,
+                   "chapters": [f"{mmss(c['start'])} {c['title']}" for c in master["chapters"]],
                    "chapter_flags": _chapter_flags(master),
                    "sources": len(inputs["sources"]),
                    "bytes_left": DESCRIPTION_BYTES - _bytes(_join([text for name, text in built if text]))},
-        "shorts": [{"id": short["id"], "question": short["question"], "hook": short["hook"]["text"],
+        "shorts": [{"id": short["id"], "title": short["question"], "question": short["question"],
+                    "hook": short["hook"]["text"],
                     "sources": _short_sources(inputs, short)} for short in shorts["shorts"]],
         "master_url": inputs["master_url"],
         "limits": {"lead_characters": LEAD_CHARS, "master_lead_sentences": MASTER_LEAD_SENTENCES,
                    "hashtags": [MIN_HASHTAGS, MAX_HASHTAGS], "description_bytes": DESCRIPTION_BYTES,
-                   "short_characters": CAPTION_CHARS},
+                   "short_characters": CAPTION_CHARS, "title_characters_under": TITLE_CHARS},
     }
 
 
@@ -116,8 +126,16 @@ def write(paths: Paths, production: Production, prose: dict | None, master_url: 
     if found:
         raise PipelineError("The Release copy's prose was refused:\n  - " + "\n  - ".join(found) + "\nNothing written.")
     given = {MASTER: prose["master"], **{short["id"]: short for short in prose["shorts"]}}
+    titles = {MASTER: (given[MASTER].get("title") or production.question).strip(),
+              **{short["id"]: (given[short["id"]].get("title") or short["question"]).strip()
+                 for short in inputs["shorts"]["shorts"]}}
+    inputs["master_title"] = titles[MASTER]
     videos = [_master_video(inputs, given[MASTER])]
     videos += [_short_video(inputs, short, given[short["id"]]) for short in inputs["shorts"]["shorts"]]
+    for video in videos:
+        video["title"] = titles[video["id"]]
+        video["problems"] = _title_problems(_name(video["id"]), video["title"], video["id"] in prose_titles(
+            prose)) + video["problems"]
     found = [problem for video in videos for problem in video.pop("problems")]
     if found:
         raise PipelineError("The Release copy breaks YouTube's or Instagram's limits:\n  - " + "\n  - ".join(found)
@@ -128,7 +146,7 @@ def write(paths: Paths, production: Production, prose: dict | None, master_url: 
     missing = [] if inputs["master_url"] else [
         f"The Master's URL: each Short's way to the Master shows {URL_PLACEHOLDER}. Once the Master is uploaded, run "
         f"`package copy {code} --master-url https://youtu.be/...`."]
-    record = {"schema": SCHEMA_VERSION, "code": code, "written": at, "title": production.question,
+    record = {"schema": SCHEMA_VERSION, "code": code, "written": at, "title": titles[MASTER],
               "master_url": inputs["master_url"], "prose": _plain_prose(prose), "videos": videos, "flags": flags,
               "missing": missing}
     doc = paths.production_doc(code)
@@ -141,12 +159,14 @@ def write(paths: Paths, production: Production, prose: dict | None, master_url: 
     registry.save()
     write_text_atomic(paths.release_copy(code), json.dumps(record, indent=2, ensure_ascii=False) + "\n")
     for video in videos:
-        write_text_atomic(paths.description(code, video["id"]), video["description"])
-        copies.remember(paths, code, copies.description(video["id"]), video["description"])
+        text = file_text(video["title"], video["description"])
+        write_text_atomic(paths.description(code, video["id"]), text)
+        copies.remember(paths, code, copies.description(video["id"]), text)
     write_text_atomic(doc, write_section(doc_text, SECTION, body, after=AFTER))
     return {
         "code": code,
-        "videos": [{"id": video["id"], "file": str(paths.description(code, video["id"])), "bytes": video["bytes"],
+        "videos": [{"id": video["id"], "title": video["title"], "file": str(paths.description(code, video["id"])),
+                    "bytes": video["bytes"],
                     "characters": len(video["description"]), "hashtags": video["hashtags"]} for video in videos],
         "master_url": inputs["master_url"],
         "missing": missing,
@@ -242,7 +262,7 @@ def _short_video(inputs: dict, short: dict, prose: dict) -> dict:
     url = inputs["master_url"] or URL_PLACEHOLDER
     parts = [
         ("the lead", prose["lead"].strip()),
-        ("the way to the Master", f"Full answer: {inputs['question']} ▶ {url}"),
+        ("the way to the Master", f"Full answer: {inputs.get('master_title') or inputs['question']} ▶ {url}"),
         # numbered as on the Short's Sources card and in the Master's description ("1.", not "S1")
         ("the Sources", f"Sources {', '.join(str(_number(s)) for s in cited)}, with links in the full video's"
          " description" if cited else "Sources: in the full video's description"),
@@ -321,6 +341,35 @@ def prose_problems(prose, short_ids: list[str]) -> list[str]:
     for name, video, is_master in videos:
         found += _lead_problems(name, video.get("lead"), is_master)
         found += _hashtag_problems(name, video.get("hashtags"))
+        if "title" in video and not (isinstance(video["title"], str) and video["title"].strip()):
+            found.append(f"{name}'s title, when given, must be text: one line, under {TITLE_CHARS} characters.")
+    return found
+
+
+def prose_titles(prose: dict) -> set[str]:
+    """The videos whose title the prose gives (the rest take their question)."""
+    given = {MASTER} if prose["master"].get("title") else set()
+    return given | {short["id"] for short in prose["shorts"] if short.get("title")}
+
+
+def _name(video: str) -> str:
+    return "The Master" if video == MASTER else f"Short {video.removeprefix('short')}"
+
+
+def _title_problems(name: str, title: str, given: bool) -> list[str]:
+    """Every rule a video's title breaks; `given`: the prose gave it (else it is the video's question)."""
+    fix = "Shorten it." if given else (f"It is the video's question: give a shorter \"title\" for it in the prose.")
+    found = []
+    if len(title) >= TITLE_CHARS:
+        found.append(f"{name}'s title has {len(title)} characters; a title must be under {TITLE_CHARS} (YouTube takes "
+                     f"{TITLE_CHARS} at most). {fix}")
+    if "\n" in title:
+        found.append(f"{name}'s title must be one line.")
+    if "#" in title:
+        found.append(f"{name}'s title has a #: YouTube would count it as a hashtag. Put hashtags in hashtags.")
+    found += _character_problems(f"{name}'s title", title)
+    found += [f"{name}'s title says \"{word}\": the Style Guide's No clickbait rule. Say what the video shows instead."
+              for word in _clickbait(title)]
     return found
 
 
@@ -417,25 +466,27 @@ def _chapter_flags(master: dict) -> list[str]:
 
 
 def _plain_prose(prose: dict) -> dict:
-    """The prose as the record keeps it: leads trimmed, hashtags with their #."""
-    return {"master": {"lead": prose["master"]["lead"].strip(), "hashtags": _hashtags(prose["master"]["hashtags"])},
-            "shorts": [{"id": short["id"], "lead": short["lead"].strip(), "hashtags": _hashtags(short["hashtags"])}
-                       for short in prose["shorts"]]}
+    """The prose as the record keeps it: leads and titles trimmed, hashtags with their #."""
+    def plain(video: dict, **head) -> dict:
+        title = {"title": video["title"].strip()} if video.get("title") else {}
+        return {**head, **title, "lead": video["lead"].strip(), "hashtags": _hashtags(video["hashtags"])}
+    return {"master": plain(prose["master"]), "shorts": [plain(short, id=short["id"]) for short in prose["shorts"]]}
 
 
-# The doc and the description files.
+# The doc and the video files.
 
 
 def render_section(record: dict, ticked: set[tuple[str, str]] | None = None) -> str:
-    """The Production Doc's `## Release copy` body: each video's description file, length, hashtags
+    """The Production Doc's `## Release copy` body: each video's file, lengths, hashtags
     and checklist line, never the words themselves (they live only in the files). `ticked`: the
     (video heading, box text) pairs the creator ticked in the section as it stands."""
     code, ticked = record["code"], ticked or set()
     out = [
         f"_Written {record['written'][:10]} by `package copy {code}` from the rendered Master and Shorts. Each "
-        "video's description, hashtags included, is its own text file in `descriptions/` beside this doc: open it, "
-        "select all, copy, and paste it as the video's description (a Short's works as its Instagram Reel caption "
-        "too). The files are the copy that counts: ticket 16 uploads them as they stand, so edit the words there; "
+        "video has one text file in `descriptions/` beside this doc: its title under `TITLE`, then its description, "
+        "hashtags included, under `DESCRIPTION`. Copy the title into YouTube's title box and the description into "
+        "its description box (a Short's description works as its Instagram Reel caption too). Every title is under "
+        f"{TITLE_CHARS} characters. The files are the copy that counts: ticket 16 uploads them as they stand, so edit the words there; "
         f"`package copy {code}` run again stops and shows your changes rather than overwrite them. This section is "
         f"written by `package copy {code}`: notes typed here are not kept, ticked boxes are. All of it is checked at "
         f"{RELEASE_APPROVAL}, with the titles, thumbnails and schedule._",
@@ -450,17 +501,17 @@ def render_section(record: dict, ticked: set[tuple[str, str]] | None = None) -> 
         name = copies.description(video["id"])
         size = (f"{video['bytes']:,} bytes of {DESCRIPTION_BYTES:,}" if video["id"] == MASTER else
                 f"{len(video['description']):,} characters")
+        lines = [f"- File: [`{name}`]({name}): title {len(video['title'])} characters, description {size}"]
         if video["id"] == MASTER:
             heading = "Master"
-            lines = [f"- Title until ticket 16 drafts titles: {record['title']}"]
             box = (f"After upload: run `package copy {code} --master-url https://youtu.be/...` so each Short links "
                    "to the Master." if not record["master_url"] else f"Uploaded at {record['master_url']}.")
             done = bool(record["master_url"])
         else:
             heading = f"Short {video['id'].removeprefix('short')}"
-            lines, box, done = [], video["checklist"], False
+            box, done = video["checklist"], False
         done = done or (heading, box) in ticked
-        out += [f"### {heading}", "", f"- File: [`{name}`]({name}) ({size})", *lines,
+        out += [f"### {heading}", "", *lines,
                 f"- Hashtags: {' '.join(video['hashtags'])}", f"- [{'x' if done else ' '}] {box}", ""]
     return "\n".join(out).rstrip("\n") + "\n"
 
@@ -479,14 +530,15 @@ def _ticked(doc_text: str) -> set[tuple[str, str]]:
 
 
 def _keep(paths: Paths, code: str, videos: list[dict]) -> None:
-    """Refuse to write a description file the creator changed since it was written, when that would
-    lose the changes (`copies.changes`): each is shown under its file. A deleted file is written again."""
+    """Refuse to write a video's file the creator changed since it was written, when that would lose
+    the changes (`copies.changes`): each is shown under its file. A deleted file is written again."""
     notes = []
-    for video in videos:
-        path, name = paths.description(code, video["id"]), copies.description(video["id"])
+    files = [(paths.description(code, video["id"]), copies.description(video["id"]),
+              file_text(video["title"], video["description"])) for video in videos]
+    for path, name, new in files:
         if not path.exists():
             continue
-        current, new = read_text_exact(path), video["description"]
+        current = read_text_exact(path)
         found = copies.changes(paths, code, name, current, new)
         if found is None:  # no hash stored: every line that differs counts
             mine, theirs = _lines(current), _lines(new)
@@ -498,7 +550,7 @@ def _keep(paths: Paths, code: str, videos: list[dict]) -> None:
             notes.append(f"To drop those changes instead, delete {name} and write it again.")
     if notes:
         raise PipelineError(
-            f"{code}'s description files have changes that writing them again would lose:\n  - " + "\n  - ".join(notes)
+            f"{code}'s video files have changes that writing them again would lose:\n  - " + "\n  - ".join(notes)
             + "\nThe files' copy is the one that counts. Tell Claude what to change in the prose so the next copy "
             "carries it, or put the file back as it was written. Nothing written."
         )
@@ -506,3 +558,22 @@ def _keep(paths: Paths, code: str, videos: list[dict]) -> None:
 
 def _lines(text: str) -> list[str]:
     return [line.strip() for line in text.splitlines() if line.strip()]
+
+
+def file_text(title: str, description: str) -> str:
+    """A video's file: its title under `TITLE_HEADING`, a blank line, then its description under
+    `DESCRIPTION_HEADING`, each ready to copy into YouTube's box of that name."""
+    return f"{TITLE_HEADING}\n{title}\n\n{DESCRIPTION_HEADING}\n{description}"
+
+
+def read_file(text: str) -> tuple[str, str]:
+    """A video's file read back (ticket 16 uploads what the creator left in it): (title, description).
+    Refused when its `TITLE` or `DESCRIPTION` line is gone."""
+    lines = text.replace("\r\n", "\n").split("\n")
+    heads = [n for n, line in enumerate(lines) if line.strip() in (TITLE_HEADING, DESCRIPTION_HEADING)]
+    named = {lines[n].strip(): n for n in heads}
+    if set(named) != {TITLE_HEADING, DESCRIPTION_HEADING} or named[TITLE_HEADING] > named[DESCRIPTION_HEADING]:
+        raise PipelineError(f"A video's file must hold a {TITLE_HEADING} line, its title, then a {DESCRIPTION_HEADING} "
+                            "line and its description. Nothing written.")
+    title = "\n".join(lines[named[TITLE_HEADING] + 1:named[DESCRIPTION_HEADING]]).strip()
+    return title, "\n".join(lines[named[DESCRIPTION_HEADING] + 1:]).strip("\n")

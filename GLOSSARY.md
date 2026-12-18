@@ -141,7 +141,7 @@ The held card a Master ends on, listing every Source of its Research Brief in sh
 _Avoid_: End card, credits, bibliography slide
 
 **Release copy**:
-The ready-to-paste description, with its hashtags, of a Master and of each of its Shorts: one text file per video beside the Production Doc (`descriptions/master.txt`, `short1.txt`, ...), listed in its `## Release copy` and checked at Release Approval. Claude writes each one's lead (its opening line or two) and hashtags; the rest is built from the records. The Master's carries the full reference information: its chapters, every Source with its link, the music credit. Each Short's sends the viewer to the Master. The files' copy is the one that counts.
+The ready-to-paste title and description, with its hashtags, of a Master and of each of its Shorts: one text file per video beside the Production Doc (`descriptions/master.txt`, `short1.txt`, ...), its title above its description, each title under 100 characters, listed in its `## Release copy` and checked at Release Approval. Claude writes each one's lead (its opening line or two) and hashtags; the rest is built from the records. The Master's carries the full reference information: its chapters, every Source with its link, the music credit. Each Short's sends the viewer to the Master. The files' copy is the one that counts.
 _Avoid_: Metadata, blurb, caption (a caption is how a Reel shows it on Instagram)
 
 **Publication**:
