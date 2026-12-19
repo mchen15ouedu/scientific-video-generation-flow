@@ -34,6 +34,7 @@ from media_pipeline import (
     shorts,
     style_guide,
     transcriber,
+    trends,
 )
 from media_pipeline.clock import now
 from media_pipeline.errors import PipelineError
@@ -65,6 +66,8 @@ def _parser() -> argparse.ArgumentParser:
     pickup_apply = pickup_steps.add_parser("apply", help="Record Claude's pickup decisions")
     pickup_apply.add_argument("decisions", help="Path to a decisions JSON file, or - for stdin")
     pickup_apply.set_defaults(handler=_pickup_apply)
+
+    _add_trends_commands(commands)
 
     approve = commands.add_parser(
         "approve-script",
@@ -109,6 +112,36 @@ def _parser() -> argparse.ArgumentParser:
     _add_package_commands(commands)
     _add_google_commands(commands)
     return parser
+
+
+def _add_trends_commands(commands) -> None:
+    """`trends <step>`, in the order the /trends skill uses them (spec 59)."""
+    trends_cmd = commands.add_parser(
+        "trends", help="Trend check: put the Productions waiting for research in niches and pick the next (spec 59)"
+    )
+    steps = trends_cmd.add_subparsers(required=True, metavar="step")
+    plan_cmd = steps.add_parser(
+        "plan", help="Print as JSON every Production waiting for research, and the niches already in use"
+    )
+    plan_cmd.set_defaults(handler=_trends_plan)
+    write_cmd = steps.add_parser(
+        "write",
+        help="Check Claude's comparison (niches, scores, the best of each niche, the next, the trend sources) and "
+        "record it: registry, content/trend-report.md, and the pick's Production Doc",
+    )
+    write_cmd.add_argument("comparison", help="Path to the comparison JSON file, or - for stdin")
+    write_cmd.set_defaults(handler=_trends_write)
+
+
+def _trends_plan(args) -> int:
+    _print_json(trends.plan(load_paths()))
+    return 0
+
+
+def _trends_write(args) -> int:
+    comparison = _read_json(args.comparison)
+    _print_json(trends.write(load_paths(), comparison))
+    return 0
 
 
 def _add_chat_approval_options(command) -> None:
@@ -812,6 +845,7 @@ def _describe(paths, production) -> dict:
         "graphics": production.graphics,
         "shorts": production.shorts,
         "release_copy": production.release_copy,
+        "niche": production.niche,
     }
 
 

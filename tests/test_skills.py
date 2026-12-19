@@ -89,8 +89,8 @@ def test_the_narration_skill_offers_the_spoken_wording_but_never_adopts_it():
     assert "you never run it" not in text and "naming the lines" in text and "clears Script Approval" in text
 
 
-@pytest.mark.parametrize("skill", ["pickup", "research", "style-guide", "script", "graphics", "narration", "scenes", "render",
-                                   "package"])
+@pytest.mark.parametrize("skill", ["pickup", "trends", "research", "style-guide", "script", "graphics", "narration",
+                                   "scenes", "render", "package"])
 def test_stage_skills_can_be_run_by_claude_for_the_morning_run(skill):
     assert not creator_only(skill)
 
@@ -260,6 +260,42 @@ def test_the_style_guide_skill_drafts_the_reveal_rule():
     step = skill_step("style-guide", 3)
 
     assert "Reveal" in step and "you'd think" in step and "callback" in step
+
+
+def test_the_pickup_skill_never_parks_an_idea_for_its_topic():
+    # Spec 59, the creator on 2026-12-18: "I didn't set the scope to be Earth and Environmental Science."
+    step = skill_step("pickup", 2)
+
+    assert "Earth and environmental science" not in step and "home base" not in step
+    assert "scope" not in step
+    assert "The channel has no fixed topic" in step
+
+
+def test_the_style_guide_skill_reads_no_topic_scope_from_the_build_spec():
+    text = (SKILLS / "style-guide" / "SKILL.md").read_text(encoding="utf-8")
+
+    assert "Earth and environmental science" not in text and "scope" not in text
+
+
+def test_the_trends_skill_compares_only_within_each_niche_and_leaves_the_choice_to_the_creator():
+    text = (SKILLS / "trends" / "SKILL.md").read_text(encoding="utf-8")
+
+    assert sorted(cli_patterns("trends")) == ["status*", "trends plan", "trends write *"]
+    assert "only within its niche" in text and "never evidence for a claim" in text
+    assert "one line per niche" in text and "The creator chooses" in text
+
+
+def test_the_morning_run_goes_pickup_then_trends_then_research():
+    assert "first step of the morning run" in frontmatter("pickup")["description"]
+    assert "step after pickup in the morning run" in frontmatter("trends")["description"]
+    assert "step after the Trend check in the morning run" in frontmatter("research")["description"]
+
+
+def test_the_research_skill_takes_the_latest_trend_pick_first_when_no_code_is_given():
+    step = research_step(1)
+
+    assert "trends plan" in cli_patterns("research")
+    assert "`last_check`" in step and "its `next` first" in step
 
 
 def cli_commands_used_by_skills():

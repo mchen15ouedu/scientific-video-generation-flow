@@ -74,6 +74,12 @@ class Paths:
         beside speaking-pace.json, which OneDrive syncs to the phone."""
         return self.content_root / "pace-sample.md"
 
+    @property
+    def trend_report(self) -> Path:
+        """The last Trend check's report (spec 59): each niche's Productions and scores, its best, the
+        pick and the trend sources. Generated, the one copy of its words; the next check replaces it."""
+        return self.content_root / "trend-report.md"
+
     def production_doc(self, code: str) -> Path:
         return self.content_root / "productions" / code / "production-doc.md"
 
