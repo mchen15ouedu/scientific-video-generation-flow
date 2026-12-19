@@ -1,0 +1,20 @@
+# 59: Pick the next Production by niche and media trend
+
+**What to build:** A Trends step between Pickup and Research. The agent puts every Production still waiting for research into a niche category, studies what audiences on YouTube, Shorts, TikTok and Reels are paying attention to now, compares the Productions only within each niche, and recommends the best one per niche and the one to research next. The creator chooses; research takes the pick first. The channel has no fixed topic scope.
+
+**Blocked by:** None (can start immediately)
+
+**Status:** ready-for-agent
+
+- [ ] **No fixed topic scope.** Remove "Earth and environmental science, with water as the home base" as a rule from `docs/build-spec.md` ("Channel format") and from the pickup skill's Question rule, and drop the Park reason "outside the channel's scope". A Question is still one wiki-style curiosity sentence answerable from evidence in a 4 to 7 minute Master. `brand/brand-proposals.md` and ticket 04 keep their wording as history. The creator, 2026-12-18: "I didn't set the scope to be Earth and Environmental Science."
+- [ ] **`trends plan`.** Prints, as JSON, every candidate: each Production whose `research` is null, not Parked and not script-approved, with its code, Question and Idea text, plus the niches already in use (name and members), so a new Production joins an existing niche when it fits. With no candidates it says so.
+- [ ] **`trends write <json|->`.** Validates, then records the comparison. Input: `niches` (each a short `name` and its `productions`, every candidate in exactly one niche, a niche may hold one), per Production `scores` 1 to 5 on `attention` (what audiences watch now), `peg` (a news or research hook), `hook` (how counterintuitive), `evidence` (can 5 to 15 Sources carry it) and `risk` (platform risk: age limits, limited ads, Reels or TikTok suppression; 5 = safest), each with a one-line `why` citing trend source IDs; one `best` per niche, compared only against its own niche; a `next` that is one of the bests, with a one-line reason; `trend_sources` (IDs `T1`, `T2`, ...: `title`, `outlet`, `url`, `date`), at least 3, never evidence for a claim later. Refusals list every problem and end "Nothing written."
+- [ ] **Write order.** Registry first (each Production's `niche`, and the run: date, bests, next), then `content/trend-report.md` (generated, one copy of the words: per niche a table of its Productions and scores, its best, then the pick and the trend sources as links), then a short `## Trend check` section in the picked Production's doc linking to the report. Writing again replaces the report and moves the section to the new pick.
+- [ ] **Skill.** `.claude/skills/trends/SKILL.md`: how to sort into niches, search what is trending (platform trend reports, polls, news, fresh research, how similar videos did), score within each niche, and report to the creator one line per niche plus the pick. The research skill takes the latest `next` first when no code is given. The morning run order becomes pickup, trends, research.
+- [ ] **Docs.** README stage list and a "Trend check" section, GLOSSARY entries for Niche and Trend check, `docs/build-spec.md`.
+- [ ] **Tests** (no network): `trends plan` lists only Productions waiting for research; `trends write` records niches and the pick in the registry, writes the report and the doc section; a candidate left out of every niche, a `best` from another niche, a `next` that is not a best, a score outside 1 to 5 and fewer than 3 trend sources are each refused with nothing written; writing again moves the `## Trend check` section; pickup never Parks for topic.
+
+## Comments
+
+- 2026-12-18, the creator: "the part that the agent compare the idea with current trend, I would like to add it to the workflow and push it to the github repo." Reading Ideas from the Google Sheet stays in spec 58, not built.
+- First run by hand on 2026-12-18 over the 7 rows of the creator's sheet: niches Cities and rising water, AI and energy, Power and society, Mind and chemistry; next: the data-center wastewater Idea, now P003.
