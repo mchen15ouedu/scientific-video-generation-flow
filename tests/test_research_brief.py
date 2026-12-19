@@ -300,6 +300,10 @@ def claim_cites_a_news_peg(brief):
     brief["claims"][0]["sources"] = ["S1", "N1"]
 
 
+def claim_cites_a_trend_source(brief):
+    brief["claims"][0]["sources"] = ["S1", "T1"]  # spec 59: the Trend check's trend sources are never evidence
+
+
 def claim_cites_nothing(brief):
     brief["claims"][2]["sources"] = []
 
@@ -491,6 +495,7 @@ def assert_refused_and_nothing_written(workspace, result, *expected_in_error):
         (source_id_not_in_the_s_number_form, ["Source IDs must run S1 to S5 in order", "Ref-3"]),
         (claim_cites_an_unknown_source, ["claim 2", "S9", "not a Source"]),
         (claim_cites_a_news_peg, ["claim 1", "N1", "News Peg"]),
+        (claim_cites_a_trend_source, ["claim 1", "T1", "a trend source from the Trend check", "never supports a claim"]),
         (claim_cites_nothing, ["claim 3", "no Source"]),
         (source_supports_no_claim, ["S5", "supports no claim"]),
         (no_claims, ["claims table is empty"]),

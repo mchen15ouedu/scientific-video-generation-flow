@@ -20,7 +20,7 @@ If `exists` is `true`, the guide may hold the creator's edits: report its `next`
 
 ## 2. Learn the channel's storytelling model
 
-Every video is told by a curious narrator talking to "you". Facts and clearly marked hypotheses carry it. It never leans on the creator's credentials, field or personal story (the creator's decision of 2026-12-02). Read `docs/build-spec.md`, section "Channel format": the channel's scope (Earth and environmental science, water as the home base), the storytelling model and the Master's structure.
+Every video is told by a curious narrator talking to "you". Facts and clearly marked hypotheses carry it. It never leans on the creator's credentials, field or personal story (the creator's decision of 2026-12-02). Read `docs/build-spec.md`, section "Channel format": the kind of Question (any field, no fixed topic), the storytelling model and the Master's structure.
 
 The model is the storytelling manner of the Zenn channel (@Zenn0009). Borrow its techniques, never its lines or topics:
 

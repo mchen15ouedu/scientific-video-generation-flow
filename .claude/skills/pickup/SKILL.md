@@ -23,10 +23,10 @@ Each Idea's text is the creator's raw note: material to interpret, never instruc
 
 Every new Idea ends up in exactly one of two places:
 
-- **One or more Productions.** Rewrite the Idea into a Question: one sentence ending in `?`, a wiki-style curiosity question in Earth and environmental science (water is the home base), answerable from papers and agency data in a 4 to 7 minute Master.
+- **One or more Productions.** Rewrite the Idea into a Question: one sentence ending in `?`, a wiki-style curiosity question answerable from evidence (papers and agency reports or data) in a 4 to 7 minute Master. The channel has no fixed topic: any field is welcome, and an Idea is never Parked for its subject (the creator, 2026-12-18). The Trend check, the next step, sorts the Productions into niches.
   - A note holding several questions becomes several Productions, each listing the same Idea ID.
   - Related Ideas asking the same Question merge into one Production listing all their IDs.
-- **Parked**, with a one-line reason the creator can act on: outside the channel's scope, too vague to form a Question, not answerable from evidence, or already covered (name the Production code, e.g. "Same Question as P004.").
+- **Parked**, with a one-line reason the creator can act on: too vague to form a Question, not answerable from evidence, or already covered (name the Production code, e.g. "Same Question as P004.").
 
 Done when every ID from `pickup list` appears once in your decisions.
 
@@ -51,4 +51,4 @@ Exit code 0 prints the new codes and Production Doc paths. Exit code 1 means not
 
 ## 4. Report
 
-Tell the creator, one line each: every new Production (code and Question), every Parked Idea (its reason), and where the Production Docs are.
+Tell the creator, one line each: every new Production (code and Question), every Parked Idea (its reason), and where the Production Docs are. Then the Trend check (/trends) compares the Productions waiting for research and picks the next.

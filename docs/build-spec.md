@@ -13,7 +13,7 @@ The creator touches it only five times: speaking the Idea, Script Approval, reco
 
 ## Channel format
 
-- **One Question per Master.** Wiki-style curiosity questions in Earth and environmental science, with water as the home base.
+- **One Question per Master.** A wiki-style curiosity question, one sentence answerable from evidence in a 4 to 7 minute Master. No fixed topic scope: the creator, 2026-12-18, "I didn't set the scope to be Earth and Environmental Science." Pickup never Parks an Idea for its subject; the Trend check sorts Productions into Niches and compares them only within each (spec 59).
 - **Master (4–7 min):**
   1. the stakes, then the opening Question
   2. the short answer within 30 s
@@ -49,7 +49,8 @@ The creator touches it only five times: speaking the Idea, Script Approval, reco
 |---|---|---|---|---|
 | 1 | Capture | Creator taps a MacroDroid widget (Android) | Dictation goes to a Google Apps Script web app, protected by a shared secret, which appends a timestamped Idea. | Entry in the Idea Inbox |
 | 2 | Pickup | Morning scheduled run (Windows Task Scheduler running headless Claude Code) | Reads new Ideas. Rewrites each into one Question; a note holding several questions becomes several candidates. Merges related Ideas, or Parks an Idea with a reason. Assigns a `P###` code and writes a status line under the Idea. | Productions |
-| 3 | Research | After Pickup | Searches OpenAlex, Semantic Scholar, Crossref and Unpaywall, plus agency sites. The creator's own papers come first when relevant. Uses open-access copies only. | Research Brief: 5–15 Sources, a claims table, and "What the evidence doesn't say" |
+| 2b | Trend check | After Pickup | Puts every Production waiting for research in a Niche (reusing the Niches in use), studies what audiences on YouTube, Shorts, TikTok and Reels pay attention to now, scores each 1 to 5 on attention, peg, hook, evidence and platform risk only within its Niche, and recommends the best of each Niche and the one to research next. Trend sources are never evidence. The creator chooses; Research takes the pick first. | `content/trend-report.md`, and a `## Trend check` in the pick's Production Doc |
+| 3 | Research | After the Trend check | Searches OpenAlex, Semantic Scholar, Crossref and Unpaywall, plus agency sites. The creator's own papers come first when relevant. Uses open-access copies only. | Research Brief: 5–15 Sources, a claims table, and "What the evidence doesn't say" |
 | 4 | Script | After Research | Writes the Timed Script following the Style Guide, plus 3 Hooks and 4–5 Follow-up candidates. Estimates cost from the creator's measured speaking pace and the planned Shots. | Production Doc, plus an email |
 | — | **Script Approval** | Creator runs `/approve-script P###` | | |
 | 5 | Graphics | After Script Approval | Builds charts and maps from real data. No cost. | Graphic Shots in 16:9 and 9:16 |

@@ -40,6 +40,14 @@ _Avoid_: Notes doc, backlog
 The state of an Idea that was not turned into a Production, recorded with a one-line reason. A Parked Idea can be picked up later.
 _Avoid_: Rejected, archived, dropped
 
+**Niche**:
+The audience category a Production competes in, such as "Cities and rising water" or "AI and energy": a short free-text name the Trend check gives each Production waiting for research, holding one Production or a bundle of related ones. Productions are compared only within their own Niche, and later Trend checks reuse its name. The channel has no fixed topic, so a Niche can be any field.
+_Avoid_: Category, topic, genre, scope
+
+**Trend check**:
+The step between pickup and research that puts every Production waiting for research in a Niche, studies what audiences on YouTube, Shorts, TikTok and Reels pay attention to now, scores each Production only within its Niche, and recommends the best of each Niche and the one to research next. Its report is generated, the one copy of its words; the pick's Production Doc links to it. Its trend sources show what audiences watch and are never evidence for a claim. The creator chooses what is researched.
+_Avoid_: Trend analysis, ranking, prioritisation
+
 **Research Brief**:
 The evidence gathered for one Production: its Sources and the claims each one supports.
 _Avoid_: Materials, literature review, research notes

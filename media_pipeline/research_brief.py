@@ -376,6 +376,9 @@ def _chain_problems(chain: list[dict], source_ids: set[str], peg_ids: set[str]) 
         for cite in link["sources"]:
             if cite in peg_ids:
                 found.append(f"{where} cites {cite}, a News Peg. A News Peg never answers a question.")
+            elif _is_trend_id(cite):
+                found.append(f"{where} cites {cite}, a trend source from the Trend check. A trend source shows what "
+                             "audiences watch; it never answers a question.")
             elif cite not in source_ids:
                 found.append(f"{where} cites {cite}, which is not a Source in this brief.")
         no_source = link.get("no_source_found", False)
@@ -453,6 +456,9 @@ def _claim_problems(claims: list[dict], source_ids: set[str], peg_ids: set[str])
         for cite in claim["sources"]:
             if cite in peg_ids:
                 found.append(f"{where} cites {cite}, a News Peg. A News Peg never supports a claim.")
+            elif _is_trend_id(cite):
+                found.append(f"{where} cites {cite}, a trend source from the Trend check. A trend source shows what "
+                             "audiences watch; it never supports a claim.")
             elif cite not in source_ids:
                 found.append(f"{where} cites {cite}, which is not a Source in this brief.")
             else:
@@ -528,6 +534,11 @@ def _creator_problems(entries: list[dict], creator_dois: list[str], sources: lis
 
 def _one_line(text) -> bool:
     return isinstance(text, str) and bool(text.strip()) and len(text.strip().splitlines()) == 1
+
+
+def _is_trend_id(cite) -> bool:
+    """A trend source's ID (`T1`, ...), as the Trend check's report numbers them (spec 59)."""
+    return isinstance(cite, str) and bool(re.fullmatch(r"T\d+", cite))
 
 
 def _is_doi(text) -> bool:

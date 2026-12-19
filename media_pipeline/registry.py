@@ -70,6 +70,7 @@ class Production:
     release_copy: dict | None = None  # {"at", "videos", "master_url", "flagged"} once the Release copy is written
     release_approval: dict | None = None  # not written yet: ticket 17's `release` records it
     published: dict | None = None  # not written yet: ticket 17 records it once a Publication is live
+    niche: str | None = None  # the niche the last Trend check put it in (spec 59), free text
 
     @property
     def script_approved(self) -> bool:
@@ -218,6 +219,21 @@ class Registry:
         self._data["productions"][code]["release_copy"] = {"at": at, "videos": videos, "master_url": master_url,
                                                            "flagged": flagged}
 
+    def record_niche(self, code: str, niche: str) -> None:
+        """The Trend check put this Production in `niche` (spec 59): free text, reused by later checks."""
+        self._data["productions"][code]["niche"] = niche
+
+    # The Trend check
+
+    def trend_check(self) -> dict | None:
+        """The last Trend check: {"at", "bests": {niche: code}, "next", "reason"}, or None."""
+        return copy.deepcopy(self._data.get("trend_check"))
+
+    def record_trend_check(self, at: str, bests: dict[str, str], next_code: str, reason: str) -> None:
+        """A Trend check compared the Productions waiting for research within each niche: the best of
+        each, and the one to research next with why. Replaces the last one."""
+        self._data["trend_check"] = {"at": at, "bests": dict(bests), "next": next_code, "reason": reason}
+
     # The Style Guide
 
     def style_guide_approval(self) -> dict | None:
@@ -272,6 +288,7 @@ class Registry:
             release_copy=record.get("release_copy"),
             release_approval=record.get("release_approval"),
             published=record.get("published"),
+            niche=record.get("niche"),
         )
 
     def _next_code(self) -> str:

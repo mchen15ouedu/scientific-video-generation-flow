@@ -75,6 +75,20 @@ def write_section(text: str, name: str, body: str, *, after: str) -> str:
     return replace_section(head + section + (newline if rest else "") + rest, name, body)
 
 
+def remove_section(text: str, name: str) -> str:
+    """The doc without `## <name>` and its body, up to the next `## ` heading, and without the blank
+    line that separated it, keeping every other line as it is. A doc without it is left as it is."""
+    if not has_section(text, name):
+        return text
+    lines = text.splitlines(keepends=True)
+    start = next(i for i, line in enumerate(lines) if line.rstrip("\r\n") == f"## {name}")
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+    if end == len(lines):  # the last section: drop the blank lines before it instead
+        while start > 0 and not lines[start - 1].strip():
+            start -= 1
+    return "".join(lines[:start] + lines[end:])
+
+
 def header(code: str) -> str:
     """The note under the doc's title: approvals are given only in Claude Code, and the creator
     edits the script's words only in `## Timed Script`, the one place they are edited (spec 47);
