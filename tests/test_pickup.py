@@ -175,7 +175,7 @@ def test_a_question_must_be_one_sentence_ending_in_a_question_mark(workspace, qu
     assert workspace.read_inbox() == SAMPLE_INBOX
 
 
-@pytest.mark.parametrize("reason", ["", "Outside the channel's scope.\nAlso vague."], ids=["empty", "two-lines"])
+@pytest.mark.parametrize("reason", ["", "Not answerable from evidence.\nAlso vague."], ids=["empty", "two-lines"])
 def test_a_parked_reason_must_be_one_line(workspace, reason):
     workspace.write_inbox(SAMPLE_INBOX)
     cat = workspace.new_ideas()[2]["id"]
